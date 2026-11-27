@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | QRCheckoutOption</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="app-body" data-page="inventory">
+    <div class="app-frame">
+      <header class="app-header">
+        <a class="brand" id="dashboardBrandLink" href="dashboard.html"
+          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        >
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-pill" id="panelNavLink" href="admin-panel.html"
+            >Panel</a
+          >
+          <a class="nav-pill" id="checkoutNavLink" href="checkout.html"
+            >Checkouts</a
+          >
+          <a class="nav-pill" id="productNavLink" href="products.html"
+            >Product</a
+          >
+          <a class="nav-pill" id="historyNavLink" href="history.html"
+            >History</a
+          >
+          <a
+            class="nav-pill profile-pill profile-link"
+            id="profileLink"
+            href="admin-panel.html#settingsView"
+            aria-label="Open profile settings"
+            ><span class="profile-avatar" id="headerAvatar">A</span></a
+          >
+        </nav>
+      </header>
+
+      <main class="dashboard-content">
+        <section class="dashboard-overview" aria-label="Inventory overview">
+          <div class="overview-stat">
+            <span class="stat-number" id="stockUnitCount">0</span
+            ><span class="stat-caption">Units<br />in stock</span
+            ><span class="stat-bars" aria-hidden="true"
+              ><i></i><i></i><i></i><i></i
+            ></span>
+          </div>
+          <div class="low-stock-placeholder" id="inventoryNotice">
+            <div class="placeholder-icon" aria-hidden="true">✓</div>
+            <div>
+              <strong id="inventoryNoticeTitle">You're all set</strong
+              ><small id="inventoryNoticeText"
+                >Low stock reminders will appear here.</small
+              >
+            </div>
+          </div>
+        </section>
+
+        <section class="inventory-section" aria-labelledby="inventoryHeading">
+          <div class="section-title-row">
+            <div>
+              <p class="eyebrow">QR CHECKOUT OPTION</p>
+              <h1 id="inventoryHeading">
+                QRCheckoutOption
+                <span class="count-badge" id="productCountBadge">0</span>
+              </h1>
+            </div>
+            <div class="inventory-tools">
+              <label class="search-control"
+                ><span aria-hidden="true">⌕</span
+                ><input
+                  id="inventorySearchInput"
+                  type="search"
+                  placeholder="Search inventory"
+                  aria-label="Search inventory"
+              /></label>
+              <label class="visually-hidden" for="categoryFilterSelect"
+                >Filter by category</label
+              ><select id="categoryFilterSelect">
+                <option value="">Category</option>
+                <option>Food</option>
+                <option>Drinks</option>
+                <option>Grocery</option>
+                <option>Household</option>
+                <option>Personal care</option>
+                <option>Other</option>
+              </select>
+              <button
+                class="button button-soft"
+                id="multiSelectButton"
+                type="button"
+                aria-pressed="false"
+              >
+                Select items
+              </button>
+              <button
+                class="button button-soft qr-toolbar-button"
+                id="adminQrScannerButton"
+                type="button"
+              >
+                ▦ Scan QR
+              </button>
+              <button
+                class="button button-remove"
+                id="removeProductButton"
+                type="button"
+                disabled
+              >
+                Remove <span id="selectedProductCount">0</span>
+              </button>
+            </div>
+          </div>
+          <div class="selection-tools" id="selectionTools" hidden>
+            <span
+              >Use a product QR code to find an item for this selection.</span
+            ><button
+              class="button button-soft"
+              id="multiSelectQrButton"
+              type="button"
+            >
+              ▦ Scan QR in multi-select
+            </button>
+          </div>
+          <div class="empty-inventory" id="emptyInventory">
+            <div class="empty-shelf" aria-hidden="true">
+              <div class="empty-box"></div>
+              <span>＋</span>
+            </div>
+            <h2>No products yet</h2>
+            <p>
+              Products will appear here after you add them on the Product page.
+            </p>
+            <a
+              class="button button-primary"
+              id="emptyAddProductButton"
+              href="products.html"
+              >＋ Go to Products</a
+            >
+          </div>
+          <div
+            class="inventory-grid"
+            id="inventoryGrid"
+            aria-live="polite"
+          ></div>
+        </section>
+        <footer class="app-footer">
+          Town Mart <span>•</span> QR Checkout Option
+        </footer>
+      </main>
+    </div>
+
+    <dialog
+      class="app-dialog confirm-dialog"
+      id="removeConfirmDialog"
+      aria-labelledby="removeConfirmHeading"
+    >
+      <div class="confirm-content">
+        <span class="confirm-icon" aria-hidden="true">!</span>
+        <h2 id="removeConfirmHeading">Remove selected products?</h2>
+        <p id="removeConfirmText">
+          This action removes the selected products from this browser's demo
+          inventory.
+        </p>
+        <div class="dialog-actions">
+          <button
+            class="button button-soft"
+            id="cancelRemoveButton"
+            type="button"
+          >
+            Cancel</button
+          ><button
+            class="button button-remove solid-remove"
+            id="confirmRemoveButton"
+            type="button"
+          >
+            Remove
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog
+      class="app-dialog qr-preview-dialog"
+      id="adminQrScannerDialog"
+      aria-labelledby="adminQrScannerHeading"
+    >
+      <div class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">INVENTORY TOOL</p>
+            <h2 id="adminQrScannerHeading">QR code scanner</h2>
+          </div>
+          <button
+            class="dialog-close"
+            id="closeAdminQrScannerButton"
+            type="button"
+            aria-label="Close scanner preview"
+          >
+            ×
+          </button>
+        </div>
+        <div class="qr-preview-layout">
+          <div class="qr-camera-preview">
+            <div class="qr-scan-frame"><span class="qr-scan-line"></span></div>
+            <div class="qr-code-mark" aria-hidden="true"><span>▦</span></div>
+            <strong>Camera preview</strong
+            ><small>Scanner connection will be added with the backend.</small>
+          </div>
+          <aside class="qr-preview-help">
+            <span class="qr-help-icon" aria-hidden="true">⌗</span>
+            <h3>Scan an item code</h3>
+            <p>
+              Use a product QR code to find it quickly while managing inventory
+              or selecting items.
+            </p>
+            <div class="qr-help-note">
+              Camera access is not connected in this UI preview.
+            </div>
+          </aside>
+        </div>
+        <section class="qr-result-step" aria-labelledby="adminQrResultHeading">
+          <div class="qr-result-heading">
+            <span class="qr-step-number">02</span>
+            <div>
+              <h3 id="adminQrResultHeading">After a successful scan</h3>
+              <p>Review the product, then choose how many units to deduct.</p>
+            </div>
+          </div>
+          <div class="qr-result-content">
+            <div class="qr-scanned-product">
+              <div class="qr-product-thumb" aria-hidden="true">▱</div>
+              <div>
+                <strong>Scanned product</strong
+                ><span>Product details will appear here.</span>
+              </div>
+            </div>
+            <div class="qr-stock-summary">
+              <small>Available stock</small><strong>— units</strong>
+            </div>
+            <label class="qr-quantity-field" for="adminQrDeductionQuantityInput"
+              >Quantity to deduct<input
+                id="adminQrDeductionQuantityInput"
+                type="number"
+                min="1"
+                step="1"
+                value="1" /></label
+            ><button
+              class="button button-remove qr-confirm-deduction-button"
+              id="confirmAdminQrDeductionButton"
+              type="button"
+              disabled
+            >
+              Confirm deduction
+            </button>
+          </div>
+          <p class="qr-result-note">
+            A shared product QR code identifies the item; enter the number of
+            units to take.
+          </p>
+        </section>
+        <div class="dialog-actions qr-dialog-actions">
+          <button
+            class="button button-soft"
+            id="dismissAdminQrScannerButton"
+            type="button"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </dialog>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

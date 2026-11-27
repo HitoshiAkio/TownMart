@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | Staff Settings</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="app-body staff-body" data-page="staff-settings">
+    <div class="app-frame staff-frame">
+      <header class="app-header staff-header">
+        <a class="brand" id="staffSettingsBrandLink" href="StaffDashboard.html"
+          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        >
+        <nav class="main-nav" aria-label="Staff navigation">
+          <a
+            class="nav-pill"
+            id="settingsInventoryNavLink"
+            href="StaffDashboard.html"
+            >Inventory</a
+          ><a
+            class="nav-pill"
+            id="settingsRequestNavLink"
+            href="StaffRequest.html"
+            >Request</a
+          ><a
+            class="nav-pill active"
+            id="settingsCurrentNavLink"
+            href="StaffSettings.html"
+            aria-current="page"
+            >Settings</a
+          >
+        </nav>
+      </header>
+      <main class="staff-settings-layout">
+        <aside class="staff-settings-sidebar" aria-hidden="true"></aside>
+        <section
+          class="staff-settings-main"
+          aria-labelledby="staffSettingsHeading"
+        >
+          <p class="eyebrow">STAFF PREFERENCES</p>
+          <h1 id="staffSettingsHeading">Settings</h1>
+          <p class="staff-settings-intro">
+            Manage your staff profile and preferences.
+          </p>
+          <section
+            class="settings-card staff-settings-card"
+            aria-labelledby="staffProfileHeading"
+          >
+            <div class="settings-card-heading">
+              <div>
+                <h2 id="staffProfileHeading">Profile</h2>
+                <p>
+                  Update the name and picture shown in your staff workspace.
+                </p>
+              </div>
+            </div>
+            <div class="profile-editor">
+              <div class="profile-picture-wrap">
+                <div class="profile-picture" id="staffProfilePicturePreview">
+                  S
+                </div>
+                <label
+                  class="button button-soft upload-picture-button"
+                  for="staffProfilePictureInput"
+                  >Change photo</label
+                ><input
+                  class="visually-hidden"
+                  id="staffProfilePictureInput"
+                  type="file"
+                  accept="image/*"
+                />
+              </div>
+              <div class="settings-fields">
+                <label class="form-field" for="staffDisplayNameInput"
+                  >Display name<input
+                    id="staffDisplayNameInput"
+                    type="text"
+                    placeholder="Staff name" /></label
+                ><label class="form-field" for="staffEmailInput"
+                  >Email address<input
+                    id="staffEmailInput"
+                    type="email"
+                    placeholder="staff@example.com"
+                /></label>
+              </div>
+            </div>
+            <div class="settings-footer">
+              <span class="form-message"
+                >Changes will be saved when staff settings are connected.</span
+              ><button
+                class="button button-primary"
+                id="saveStaffSettingsButton"
+                type="button"
+              >
+                Save changes
+              </button>
+            </div>
+          </section>
+          <section
+            class="settings-card staff-settings-card"
+            aria-labelledby="staffPrefsHeading"
+          >
+            <div class="settings-card-heading">
+              <div>
+                <h2 id="staffPrefsHeading">Preferences</h2>
+                <p>Choose which reminders you want to see.</p>
+              </div>
+            </div>
+            <label class="preference-row"
+              ><span
+                ><strong>Low stock reminders</strong
+                ><small
+                  >Show alerts for products that are running low.</small
+                ></span
+              ><input
+                id="staffLowStockReminderInput"
+                type="checkbox"
+                checked /></label
+            ><label class="preference-row"
+              ><span
+                ><strong>Request updates</strong
+                ><small
+                  >Show a notice when a stock request receives a
+                  decision.</small
+                ></span
+              ><input id="staffRequestUpdatesInput" type="checkbox" checked
+            /></label>
+          </section>
+        </section>
+      </main>
+    </div>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

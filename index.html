@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f3a23e" />
+    <title>Town Mart | Login</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="firebase.js?v=6"></script>
+    <script src="mock-data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="login-body">
+    <main class="login-page">
+      <div class="login-topline" aria-hidden="true"></div>
+      <div
+        class="login-art"
+        role="img"
+        aria-label="Illustration of a cozy shop with coffee, shelves, and friendly characters"
+      ></div>
+      <section class="login-panel" aria-labelledby="loginHeading">
+        <div class="brand brand-login">
+          <span class="brand-seal">TM</span><span>Town Mart</span>
+        </div>
+        <p class="eyebrow">PORTAL</p>
+        <h1 id="loginHeading">Welcome back!</h1>
+        <p class="login-intro">Sign in to manage your store inventory.</p>
+        <div class="login-mode-switch" role="group" aria-label="Choose login portal">
+          <button class="button button-soft active" id="adminLoginModeButton" type="button" aria-pressed="true">Admin login</button>
+          <button class="button button-soft" id="staffLoginModeButton" type="button" aria-pressed="false">Staff login</button>
+        </div>
+        <form class="login-form" id="loginForm">
+          <label for="loginEmail">Username</label>
+          <input
+            id="loginEmail"
+            name="username"
+            type="text"
+            placeholder="Enter your username"
+            autocomplete="username"
+            required
+          />
+          <label for="loginPassword">Password</label>
+          <input
+            id="loginPassword"
+            name="password"
+            type="password"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            required
+          />
+          <label class="password-toggle"
+            ><input id="loginShowPassword" type="checkbox" /> Show
+            password</label
+          >
+          <p
+            class="form-message login-error"
+            id="loginError"
+            role="alert"
+            hidden
+          ></p>
+          <button
+            class="button button-primary login-submit"
+            id="loginSubmitButton"
+            type="submit"
+          >
+            <span id="loginSubmitLabel">ADMIN LOGIN</span>
+          </button>
+          <a class="forgot-link" id="forgotPasswordLink" href="#loginHeading"
+            >Forgot Password?</a
+          >
+        </form>
+      </section>
+      <div class="login-caption" aria-hidden="true">
+        A little shop full of good things.
+      </div>
+    </main>
+  </body>
+</html>

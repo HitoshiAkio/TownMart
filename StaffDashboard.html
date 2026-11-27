@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | Staff Dashboard</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="app-body staff-body" data-page="staff-dashboard">
+    <div class="app-frame staff-frame">
+      <header class="app-header staff-header">
+        <a class="brand" id="staffDashboardBrandLink" href="StaffDashboard.html"
+          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        >
+        <nav class="main-nav" aria-label="Staff navigation">
+          <a
+            class="nav-pill active"
+            id="staffInventoryNavLink"
+            href="StaffDashboard.html"
+            aria-current="page"
+            >Inventory</a
+          >
+          <a class="nav-pill" id="staffRequestNavLink" href="StaffRequest.html"
+            >Request</a
+          >
+          <a class="nav-pill" href="checkout.html">Checkout</a>
+          <a
+            class="nav-pill"
+            id="staffSettingsNavLink"
+            href="StaffSettings.html"
+            >Settings</a
+          >
+        </nav>
+      </header>
+      <main class="staff-dashboard-content" id="staffInventory">
+        <section class="staff-stats" aria-label="Inventory summary">
+          <article class="staff-stock-stat">
+            <div>
+              <strong id="staffUnitsTotal">0</strong><span>Units in stock</span>
+            </div>
+            <div class="stat-bars" aria-hidden="true">
+              <i></i><i></i><i></i><i></i>
+            </div>
+          </article>
+          <article class="staff-stock-notice">
+            <span class="placeholder-icon" aria-hidden="true">✓</span>
+            <div>
+              <strong id="staffStockNoticeTitle">Stock overview</strong
+              ><small id="staffStockNoticeText"
+                >Inventory will appear here when products are added.</small
+              >
+            </div>
+          </article>
+        </section>
+        <section
+          class="staff-inventory-section"
+          aria-labelledby="staffInventoryHeading"
+        >
+          <div class="staff-inventory-heading">
+            <div>
+              <p class="eyebrow">STAFF STOCK VIEW</p>
+              <h1 id="staffInventoryHeading">Inventory</h1>
+            </div>
+            <div class="staff-tools">
+              <label class="search-control"
+                ><span aria-hidden="true">⌕</span
+                ><input
+                  id="staffInventorySearchInput"
+                  type="search"
+                  placeholder="Search products"
+                  aria-label="Search products"
+              /></label>
+              <label class="visually-hidden" for="staffCategoryFilterSelect"
+                >Filter by category</label
+              ><select id="staffCategoryFilterSelect">
+                <option value="">Category</option>
+                <option>Food</option>
+                <option>Drinks</option>
+                <option>Grocery</option>
+                <option>Household</option>
+                <option>Personal care</option>
+                <option>Other</option>
+              </select>
+              <button
+                class="button button-primary"
+                id="openStaffProductButton"
+                type="button"
+              >
+                Add product
+              </button>
+              <a
+                class="button button-soft staff-action-link qr-toolbar-button"
+                id="openStaffQrScannerLink"
+                href="#staffQrScannerDialog"
+                >▦ Scan QR</a
+              >
+              <a class="button button-soft" href="checkout.html"
+                >Go to checkout</a
+              >
+            </div>
+          </div>
+          <div class="staff-empty-inventory" id="staffEmptyInventory">
+            <div class="empty-shelf" aria-hidden="true">
+              <div class="empty-box"></div>
+            </div>
+            <h2>No products available</h2>
+            <p>
+              Products added to inventory will appear here. Select products to
+              review a deduction.
+            </p>
+          </div>
+          <div class="staff-product-grid" id="staffProductGrid"></div>
+        </section>
+        <p class="staff-demo-note">
+          Staff view <span>•</span> Inventory actions are a front-end preview.
+        </p>
+      </main>
+    </div>
+
+    <dialog
+      class="app-dialog"
+      id="staffProductDialog"
+      aria-labelledby="staffProductHeading"
+    >
+      <form class="dialog-form" id="staffProductForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">INVENTORY</p>
+            <h2 id="staffProductHeading">Add product</h2>
+          </div>
+          <button
+            class="dialog-close"
+            id="closeStaffProductButton"
+            type="button"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <label class="form-field" for="staffProductName"
+          >Product name<input id="staffProductName" maxlength="70" required
+        /></label>
+        <label class="form-field" for="staffProductCategory"
+          >Category<select id="staffProductCategory" required>
+            <option value="">Choose category</option>
+            <option>Food</option>
+            <option>Drinks</option>
+            <option>Grocery</option>
+            <option>Household</option>
+            <option>Personal care</option>
+            <option>Other</option>
+          </select></label
+        >
+        <div class="form-pair">
+          <label class="form-field" for="staffProductPrice"
+            >Price (PHP)<input
+              id="staffProductPrice"
+              type="number"
+              min="0"
+              max="1000000"
+              step="0.01"
+              required /></label
+          ><label class="form-field" for="staffProductStock"
+            >Starting stock<input
+              id="staffProductStock"
+              type="number"
+              min="0"
+              max="100000"
+              step="1"
+              required
+          /></label>
+        </div>
+        <label class="form-field" for="staffProductEmoji"
+          >Optional emoji<input
+            id="staffProductEmoji"
+            maxlength="4"
+            placeholder="e.g. ☕"
+        /></label>
+        <p class="form-message" id="staffProductError" role="alert"></p>
+        <div class="dialog-actions">
+          <button
+            class="button button-cancel"
+            id="cancelStaffProductButton"
+            type="button"
+          >
+            Cancel</button
+          ><button
+            class="button button-primary"
+            id="saveStaffProductButton"
+            type="submit"
+          >
+            Add product
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <section
+      class="staff-modal"
+      id="individualDeductionDialog"
+      aria-labelledby="individualDeductionHeading"
+      role="dialog"
+      aria-modal="true"
+    >
+      <a
+        class="staff-modal-backdrop"
+        href="#staffInventory"
+        aria-label="Close deduction preview"
+      ></a>
+      <div class="staff-modal-card deduction-card">
+        <div class="staff-modal-title">
+          <div>
+            <p class="eyebrow">INVENTORY ACTION</p>
+            <h2 id="individualDeductionHeading">Individual item deduction</h2>
+          </div>
+          <a
+            class="staff-modal-x"
+            id="closeDeductionPreviewLink"
+            href="#staffInventory"
+            aria-label="Close"
+            >×</a
+          >
+        </div>
+        <div class="deduction-product-layout">
+          <div class="deduction-photo-placeholder" aria-hidden="true">▱</div>
+          <div class="deduction-fields">
+            <label class="form-field" for="deductionProductSelect"
+              >Product<select id="deductionProductSelect">
+                <option value="">Choose an inventory item</option>
+              </select></label
+            >
+            <div class="deduction-product-facts">
+              <span>Category <strong>—</strong></span
+              ><span>Unit price <strong>—</strong></span>
+            </div>
+            <label class="form-field" for="deductionQuantityInput"
+              >Quantity to deduct<input
+                id="deductionQuantityInput"
+                type="number"
+                min="1"
+                step="1"
+                value="1"
+            /></label>
+          </div>
+        </div>
+        <p class="form-note">
+          The staff member can choose a product and enter the deduction quantity
+          when inventory is connected.
+        </p>
+        <div class="dialog-actions">
+          <a
+            class="button button-soft"
+            id="cancelDeductionLink"
+            href="#staffInventory"
+            >Cancel</a
+          ><a
+            class="button button-remove"
+            id="reviewDeductionLink"
+            href="#deductionConfirmDialog"
+            >Continue</a
+          >
+        </div>
+      </div>
+    </section>
+    <section
+      class="staff-modal"
+      id="deductionConfirmDialog"
+      aria-labelledby="deductionConfirmHeading"
+      role="dialog"
+      aria-modal="true"
+    >
+      <a
+        class="staff-modal-backdrop"
+        href="#staffInventory"
+        aria-label="Close confirmation"
+      ></a>
+      <div class="staff-modal-card confirm-content">
+        <span class="confirm-icon" aria-hidden="true">!</span>
+        <h2 id="deductionConfirmHeading">Confirm deduction?</h2>
+        <p>
+          Review the selected product and quantity before confirming the stock
+          deduction.
+        </p>
+        <div class="dialog-actions">
+          <a
+            class="button button-soft"
+            id="cancelDeductionConfirmLink"
+            href="#individualDeductionDialog"
+            >Go back</a
+          ><a
+            class="button button-remove solid-remove"
+            id="confirmDeductionPreviewLink"
+            href="#staffInventory"
+            >Confirm</a
+          >
+        </div>
+      </div>
+    </section>
+    <section
+      class="staff-modal"
+      id="staffMultiSelectDialog"
+      aria-labelledby="staffMultiSelectHeading"
+      role="dialog"
+      aria-modal="true"
+    >
+      <a
+        class="staff-modal-backdrop"
+        href="#staffInventory"
+        aria-label="Close multi-select preview"
+      ></a>
+      <div class="staff-modal-card multi-select-card">
+        <div class="staff-modal-title">
+          <div>
+            <p class="eyebrow">INVENTORY ACTION</p>
+            <h2 id="staffMultiSelectHeading">Multi-Select</h2>
+          </div>
+          <a
+            class="staff-modal-x"
+            id="closeMultiSelectLink"
+            href="#staffInventory"
+            aria-label="Close"
+            >×</a
+          >
+        </div>
+        <div class="multi-select-layout">
+          <aside class="multi-category-list">
+            <label class="search-control"
+              ><span aria-hidden="true">⌕</span
+              ><input
+                id="multiSelectSearchInput"
+                type="search"
+                placeholder="Search"
+                aria-label="Search products" /></label
+            ><button
+              class="category-chip active"
+              id="allProductsCategoryButton"
+              type="button"
+            >
+              All products</button
+            ><button
+              class="category-chip"
+              id="foodCategoryButton"
+              type="button"
+            >
+              Food</button
+            ><button
+              class="category-chip"
+              id="drinksCategoryButton"
+              type="button"
+            >
+              Drinks</button
+            ><button
+              class="category-chip"
+              id="groceryCategoryButton"
+              type="button"
+            >
+              Grocery
+            </button>
+          </aside>
+          <section class="multi-product-area" aria-label="Products to select">
+            <div class="multi-empty-state">
+              <span aria-hidden="true">▱</span
+              ><strong>No products available</strong
+              ><small
+                >Products will appear here when inventory is connected.</small
+              >
+            </div>
+          </section>
+          <aside class="multi-total-card">
+            <h3>Total price</h3>
+            <strong>₱0.00</strong>
+            <p>No products selected</p>
+          </aside>
+        </div>
+        <a
+          class="button button-soft staff-scan-from-select"
+          id="scanQrFromMultiSelectLink"
+          href="#staffQrScannerDialog"
+          >▦ Scan a product QR code</a
+        >
+        <div class="dialog-actions">
+          <a
+            class="button button-soft"
+            id="cancelMultiSelectLink"
+            href="#staffInventory"
+            >Cancel</a
+          ><a
+            class="button button-primary"
+            id="confirmMultiSelectLink"
+            href="#staffInventory"
+            >Confirm</a
+          >
+        </div>
+      </div>
+    </section>
+    <section
+      class="staff-modal"
+      id="staffQrScannerDialog"
+      aria-labelledby="staffQrScannerHeading"
+      role="dialog"
+      aria-modal="true"
+    >
+      <a
+        class="staff-modal-backdrop"
+        href="#staffInventory"
+        aria-label="Close scanner preview"
+      ></a>
+      <div class="staff-modal-card staff-qr-modal">
+        <div class="staff-modal-title">
+          <div>
+            <p class="eyebrow">INVENTORY TOOL</p>
+            <h2 id="staffQrScannerHeading">QR code scanner</h2>
+          </div>
+          <a
+            class="staff-modal-x"
+            id="closeStaffQrScannerLink"
+            href="#staffInventory"
+            aria-label="Close"
+            >×</a
+          >
+        </div>
+        <div class="qr-preview-layout">
+          <div class="qr-camera-preview">
+            <div class="qr-scan-frame"><span class="qr-scan-line"></span></div>
+            <div class="qr-code-mark" aria-hidden="true"><span>▦</span></div>
+            <strong>Camera preview</strong
+            ><small>Scanner connection will be added with the backend.</small>
+          </div>
+          <aside class="qr-preview-help">
+            <span class="qr-help-icon" aria-hidden="true">⌗</span>
+            <h3>Scan an item code</h3>
+            <p>
+              Scan a product code to find an item before requesting or deducting
+              stock.
+            </p>
+            <div class="qr-help-note">
+              Camera access is not connected in this UI preview.
+            </div>
+          </aside>
+        </div>
+        <section class="qr-result-step" aria-labelledby="staffQrResultHeading">
+          <div class="qr-result-heading">
+            <span class="qr-step-number">02</span>
+            <div>
+              <h3 id="staffQrResultHeading">After a successful scan</h3>
+              <p>Review the product, then choose how many units to deduct.</p>
+            </div>
+          </div>
+          <div class="qr-result-content">
+            <div class="qr-scanned-product">
+              <div class="qr-product-thumb" aria-hidden="true">▱</div>
+              <div>
+                <strong>Scanned product</strong
+                ><span>Product details will appear here.</span>
+              </div>
+            </div>
+            <div class="qr-stock-summary">
+              <small>Available stock</small><strong>— units</strong>
+            </div>
+            <label class="qr-quantity-field" for="staffQrDeductionQuantityInput"
+              >Quantity to deduct<input
+                id="staffQrDeductionQuantityInput"
+                type="number"
+                min="1"
+                step="1"
+                value="1" /></label
+            ><button
+              class="button button-remove qr-confirm-deduction-button"
+              id="confirmStaffQrDeductionButton"
+              type="button"
+              disabled
+            >
+              Confirm deduction
+            </button>
+          </div>
+          <p class="qr-result-note">
+            A shared product QR code identifies the item; enter the number of
+            units to take.
+          </p>
+        </section>
+        <div class="dialog-actions">
+          <a
+            class="button button-soft"
+            id="cancelStaffQrScannerLink"
+            href="#staffInventory"
+            >Close</a
+          >
+        </div>
+      </div>
+    </section>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

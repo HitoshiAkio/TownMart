@@ -1,0 +1,23 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+
+# IntelliJ
+.idea/
+*.iml
+
+# Dart/Pub
+.dart_tool/
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Runtime data
+/data/
+
+# Secrets
+*.env

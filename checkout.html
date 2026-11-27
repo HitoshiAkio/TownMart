@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | Checkouts</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="app-body" data-page="checkout">
+    <div class="app-frame">
+      <header class="app-header">
+        <a class="brand" href="dashboard.html"
+          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        >
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-pill" href="admin-panel.html">Panel</a
+          ><a class="nav-pill active" href="checkout.html" aria-current="page"
+            >Checkouts</a
+          ><a class="nav-pill" href="products.html">Product</a
+          ><a class="nav-pill" href="history.html">History</a
+          ><a
+            class="nav-pill profile-pill profile-link"
+            href="admin-panel.html#settingsView"
+            aria-label="Open profile settings"
+            ><span class="profile-avatar" id="checkoutHeaderAvatar">A</span></a
+          >
+        </nav>
+      </header>
+      <main class="checkout-page-content">
+        <div class="checkout-page-heading">
+          <div>
+            <p class="eyebrow">POINT OF SALE</p>
+            <h1>Checkouts</h1>
+            <p>Select products, set quantities, and complete the sale.</p>
+          </div>
+          <a class="button button-soft" href="dashboard.html">QR Checkout</a>
+        </div>
+        <div class="checkout-workspace">
+          <section class="checkout-products-panel">
+            <div class="checkout-panel-heading">
+              <h2>Choose products</h2>
+              <span id="checkoutProductCount">0 products</span>
+            </div>
+            <div class="checkout-filters">
+              <label class="search-control"
+                ><span aria-hidden="true">⌕</span
+                ><input
+                  id="checkoutSearch"
+                  type="search"
+                  placeholder="Search products"
+                  aria-label="Search products" /></label
+              ><label class="visually-hidden" for="checkoutCategory"
+                >Filter by category</label
+              ><select id="checkoutCategory">
+                <option value="">All categories</option>
+                <option>Food</option>
+                <option>Drinks</option>
+                <option>Grocery</option>
+                <option>Household</option>
+                <option>Personal care</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div class="checkout-product-grid" id="checkoutProductGrid"></div>
+            <p class="checkout-no-products" id="checkoutNoProducts" hidden>
+              No products are available. Add inventory first.
+            </p>
+          </section>
+          <aside class="checkout-cart-panel">
+            <div class="checkout-panel-heading">
+              <h2>Current checkout</h2>
+              <button class="checkout-clear" id="clearCheckout" type="button">
+                Clear
+              </button>
+            </div>
+            <div class="checkout-cart-items" id="checkoutCartItems">
+              <p class="checkout-cart-empty">
+                Select a product to add it to this checkout.
+              </p>
+            </div>
+            <div class="checkout-total-row">
+              <span>Total</span><strong id="checkoutTotal">₱0.00</strong>
+            </div>
+            <button
+              class="button button-primary checkout-complete"
+              id="completeCheckout"
+              type="button"
+              disabled
+            >
+              Complete checkout
+            </button>
+            <p class="checkout-hint">
+              Completing checkout records the sale and deducts the purchased
+              quantities from stock.
+            </p>
+          </aside>
+        </div>
+      </main>
+    </div>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | History</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="app-body" data-page="history">
+    <div class="app-frame history-frame">
+      <header class="app-header">
+        <a class="brand" id="historyBrandLink" href="dashboard.html"
+          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        >
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-pill" id="historyPanelNavLink" href="admin-panel.html"
+            >Panel</a
+          >
+          <a class="nav-pill" id="historyCheckoutNavLink" href="checkout.html"
+            >Checkouts</a
+          >
+          <a class="nav-pill" id="historyProductNavLink" href="products.html"
+            >Product</a
+          >
+          <a
+            class="nav-pill active"
+            id="historyCurrentNavLink"
+            href="history.html"
+            aria-current="page"
+            >History</a
+          >
+          <a
+            class="nav-pill profile-pill profile-link"
+            id="historyProfileLink"
+            href="admin-panel.html#settingsView"
+            aria-label="Open profile settings"
+            ><span class="profile-avatar" id="historyHeaderAvatar">A</span></a
+          >
+        </nav>
+      </header>
+      <main class="history-content">
+        <section class="history-card" aria-labelledby="historyHeading">
+          <div class="history-title-row">
+            <div>
+              <p class="eyebrow">STORE RECORDS</p>
+              <h1 id="historyHeading">HISTORY</h1>
+            </div>
+            <div class="history-filters">
+              <label class="visually-hidden" for="historySearchInput"
+                >Search history</label
+              ><input
+                id="historySearchInput"
+                type="search"
+                placeholder="Search history"
+                aria-label="Search history"
+              />
+              <label class="visually-hidden" for="historyUserFilter"
+                >Filter by user</label
+              ><select id="historyUserFilter">
+                <option value="">All users</option>
+              </select>
+              <label class="visually-hidden" for="historyTypeSelect"
+                >Filter by action</label
+              ><select id="historyTypeSelect">
+                <option value="">All actions</option>
+              </select>
+              <label class="visually-hidden" for="historyDateFrom"
+                >From date</label
+              ><input id="historyDateFrom" type="date" aria-label="From date" />
+              <label class="visually-hidden" for="historyDateTo">To date</label
+              ><input id="historyDateTo" type="date" aria-label="To date" />
+            </div>
+          </div>
+          <div class="empty-history" id="emptyHistory">
+            <span class="history-clock" aria-hidden="true">◷</span>
+            <h2>No activity yet</h2>
+            <p>Inventory changes will be listed here when they happen.</p>
+          </div>
+          <div class="history-list" id="historyList" aria-live="polite"></div>
+          <button
+            class="button button-soft history-load-more"
+            id="historyLoadMore"
+            type="button"
+            hidden
+          >
+            Load more
+          </button>
+        </section>
+      </main>
+    </div>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

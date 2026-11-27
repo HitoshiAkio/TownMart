@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1d1d1d" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Owner Console | Administrator accounts</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script src="owner-config.js" defer></script>
+    <script type="module" src="firebase.js?v=6"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="owner-body">
+    <main class="owner-shell">
+      <header class="owner-intro">
+        <div class="brand">
+          <span class="brand-seal">TM</span><span>Town Mart</span>
+        </div>
+        <p class="eyebrow">OWNER CONSOLE</p>
+        <h1>Administrator accounts</h1>
+        <p>
+          This area is separate from the staff and admin portals. Only the
+          owner access code can open it, and only it can create new Admin
+          accounts.
+        </p>
+        <p class="owner-note">
+          Keep this page on its own domain in production. The access code is
+          stored in <code>owner-config.js</code> and is not a substitute for
+          server-side authentication.
+        </p>
+        <a class="owner-back" href="index.html">Back to login</a>
+      </header>
+
+      <section id="ownerGate" class="owner-card" aria-labelledby="ownerGateHeading">
+        <p class="eyebrow">RESTRICTED</p>
+        <h2 id="ownerGateHeading">Unlock owner console</h2>
+        <p class="owner-hint">
+          Enter the owner access code to create or manage administrator
+          accounts.
+        </p>
+        <form id="ownerUnlockForm" class="login-form owner-form">
+          <label for="ownerAccessCode">Owner access code</label>
+          <input
+            id="ownerAccessCode"
+            type="password"
+            autocomplete="off"
+            placeholder="Enter owner access code"
+            required
+          />
+          <p
+            class="form-message login-error"
+            id="ownerGateError"
+            role="alert"
+            hidden
+          ></p>
+          <button
+            class="button button-primary login-submit"
+            id="ownerUnlockButton"
+            type="submit"
+          >
+            UNLOCK
+          </button>
+        </form>
+      </section>
+
+      <section
+        id="ownerConsole"
+        class="owner-console"
+        aria-labelledby="ownerConsoleHeading"
+        hidden
+      >
+        <div class="owner-console-head">
+          <div>
+            <p class="eyebrow">OWNER CONSOLE</p>
+            <h2 id="ownerConsoleHeading">Administrator accounts</h2>
+          </div>
+          <button
+            class="button button-soft"
+            id="ownerLockButton"
+            type="button"
+          >
+            Lock console
+          </button>
+        </div>
+
+        <p
+          class="form-message owner-success"
+          id="ownerSuccessMessage"
+          role="status"
+          hidden
+        ></p>
+
+        <div class="owner-grid">
+          <form id="ownerAdminForm" class="owner-card owner-form">
+            <h3>Create Admin account</h3>
+            <label for="ownerNameInput">Full name</label>
+            <input id="ownerNameInput" type="text" autocomplete="name" required />
+
+            <label for="ownerUsernameInput">Username</label>
+            <input
+              id="ownerUsernameInput"
+              type="text"
+              autocomplete="username"
+              placeholder="3 to 20 characters, no spaces"
+              required
+            />
+
+            <label for="ownerEmailInput">Email</label>
+            <input
+              id="ownerEmailInput"
+              type="email"
+              autocomplete="email"
+              placeholder="admin@example.com"
+              required
+            />
+
+            <label for="ownerPasswordInput">Password</label>
+            <input
+              id="ownerPasswordInput"
+              type="password"
+              autocomplete="new-password"
+              placeholder="At least 8 characters"
+              required
+            />
+
+            <label for="ownerConfirmPasswordInput">Confirm password</label>
+            <input
+              id="ownerConfirmPasswordInput"
+              type="password"
+              autocomplete="new-password"
+              required
+            />
+
+            <div class="owner-form-tools">
+              <label class="password-toggle"
+                ><input id="ownerShowPassword" type="checkbox" /> Show
+                password</label
+              >
+              <button
+                class="button button-soft"
+                id="ownerGeneratePassword"
+                type="button"
+              >
+                Generate
+              </button>
+            </div>
+
+            <fieldset class="owner-business-fieldset">
+              <legend>Business access</legend>
+              <div id="ownerBusinessOptions" class="business-check-list"></div>
+            </fieldset>
+
+            <p
+              class="form-message login-error"
+              id="ownerAdminError"
+              role="alert"
+              hidden
+            ></p>
+
+            <button
+              class="button button-primary login-submit"
+              id="ownerSaveAdminButton"
+              type="submit"
+            >
+              CREATE ADMIN ACCOUNT
+            </button>
+          </form>
+
+          <div class="owner-card">
+            <h3>Existing administrators</h3>
+            <p class="owner-hint">
+              Admin accounts are hidden from the normal Admin Panel account
+              list.
+            </p>
+            <div id="ownerAdminList" class="owner-admin-list"></div>
+            <p id="ownerAdminEmpty" class="owner-hint" hidden>
+              No administrator accounts yet.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

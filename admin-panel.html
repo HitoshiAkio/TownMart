@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | Admin Panel</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script type="module" src="firebase.js?v=6"></script>>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="panel-body" data-page="panel">
+    <div class="admin-shell">
+      <aside class="admin-sidebar">
+        <div class="admin-profile-summary">
+          <div class="admin-avatar" id="panelSidebarAvatar">A</div>
+          <div>
+            <strong id="panelSidebarName">Admin Name</strong
+            ><small>Administrator</small>
+          </div>
+        </div>
+        <p class="sidebar-label">CONTROL PANEL</p>
+        <nav class="admin-nav" aria-label="Admin panel sections">
+          <button
+            class="admin-nav-button active"
+            id="panelAccountsNavButton"
+            type="button"
+            data-panel-target="accountsView"
+          >
+            <span>♙</span>Accounts
+          </button>
+          <button
+            class="admin-nav-button"
+            id="panelRequestsNavButton"
+            type="button"
+            data-panel-target="requestsView"
+          >
+            <span>◉</span>Requests
+          </button>
+          <button
+            class="admin-nav-button"
+            id="panelSettingsNavButton"
+            type="button"
+            data-panel-target="settingsView"
+          >
+            <span>⚙</span>Settings
+          </button>
+          <button
+            class="admin-nav-button"
+            id="panelReportsNavButton"
+            type="button"
+            data-panel-target="reportsView"
+          >
+            <span>▥</span>Reports
+          </button>
+        </nav>
+        <a
+          class="sidebar-back-link"
+          id="panelBackToInventoryLink"
+          href="dashboard.html"
+          >← Back to inventory</a
+        >
+      </aside>
+      <main class="admin-main">
+        <header class="admin-topbar">
+          <div class="admin-mobile-brand">
+            <span class="brand-seal">TM</span> Town Mart
+          </div>
+          <a
+            class="back-dashboard-button"
+            id="panelBackToDashboardLink"
+            href="dashboard.html"
+            >Back to Dashboard</a
+          >
+        </header>
+        <section class="admin-view active" id="accountsView" data-panel-view>
+          <div class="admin-page-heading">
+            <div>
+              <h1>Admin Panel</h1>
+              <p>Accounts</p>
+            </div>
+            <button
+              class="button button-primary"
+              id="createAccountButton"
+              type="button"
+            >
+              ＋ Create account
+            </button>
+          </div>
+          <label class="admin-search"
+            ><span aria-hidden="true">⌕</span
+            ><input
+              id="accountSearchInput"
+              type="search"
+              placeholder="Search accounts"
+              aria-label="Search accounts"
+          /></label>
+          <div class="account-list" id="accountList" aria-live="polite"></div>
+          <div class="admin-empty" id="emptyAccounts">
+            <span aria-hidden="true">♙</span>
+            <h2>No staff accounts yet</h2>
+            <p>Create an account to add a staff member to the panel.</p>
+            <button
+              class="button button-soft"
+              id="emptyCreateAccountButton"
+              type="button"
+            >
+              Create first account
+            </button>
+          </div>
+        </section>
+        <section class="admin-view" id="requestsView" data-panel-view hidden>
+          <div class="admin-page-heading">
+            <div>
+              <h1>Admin Panel</h1>
+              <p>Requests</p>
+            </div>
+          </div>
+          <label class="admin-search"
+            ><span aria-hidden="true">⌕</span
+            ><input
+              id="requestSearchInput"
+              type="search"
+              placeholder="Search requests"
+              aria-label="Search requests"
+          /></label>
+          <div class="request-list" id="requestList" aria-live="polite"></div>
+          <div class="admin-empty" id="emptyRequests">
+            <span aria-hidden="true">◉</span>
+            <h2>No requests to review</h2>
+            <p>
+              Staff stock requests will appear here when your backend is
+              connected.
+            </p>
+          </div>
+        </section>
+        <section class="admin-view" id="reportsView" data-panel-view hidden>
+          <div class="report-page-top">
+            <div class="report-title">
+              <h1>Report</h1>
+              <p>Sales performance</p>
+            </div>
+            <div class="report-period-tools">
+              <button
+                class="report-step"
+                type="button"
+                id="salesPeriodPrevious"
+                aria-label="Previous period"
+              >
+                ‹
+              </button>
+              <div
+                class="sales-period-picker"
+                role="group"
+                aria-label="Sales report time period"
+              >
+                <button type="button" data-sales-period="day">Day</button
+                ><button
+                  type="button"
+                  data-sales-period="week"
+                  class="active"
+                  aria-pressed="true"
+                >
+                  Week</button
+                ><button
+                  type="button"
+                  data-sales-period="month"
+                  aria-pressed="false"
+                >
+                  Month</button
+                ><button
+                  type="button"
+                  data-sales-period="year"
+                  aria-pressed="false"
+                >
+                  Year
+                </button>
+              </div>
+              <button
+                class="report-step"
+                type="button"
+                id="salesPeriodNext"
+                aria-label="Next period"
+              >
+                ›</button
+              ><button
+                class="button button-soft report-refresh"
+                id="refreshReportButton"
+                type="button"
+              >
+                Refresh
+              </button>
+            </div>
+          </div>
+          <section class="report-summary" aria-label="Sales summary">
+            <article>
+              <strong id="reportTotalSales">₱0.00</strong
+              ><small>Total Sales</small>
+            </article>
+            <article>
+              <strong id="reportTotalOrders">0</strong
+              ><small>Total Orders</small>
+            </article>
+            <article class="report-summary-wide">
+              <div>
+                <strong>Sales summary</strong
+                ><small id="reportSummaryText"
+                  >Sales totals for the selected period will appear here.</small
+                >
+              </div>
+              <span id="reportPeriodLabel">This week</span>
+            </article>
+          </section>
+          <div class="sales-report-layout">
+            <section
+              class="sales-report-box top-products-box"
+              aria-labelledby="topSellingHeading"
+            >
+              <div class="sales-box-ribbon" id="topSellingHeading">
+                Top Selling Products<small
+                  >Products with the highest number of sales</small
+                >
+              </div>
+              <div class="sales-table-wrap">
+                <table class="sales-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Products</th>
+                      <th>Items Sold</th>
+                      <th>Total Product Sales</th>
+                    </tr>
+                  </thead>
+                  <tbody id="topSellingRows"></tbody>
+                </table>
+                <p class="sales-empty" id="topSellingEmpty" hidden>
+                  No checkout sales have been recorded yet.
+                </p>
+              </div>
+            </section>
+            <section
+              class="sales-report-box sales-graph-box"
+              aria-labelledby="salesGraphHeading"
+            >
+              <div class="sales-graph-header">
+                <h2 id="salesGraphHeading">Sales Graph</h2>
+              </div>
+              <p class="sales-period-caption" id="salesPeriodCaption">
+                Sales over this week
+              </p>
+              <div
+                class="sales-chart"
+                id="salesChart"
+                role="img"
+                aria-label="Sales over time"
+              ></div>
+              <p class="sales-empty" id="salesGraphEmpty" hidden>
+                No checkout sales have been recorded for this period.
+              </p>
+            </section>
+          </div>
+          <section
+            class="sales-report-box best-day-box"
+            aria-labelledby="bestDayHeading"
+          >
+            <div class="sales-box-ribbon" id="bestDayHeading">
+              Best Selling Day per Product<small
+                >Units sold by day of week for the top five products</small
+              >
+            </div>
+            <div class="best-day-controls">
+              <label
+                >Date range<select id="bestDayRange">
+                  <option value="7">Last 7 days</option>
+                  <option value="30" selected>Last 30 days</option>
+                  <option value="month">This month</option>
+                  <option value="all">All time</option>
+                </select></label
+              >
+              <label
+                >Product<select id="bestDayProduct">
+                  <option value="all">All top products</option>
+                </select></label
+              >
+            </div>
+            <p class="best-day-axis-label">Units sold</p>
+            <div class="best-day-scroll">
+              <div
+                id="bestDayChart"
+                class="best-day-chart"
+                role="img"
+                aria-label="Units sold for the top five products by weekday"
+              ></div>
+            </div>
+            <div id="bestDayLegend" class="best-day-legend"></div>
+            <div
+              id="bestDaySummary"
+              class="best-day-summary"
+              aria-live="polite"
+            ></div>
+            <p class="sales-empty" id="bestDayEmpty" hidden>
+              No sales yet for this period
+            </p>
+          </section>
+        </section>
+        <section class="admin-view" id="settingsView" data-panel-view hidden>
+          <div class="admin-page-heading">
+            <div>
+              <h1>Admin Panel</h1>
+              <p>Settings</p>
+            </div>
+          </div>
+          <section
+            class="settings-card"
+            aria-labelledby="profileSettingsHeading"
+          >
+            <div class="settings-card-heading">
+              <div>
+                <h2 id="profileSettingsHeading">Profile settings</h2>
+                <p>Update the name and picture shown in the admin panel.</p>
+              </div>
+            </div>
+            <form id="profileSettingsForm">
+              <div class="profile-editor">
+                <div class="profile-picture-wrap">
+                  <div class="profile-picture" id="profilePicturePreview">
+                    A
+                  </div>
+                  <label
+                    class="button button-soft upload-picture-button"
+                    for="profilePictureInput"
+                    >Change photo</label
+                  ><input
+                    class="visually-hidden"
+                    id="profilePictureInput"
+                    type="file"
+                    accept="image/*"
+                  />
+                </div>
+                <div class="settings-fields">
+                  <label class="form-field" for="profileNameInput"
+                    >Display name<input
+                      id="profileNameInput"
+                      name="displayName"
+                      type="text"
+                      maxlength="60"
+                      required /></label
+                  ><label class="form-field" for="profileEmailInput"
+                    >Email address<input
+                      id="profileEmailInput"
+                      name="email"
+                      type="email"
+                      maxlength="120"
+                  /></label>
+                </div>
+              </div>
+              <div class="settings-footer">
+                <p
+                  class="form-message"
+                  id="profileSaveMessage"
+                  role="status"
+                ></p>
+                <button
+                  class="button button-primary"
+                  id="saveProfileButton"
+                  type="submit"
+                >
+                  Save changes
+                </button>
+              </div>
+            </form>
+          </section>
+          <section
+            class="settings-card preference-card"
+            aria-labelledby="preferenceHeading"
+          >
+            <div class="settings-card-heading">
+              <div>
+                <h2 id="preferenceHeading">Preferences</h2>
+                <p>Choose how this demo panel should look and feel.</p>
+              </div>
+            </div>
+            <label class="preference-row"
+              ><span
+                ><strong>Compact inventory cards</strong
+                ><small
+                  >Use a tighter product grid on the inventory page.</small
+                ></span
+              ><input id="compactCardsInput" type="checkbox" /></label
+            ><label class="preference-row"
+              ><span
+                ><strong>Low stock reminder level</strong
+                ><small
+                  >Show a reminder when product quantity is at or below this
+                  number.</small
+                ></span
+              ><input
+                id="lowStockThresholdInput"
+                type="number"
+                min="0"
+                max="999"
+                value="5"
+                aria-label="Low stock reminder level"
+            /></label>
+          </section>
+          <section
+            class="settings-card businesses-settings-card"
+            aria-labelledby="businessesHeading"
+          >
+            <div class="settings-card-heading">
+              <div>
+                <h2 id="businessesHeading">Businesses</h2>
+                <p>Manage the stores available in your workspace.</p>
+              </div>
+              <button
+                class="button button-primary"
+                id="addBusinessButton"
+                type="button"
+              >
+                Add business
+              </button>
+            </div>
+            <div class="business-settings-list" id="businessSettingsList"></div>
+          </section>
+          <section class="settings-card demo-data-card">
+            <div class="settings-card-heading">
+              <div>
+                <h2>Demo data</h2>
+                <p>Restore seeded sample businesses and sales.</p>
+              </div>
+              <button
+                class="button button-remove"
+                id="resetDemoDataButton"
+                type="button"
+              >
+                Reset demo data
+              </button>
+            </div>
+            <p class="prototype-note">
+              Prototype: data is saved in this browser only. Real security
+              requires a backend.
+            </p>
+          </section>
+        </section>
+      </main>
+    </div>
+    <dialog class="app-dialog account-dialog" id="accountDialog" aria-labelledby="accountDialogHeading">
+      <form class="dialog-form" id="accountForm">
+        <div class="dialog-heading">
+          <div><p class="eyebrow">TEAM ACCESS</p><h2 id="accountDialogHeading">Create staff account</h2></div>
+          <button class="dialog-close" id="closeAccountDialogButton" type="button" aria-label="Close account form">×</button>
+        </div>
+        <div class="form-fields">
+          <label class="form-field" for="accountNameInput">Full name<input id="accountNameInput" name="name" type="text" maxlength="60" autocomplete="name" required /></label>
+          <label class="form-field" for="accountUsernameInput">Username<input id="accountUsernameInput" name="username" type="text" minlength="3" maxlength="20" autocomplete="off" required /></label>
+          <label class="form-field" for="accountEmailInput">Email address<input id="accountEmailInput" name="email" type="email" maxlength="120" autocomplete="email" required /></label>
+          <label class="form-field" for="accountRoleSelect">Role<select id="accountRoleSelect" name="role"><option value="Staff">Staff</option><option value="Manager">Manager</option></select></label>
+          <label class="form-field" for="accountPasswordInput">Temporary password<input id="accountPasswordInput" name="password" type="password" minlength="8" autocomplete="new-password" required /></label>
+          <label class="form-field" for="accountConfirmPasswordInput">Confirm password<input id="accountConfirmPasswordInput" name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required /></label>
+          <label class="password-toggle"><input id="accountShowPassword" type="checkbox" /> Show password</label>
+          <button class="button button-soft" id="generateAccountPassword" type="button">Generate password</button>
+          <fieldset class="business-assignment business-assignment-fieldset"><legend>Assign to businesses</legend><div id="accountBusinessOptions" class="business-check-options"></div></fieldset>
+          <p class="form-message" id="accountFormError" role="alert" aria-live="polite"></p>
+        </div>
+        <div class="dialog-actions">
+          <button class="button button-soft" id="cancelAccountButton" type="button">Cancel</button>
+          <button class="button button-primary" id="saveAccountButton" type="submit">Create account</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="app-dialog account-dialog" id="businessDialog" aria-labelledby="businessDialogHeading">
+      <form class="dialog-form" id="businessForm">
+        <div class="dialog-heading">
+          <div><p class="eyebrow">BUSINESS SETTINGS</p><h2 id="businessDialogHeading">Add business</h2></div>
+          <button class="dialog-close" id="closeBusinessDialog" type="button" aria-label="Close business form">×</button>
+        </div>
+        <label class="form-field" for="businessNameInput">Business name<input id="businessNameInput" name="name" type="text" minlength="2" maxlength="40" required /></label>
+        <label class="form-field" for="businessAccentInput">Brand accent<input id="businessAccentInput" name="accent" type="color" value="#e77c1f" /></label>
+        <p class="form-message" id="businessFormError" role="alert" aria-live="polite"></p>
+        <div class="dialog-actions"><button class="button button-soft" id="cancelBusinessButton" type="button">Cancel</button><button class="button button-primary" id="saveBusinessButton" type="submit">Add business</button></div>
+      </form>
+    </dialog>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

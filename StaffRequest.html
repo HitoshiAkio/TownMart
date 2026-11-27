@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | Staff Request</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="app-body staff-body" data-page="staff-request">
+    <div class="app-frame staff-frame">
+      <header class="app-header staff-header">
+        <a class="brand" id="staffRequestBrandLink" href="StaffDashboard.html"
+          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        >
+        <nav class="main-nav" aria-label="Staff navigation">
+          <a
+            class="nav-pill"
+            id="requestInventoryNavLink"
+            href="StaffDashboard.html"
+            >Inventory</a
+          ><a
+            class="nav-pill active"
+            id="requestCurrentNavLink"
+            href="StaffRequest.html"
+            aria-current="page"
+            >Request</a
+          ><a
+            class="nav-pill"
+            id="requestSettingsNavLink"
+            href="StaffSettings.html"
+            >Settings</a
+          >
+        </nav>
+      </header>
+      <main class="staff-request-content">
+        <section
+          class="staff-request-card"
+          aria-labelledby="staffRequestHeading"
+        >
+          <div class="staff-form-heading">
+            <p class="eyebrow">STAFF STOCK REQUEST</p>
+            <h1 id="staffRequestHeading">Request stock</h1>
+            <p>Send an item request to the store admin.</p>
+          </div>
+          <form class="staff-request-form">
+            <div class="staff-request-photo-column">
+              <label class="staff-request-photo" for="staffRequestPhotoInput"
+                ><span aria-hidden="true">＋</span
+                ><small>Add photo</small></label
+              ><input
+                class="visually-hidden"
+                id="staffRequestPhotoInput"
+                type="file"
+                accept="image/*"
+              />
+            </div>
+            <div class="staff-request-fields">
+              <label class="form-field" for="staffRequestTypeSelect"
+                >Request type<select id="staffRequestTypeSelect">
+                  <option value="">Choose request type</option>
+                  <option>Restock product</option>
+                  <option>Add a new product</option>
+                  <option>Other</option>
+                </select></label
+              ><label class="form-field" for="staffRequestDetailsInput"
+                >Request<textarea
+                  id="staffRequestDetailsInput"
+                  rows="4"
+                  placeholder="Describe the item and quantity you need"
+                ></textarea>
+              </label>
+            </div>
+            <div class="staff-request-actions">
+              <button
+                class="button button-soft"
+                id="resetStaffRequestButton"
+                type="reset"
+              >
+                Reset</button
+              ><a
+                class="button button-cancel"
+                id="cancelStaffRequestLink"
+                href="StaffDashboard.html"
+                >Cancel</a
+              ><button
+                class="button button-primary"
+                id="submitStaffRequestButton"
+                type="button"
+              >
+                Confirm
+              </button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#d7d8ce" />
+    <title>Town Mart | Products</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mock-data.js" defer></script>
+    <script type="module" src="firebase.js?v=6"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body class="app-body" data-page="products">
+    <div class="app-frame">
+      <header class="app-header">
+        <a class="brand" href="dashboard.html"
+          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        >
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-pill" href="admin-panel.html">Panel</a
+          ><a class="nav-pill" href="checkout.html">Checkouts</a
+          ><a class="nav-pill active" href="products.html" aria-current="page"
+            >Product</a
+          ><a class="nav-pill" href="history.html">History</a
+          ><a
+            class="nav-pill profile-pill profile-link"
+            href="admin-panel.html#settingsView"
+            aria-label="Open profile settings"
+            ><span class="profile-avatar" id="productHeaderAvatar">A</span></a
+          >
+        </nav>
+      </header>
+      <main class="product-page-content">
+        <section class="product-overview card-surface">
+          <div class="product-overview-heading">
+            <div>
+              <p class="eyebrow">STORE CATALOG</p>
+              <h1>Products</h1>
+            </div>
+            <button
+              class="button button-primary"
+              id="openProductDialogButton"
+              type="button"
+            >
+              ＋ Add Product
+            </button>
+          </div>
+          <div class="product-metrics">
+            <div>
+              <span>Total Products</span
+              ><strong id="reportProductTotal">0</strong
+              ><small>All products in inventory</small>
+            </div>
+            <div>
+              <span>Active Products</span
+              ><strong id="reportActiveTotal">0</strong
+              ><small>Available for sale</small>
+            </div>
+            <div>
+              <span>Out of Stock</span><strong id="reportOutTotal">0</strong
+              ><small>Restock required</small>
+            </div>
+            <div>
+              <span>Low Stock Products</span><strong id="reportLowStockTotal">0</strong
+              ><small>At or below the low stock reminder level</small>
+            </div>
+          </div>
+        </section>
+        <section class="product-catalog card-surface">
+          <div class="catalog-tools">
+            <label class="search-control"
+              ><span aria-hidden="true">⌕</span
+              ><input
+                id="productSearchInput"
+                type="search"
+                placeholder="Product search"
+                aria-label="Search products" /></label
+            ><label class="visually-hidden" for="productCategoryFilter"
+              >Filter by category</label
+            ><select id="productCategoryFilter">
+              <option value="">Categories</option>
+              <option>Food</option>
+              <option>Drinks</option>
+              <option>Grocery</option>
+              <option>Household</option>
+              <option>Personal care</option>
+              <option>Other</option></select
+            ><label class="visually-hidden" for="productStatusFilter"
+              >Filter by status</label
+            ><select id="productStatusFilter">
+              <option value="">Statuses</option>
+              <option value="active">Active</option>
+              <option value="out">Out of stock</option></select
+            ><button
+              class="button button-remove product-remove-selected"
+              id="removeSelectedProducts"
+              type="button"
+              disabled
+            >
+              Remove selected <span id="selectedProductCount">0</span>
+            </button>
+          </div>
+          <div class="product-table-wrap">
+            <table class="product-table">
+              <thead>
+                <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      id="selectAllProducts"
+                      aria-label="Select all visible products"
+                    />
+                  </th>
+                  <th>Products</th>
+                  <th>Category</th>
+                  <th>Price</th>
+                  <th>Stock</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="productTableRows"></tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="7">
+                    <div class="product-empty" id="productPageEmpty" hidden>
+                      No products match your search. Add a product above to get
+                      started.
+                    </div>
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+    <dialog
+      class="app-dialog"
+      id="productDialog"
+      aria-labelledby="productDialogHeading"
+    >
+      <form class="dialog-form" id="productForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">STORE CATALOG</p>
+            <h2 id="productDialogHeading">Add Product</h2>
+          </div>
+          <button
+            class="dialog-close"
+            id="closeProductDialogButton"
+            type="button"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <div class="product-form-layout">
+          <div class="photo-column">
+            <label class="photo-drop" for="productPhotoInput"
+              ><img
+                id="productPhotoPreview"
+                alt="Product photo preview"
+                hidden
+              /><span class="photo-plus" aria-hidden="true">＋</span
+              ><span id="productPhotoHint">Add photo</span></label
+            ><input
+              class="visually-hidden"
+              id="productPhotoInput"
+              type="file"
+              accept="image/*"
+              capture="environment"
+            /><button
+              class="button button-soft reset-photo"
+              id="resetProductPhotoButton"
+              type="button"
+            >
+              ↺ Reset photo
+            </button>
+          </div>
+          <div class="form-fields">
+            <label class="form-field" for="productNameInput"
+              >Product name<input
+                id="productNameInput"
+                name="name"
+                type="text"
+                placeholder="e.g. Coffee beans"
+                required
+                maxlength="70" /></label
+            ><label class="form-field" for="productCategoryInput"
+              >Product category<select
+                id="productCategoryInput"
+                name="category"
+                required
+              >
+                <option value="">Choose category</option>
+                <option>Food</option>
+                <option>Drinks</option>
+                <option>Grocery</option>
+                <option>Household</option>
+                <option>Personal care</option>
+                <option>Other</option>
+              </select></label
+            ><label class="form-field" for="productStoreInput"
+              >Product store<select
+                id="productStoreInput"
+                name="store"
+                required
+              >
+                <option value="">Choose store</option>
+                <option>Town Mart</option>
+              </select></label
+            >
+            <div class="form-pair">
+              <label class="form-field" for="productQuantityInput"
+                >Starting quantity<input
+                  id="productQuantityInput"
+                  name="quantity"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="0"
+                  required /></label
+              ><label class="form-field" for="productPriceInput"
+                >Price<input
+                  id="productPriceInput"
+                  name="price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  required
+              /></label>
+            </div>
+          </div>
+        </div>
+        <p class="form-message" id="productFormMessage" role="status"></p>
+        <div class="dialog-actions">
+          <button class="button button-soft" type="reset">Reset</button
+          ><button
+            class="button button-cancel"
+            id="cancelProductButton"
+            type="button"
+          >
+            Cancel</button
+          ><button class="button button-primary" type="submit">
+            Add product
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      class="app-dialog"
+      id="addStockDialog"
+      aria-labelledby="addStockHeading"
+    >
+      <form class="dialog-form" id="addStockForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">STOCK MANAGEMENT</p>
+            <h2 id="addStockHeading">Add stock</h2>
+          </div>
+          <button
+            class="dialog-close"
+            id="closeAddStockButton"
+            type="button"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <p class="stock-product-current" id="stockProductCurrent"></p>
+        <label class="form-field" for="stockQuantityInput"
+          >Quantity to add<input
+            id="stockQuantityInput"
+            type="number"
+            min="1"
+            step="1"
+            value="1"
+            required
+        /></label>
+        <div class="dialog-actions">
+          <button
+            class="button button-cancel"
+            id="cancelAddStockButton"
+            type="button"
+          >
+            Cancel</button
+          ><button class="button button-primary" type="submit">
+            Add quantity
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      class="app-dialog confirm-dialog"
+      id="removeProductsConfirm"
+      aria-labelledby="removeProductsConfirmHeading"
+    >
+      <div class="confirm-content">
+        <span class="confirm-icon" aria-hidden="true">!</span>
+        <h2 id="removeProductsConfirmHeading">Remove selected products?</h2>
+        <p id="removeProductsConfirmText">
+          This will remove the selected products from your inventory.
+        </p>
+        <div class="dialog-actions">
+          <button
+            class="button button-soft"
+            id="cancelRemoveProducts"
+            type="button"
+          >
+            Cancel</button
+          ><button
+            class="button button-remove solid-remove"
+            id="confirmRemoveProducts"
+            type="button"
+          >
+            Remove products
+          </button>
+        </div>
+      </div>
+    </dialog>
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

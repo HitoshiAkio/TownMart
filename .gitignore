@@ -1,0 +1,18 @@
+# IDE
+.idea/
+.vscode/
+
+# Firebase
+.firebase/
+firebase-debug.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node (if added later)
+node_modules/
+npm-debug.log*
+
+# Secrets / local config
+*.env
