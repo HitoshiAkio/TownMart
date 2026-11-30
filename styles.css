@@ -71,7 +71,7 @@ select {
 .login-art {
   position: absolute;
   inset: 48px 0 0 0;
-  background: #f4ddc5 url("assets/cafe-inventory-illustration.jpeg") center
+  background: #f4ddc5 url("assets/formal.jpg") center
     47% / cover no-repeat;
 }
 .login-panel {
