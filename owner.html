@@ -7,10 +7,10 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Owner Console | Administrator accounts</title>
     <link rel="stylesheet" href="styles.css" />
-    <script src="mock-data.js" defer></script>
-    <script src="owner-config.js" defer></script>
-    <script type="module" src="firebase.js?v=6"></script>
-    <script src="app.js" defer></script>
+    <script src="js/mock-data.js" defer></script>
+    <script src="js/owner-config.js" defer></script>
+    <script type="module" src="js/firebase.js?v=6"></script>
+    <script src="js/app.js" defer></script>
   </head>
   <body class="owner-body">
     <main class="owner-shell">
@@ -30,7 +30,10 @@
           stored in <code>owner-config.js</code> and is not a substitute for
           server-side authentication.
         </p>
-        <a class="owner-back" href="index.html">Back to login</a>
+        <div class="owner-navigation">
+          <a class="owner-back" href="dashboard.html">Inventory</a>
+          <a class="owner-back" href="index.html">Back to login</a>
+        </div>
       </header>
 
       <section id="ownerGate" class="owner-card" aria-labelledby="ownerGateHeading">

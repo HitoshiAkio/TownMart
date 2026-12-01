@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#d7d8ce" />
     <title>Town Mart | Products</title>
     <link rel="stylesheet" href="styles.css" />
-    <script src="mock-data.js" defer></script>
-    <script type="module" src="firebase.js?v=6"></script>
-    <script src="app.js" defer></script>
+    <script src="js/mock-data.js" defer></script>
+    <script type="module" src="js/firebase.js?v=6"></script>
+    <script src="js/app.js" defer></script>
   </head>
   <body class="app-body" data-page="products">
     <div class="app-frame">
@@ -17,6 +17,7 @@
           ><span class="brand-seal">TM</span><span>Town Mart</span></a
         >
         <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-pill" href="dashboard.html">Inventory</a>
           <a class="nav-pill" href="admin-panel.html">Panel</a
           ><a class="nav-pill" href="checkout.html">Checkouts</a
           ><a class="nav-pill active" href="products.html" aria-current="page"
@@ -42,7 +43,7 @@
               id="openProductDialogButton"
               type="button"
             >
-              ＋ Add Product
+              + Add Product
             </button>
           </div>
           <div class="product-metrics">
@@ -162,7 +163,7 @@
                 id="productPhotoPreview"
                 alt="Product photo preview"
                 hidden
-              /><span class="photo-plus" aria-hidden="true">＋</span
+              /><span class="photo-plus" aria-hidden="true">+</span
               ><span id="productPhotoHint">Add photo</span></label
             ><input
               class="visually-hidden"
@@ -175,7 +176,7 @@
               id="resetProductPhotoButton"
               type="button"
             >
-              ↺ Reset photo
+              ↻ Reset photo
             </button>
           </div>
           <div class="form-fields">
@@ -187,6 +188,8 @@
                 placeholder="e.g. Coffee beans"
                 required
                 maxlength="70" /></label
+            ><label class="form-field" for="productBarcodeInput"
+              >Barcode<input id="productBarcodeInput" name="barcode" type="text" inputmode="numeric" autocomplete="off" maxlength="64" placeholder="Scan or enter barcode" /></label
             ><label class="form-field" for="productCategoryInput"
               >Product category<select
                 id="productCategoryInput"

@@ -398,9 +398,16 @@
       })
     )
       return { ok: false, error: "A product with this name already exists." };
+    const barcode = String(item.barcode || "").trim();
+    if (barcode && items.some(function (existing) {
+      return [existing.barcode, existing.code, existing.sku].some(function (value) {
+        return value && String(value).trim().toLowerCase() === barcode.toLowerCase();
+      });
+    })) return { ok: false, error: "This barcode is already assigned to another product." };
     const saved = {
       ...item,
       name: name,
+      barcode: barcode,
       id: makeId(),
       businessId: business.id,
       priceCents: Math.round(price * 100),
@@ -482,8 +489,15 @@
       return entry.id === itemId;
     });
     if (!item) return { ok: false, error: "Product could not be found." };
+    const barcode = String(updates.barcode || "").trim();
+    if (barcode && business.items.some(function (other) {
+      return other.id !== itemId && [other.barcode, other.code, other.sku].some(function (value) {
+        return value && String(value).trim().toLowerCase() === barcode.toLowerCase();
+      });
+    })) return { ok: false, error: "This barcode is already assigned to another product." };
     Object.assign(item, updates, {
       name: name,
+      barcode: barcode,
       price: price,
       priceCents: Math.round(price * 100),
       businessId: business.id,
@@ -609,7 +623,7 @@
       }, 0),
     };
     business.sales = (business.sales || []).concat(sale);
-    appendAction(
+    const checkoutHistory = appendAction(
       "CHECKOUT",
       sale.items
         .map(function (line) {
@@ -620,6 +634,12 @@
         moneyCents(sale.totalCents),
       user,
     );
+    // Keep a direct link from the history row to its source sale so history
+    // can recover checkout rows even if an older saved history snapshot is stale.
+    const historyEntry = business.history.find(function (entry) {
+      return entry.id === checkoutHistory;
+    });
+    if (historyEntry) historyEntry.saleId = sale.id;
     persistState();
     // Sync updated stock to Firestore.
     if (typeof window.saveProductToFirestore === "function") {
@@ -1163,7 +1183,7 @@
       getState().businesses[businessId || activeBusinessId()] ||
       getActiveBusiness();
     business.history = business.history || [];
-    business.history.unshift({
+    const entry = {
       id: makeId(),
       businessId: business.id,
       userId: actor.id,
@@ -1172,8 +1192,10 @@
       action: action,
       details: details,
       timestamp: new Date().toISOString(),
-    });
+    };
+    business.history.unshift(entry);
     persistState();
+    return entry.id;
   }
 
   function initOwner() {
@@ -1692,6 +1714,12 @@
   }
 
   function addAppChrome(user) {
+    const checkoutAdminNav = document.getElementById("checkoutAdminNavigation");
+    if (checkoutAdminNav) {
+      checkoutAdminNav.hidden = user.role !== "Admin";
+      const staffNav = checkoutAdminNav.previousElementSibling;
+      if (staffNav) staffNav.hidden = user.role === "Admin";
+    }
     const headers = [
       document.querySelector(".app-header"),
       document.querySelector(".admin-topbar"),
@@ -1865,25 +1893,99 @@
     const selectedCount = document.getElementById("selectedProductCount");
     const removeDialog = document.getElementById("removeConfirmDialog");
     const qrDialog = document.getElementById("adminQrScannerDialog");
-    const openQrScanner = function () {
-      if (qrDialog) qrDialog.showModal();
-    };
+    const scannerVideo = document.getElementById("inventoryScannerVideo");
+    const scannerStatus = document.getElementById("inventoryScannerStatus");
+    let scannerStream = null;
+    let scannerTimer = 0;
+    function stopInventoryScanner() {
+      window.clearTimeout(scannerTimer);
+      if (scannerStream) scannerStream.getTracks().forEach(function (track) { track.stop(); });
+      scannerStream = null;
+      scannerVideo.srcObject = null;
+    }
+    function findInventoryBarcode(rawValue) {
+      const code = String(rawValue || "").trim().toLowerCase();
+      const product = read(keys.inventory, []).find(function (item) {
+        return [item.barcode, item.code, item.sku, item.id].some(function (value) {
+          return value && String(value).trim().toLowerCase() === code;
+        });
+      });
+      if (!product) { scannerStatus.textContent = "No product matches that barcode. Add its barcode in Products first."; return; }
+      selected.add(product.id);
+      selectMode = true;
+      selectButton.setAttribute("aria-pressed", "true");
+      selectButton.textContent = "Done selecting";
+      render();
+      const card = grid.querySelector('[data-product-id="' + CSS.escape(product.id) + '"]');
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+      scannerStatus.textContent = product.name + " found and selected.";
+      document.getElementById("inventoryBarcodeInput").value = "";
+    }
+    async function openInventoryScanner() {
+      qrDialog.showModal();
+      stopInventoryScanner();
+      document.getElementById("inventoryBarcodeInput").focus();
+      const Detector = window.BarcodeDetector;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        scannerStatus.textContent = "Camera needs HTTPS or localhost. Enter the barcode below."; return;
+      }
+      try {
+        scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        scannerVideo.srcObject = scannerStream;
+        await scannerVideo.play();
+        if (!Detector) { scannerStatus.textContent = "Camera detection is unsupported in this browser. Enter the barcode below."; return; }
+        let detector;
+        try {
+          const supported = typeof Detector.getSupportedFormats === "function"
+            ? await Detector.getSupportedFormats()
+            : [];
+          const formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"].filter(function (format) { return supported.includes(format); });
+          detector = formats.length ? new Detector({ formats: formats }) : new Detector();
+        } catch (error) {
+          scannerStatus.textContent = "Camera barcode detection is unavailable. Scan with a USB reader or enter the barcode below.";
+          return;
+        }
+        scannerStatus.textContent = "Point the camera at a barcode.";
+        const scan = async function () {
+          if (!scannerStream || !qrDialog.open) return;
+          if (scannerVideo.readyState >= 2) {
+            try {
+              const codes = await detector.detect(scannerVideo);
+              if (codes.length) { findInventoryBarcode(codes[0].rawValue); return; }
+            } catch (error) { /* Retry on the next frame. */ }
+          }
+          scannerTimer = window.setTimeout(scan, 180);
+        };
+        scan();
+      } catch (error) {
+        scannerStatus.textContent = error.name === "NotAllowedError" ? "Camera permission was blocked. Allow access or enter the barcode." : "Could not start camera. Enter the barcode below.";
+      }
+    }
     document
       .getElementById("adminQrScannerButton")
-      .addEventListener("click", openQrScanner);
+      .addEventListener("click", openInventoryScanner);
     document
       .getElementById("multiSelectQrButton")
-      .addEventListener("click", openQrScanner);
+      .addEventListener("click", openInventoryScanner);
     document
       .getElementById("closeAdminQrScannerButton")
       .addEventListener("click", function () {
+        stopInventoryScanner();
         qrDialog.close();
       });
     document
       .getElementById("dismissAdminQrScannerButton")
       .addEventListener("click", function () {
+        stopInventoryScanner();
         qrDialog.close();
       });
+    qrDialog.addEventListener("close", stopInventoryScanner);
+    document.getElementById("inventoryBarcodeInput").addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); findInventoryBarcode(event.currentTarget.value); }
+    });
+    document.getElementById("inventoryBarcodeSubmit").addEventListener("click", function () {
+      findInventoryBarcode(document.getElementById("inventoryBarcodeInput").value);
+    });
 
     function updateSelectionControls() {
       selectedCount.textContent = String(selected.size);
@@ -2034,6 +2136,20 @@
             : Math.round(Number(product.price || 0) * 100),
         );
         card.append(top, imageFrame, name, detail, price);
+        if (getCurrentUser()?.role === "Admin") {
+          const catalogButton = document.createElement("button");
+          catalogButton.type = "button";
+          catalogButton.className = "button button-soft inventory-catalog-action";
+          catalogButton.textContent = product.catalogListed === false ? "Add to Products" : "In Products";
+          catalogButton.disabled = product.catalogListed !== false;
+          catalogButton.addEventListener("click", async function () {
+            const result = await editItem(product.id, { name: product.name, price: Number(product.price || 0), catalogListed: true });
+            if (!result.ok) return notify(result.error);
+            render();
+            notify(product.name + " added to Products.");
+          });
+          card.appendChild(catalogButton);
+        }
         grid.appendChild(card);
       });
       grid.classList.toggle("selection-mode", selectMode);
@@ -2285,7 +2401,6 @@
     if (!list) return;
     const empty = document.getElementById("emptyHistory");
     const from = document.getElementById("historyDateFrom");
-    const to = document.getElementById("historyDateTo");
     const actionFilter = document.getElementById("historyTypeSelect");
     const userFilter = document.getElementById("historyUserFilter");
     const search = document.getElementById("historySearchInput");
@@ -2300,7 +2415,31 @@
       }).format(new Date(value));
     };
     function render() {
-      const all = read(keys.history, [])
+      const history = read(keys.history, []);
+      const sales = read(keys.sales, []);
+      const checkoutRows = sales.map(function (sale) {
+        const entry = history.find(function (item) {
+          return item.saleId === sale.id;
+        });
+        return entry || {
+          id: "sale-" + sale.id,
+          saleId: sale.id,
+          businessId: sale.businessId,
+          userName: sale.userName,
+          role: sale.role,
+          action: "CHECKOUT",
+          timestamp: sale.timestamp,
+          details: (sale.items || []).map(function (item) {
+            return (item.nameSnapshot || item.name || "Product") + " × " + item.qty;
+          }).join(", ") + " · " + moneyCents(sale.totalCents || Math.round(Number(sale.total || 0) * 100)),
+        };
+      });
+      const all = history.concat(checkoutRows.filter(function (saleRow) {
+        return !history.some(function (entry) {
+          return entry.saleId === saleRow.saleId ||
+            (entry.action === "CHECKOUT" && entry.timestamp === saleRow.timestamp);
+        });
+      }))
         .filter(function (entry) {
           return !entry.businessId || entry.businessId === activeBusinessId();
         })
@@ -2364,8 +2503,7 @@
         const user = entry.userName || entry.actor || "Admin";
         const details = entry.details || entry.name || "Inventory updated";
         return (
-          (!from.value || date >= from.value) &&
-          (!to.value || date <= to.value) &&
+          (!from.value || date === from.value) &&
           (!actionFilter.value || action === actionFilter.value) &&
           (!userFilter.value || user === userFilter.value) &&
           (!query ||
@@ -2419,7 +2557,7 @@
         : "Actions for this business will appear here.";
       more.hidden = filtered.length <= limit;
     }
-    [from, to, actionFilter, userFilter].forEach(function (control) {
+    [from, actionFilter, userFilter].forEach(function (control) {
       control.addEventListener("change", function () {
         limit = 25;
         render();
@@ -2518,7 +2656,9 @@
       document.getElementById("productNameInput").focus();
     }
     function render() {
-      const products = read(keys.inventory, []);
+      const products = read(keys.inventory, []).filter(function (product) {
+        return product.catalogListed !== false;
+      });
       const staffView = getCurrentUser()?.role !== "Admin";
       removeSelectedButton.hidden = staffView;
       const productIds = new Set(
@@ -2634,6 +2774,21 @@
         });
         action.appendChild(addStockButton);
         if (!staffView) {
+          const catalogButton = document.createElement("button");
+          catalogButton.type = "button";
+          catalogButton.className = "button button-soft add-stock-action";
+          catalogButton.textContent = "Move to Inventory";
+          catalogButton.addEventListener("click", async function () {
+            const result = await editItem(product.id, {
+              name: product.name,
+              price: Number(product.price || 0),
+              catalogListed: false,
+            });
+            if (!result.ok) return notify(result.error);
+            render();
+            notify(product.name + " moved to Inventory.");
+          });
+          action.appendChild(catalogButton);
           const editButton = document.createElement("button");
           editButton.type = "button";
           editButton.className = "button button-soft add-stock-action";
@@ -2642,6 +2797,7 @@
             editingProductId = product.id;
             productForm.reset();
             document.getElementById("productNameInput").value = product.name;
+            document.getElementById("productBarcodeInput").value = product.barcode || "";
             document.getElementById("productCategoryInput").value =
               product.category;
             document.getElementById("productStoreInput").value =
@@ -2717,6 +2873,17 @@
       window.setTimeout(resetPhoto, 0);
       productFormMessage.textContent = "";
     });
+    // USB barcode readers type into the focused field and finish with Enter.
+    // Keep Enter from submitting an incomplete product form in that case.
+    const barcodeInput = document.getElementById("productBarcodeInput");
+    barcodeInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        productFormMessage.textContent = barcodeInput.value.trim()
+          ? "Barcode captured. Complete the product details to save it."
+          : "Scan or enter a barcode.";
+      }
+    });
     productPhotoInput.addEventListener("change", function () {
       const file = productPhotoInput.files && productPhotoInput.files[0];
       if (!file) return;
@@ -2744,16 +2911,22 @@
       reader.readAsDataURL(file);
     });
     productForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (productSaving) return;
       productSaving = true;
       const submitButton = productForm.querySelector('[type="submit"]');
       submitButton.disabled = true;
       const product = {
         name: document.getElementById("productNameInput").value.trim(),
+        barcode: document.getElementById("productBarcodeInput").value.trim(),
         category: document.getElementById("productCategoryInput").value,
         store: document.getElementById("productStoreInput").value,
         quantity: Number(document.getElementById("productQuantityInput").value),
         price: Number(document.getElementById("productPriceInput").value),
         photo: photoData,
+        catalogListed: editingProductId
+          ? Boolean(read(keys.inventory, []).find((item) => item.id === editingProductId)?.catalogListed !== false)
+          : true,
       };
       if (
         !product.name ||
@@ -2902,8 +3075,113 @@
     const search = document.getElementById("checkoutSearch");
     const category = document.getElementById("checkoutCategory");
     const cart = new Map();
+    const scannerDialog = document.getElementById("checkoutScannerDialog");
+    const scannerVideo = document.getElementById("checkoutScannerVideo");
+    const scannerStatus = document.getElementById("checkoutScannerStatus");
+    let scannerStream = null;
+    let scannerTimer = 0;
+    let scannerBusy = false;
+    function stopCheckoutScanner() {
+      window.clearTimeout(scannerTimer);
+      scannerTimer = 0;
+      scannerBusy = false;
+      if (scannerStream) scannerStream.getTracks().forEach(function (track) { track.stop(); });
+      scannerStream = null;
+      scannerVideo.srcObject = null;
+    }
+    function addProductByBarcode(rawCode) {
+      const code = String(rawCode || "").trim().toLowerCase();
+      if (!code) return;
+      const match = getItems(activeBusinessId()).find(function (product) {
+        return product.catalogListed !== false && Number(product.quantity || 0) > 0 &&
+          [product.barcode, product.code, product.sku, product.id].some(function (value) {
+            return value && String(value).trim().toLowerCase() === code;
+          });
+      });
+      if (!match) {
+        scannerStatus.textContent = "No in-stock product matches that barcode. Check the product barcode in Products.";
+        return;
+      }
+      const line = cart.get(match.id) || { id: match.id, quantity: 0 };
+      if (line.quantity >= Number(match.quantity)) {
+        scannerStatus.textContent = "All available stock for " + match.name + " is already in this checkout.";
+        return;
+      }
+      line.quantity++;
+      cart.set(match.id, line);
+      renderProducts();
+      renderCart();
+      scannerStatus.textContent = match.name + " added to checkout.";
+      document.getElementById("checkoutBarcodeInput").value = "";
+    }
+    async function startCheckoutScanner() {
+      stopCheckoutScanner();
+      scannerDialog.showModal();
+      document.getElementById("checkoutBarcodeInput").focus();
+      const Detector = window.BarcodeDetector;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        scannerStatus.textContent = "Camera scanning requires HTTPS or localhost. Enter the barcode below.";
+        return;
+      }
+      if (!Detector) {
+        scannerStatus.textContent = "This browser does not support camera barcode detection. Enter the barcode below.";
+      }
+      try {
+        scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        scannerVideo.srcObject = scannerStream;
+        await scannerVideo.play();
+        if (!Detector) return;
+        let detector;
+        try {
+          const supported = typeof Detector.getSupportedFormats === "function"
+            ? await Detector.getSupportedFormats()
+            : [];
+          const formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "qr_code"].filter(function (format) { return supported.includes(format); });
+          detector = formats.length ? new Detector({ formats: formats }) : new Detector();
+        } catch (error) {
+          scannerStatus.textContent = "Barcode detection is unavailable here. Enter the barcode below.";
+          return;
+        }
+        scannerStatus.textContent = "Point the camera at a product barcode.";
+        const scanFrame = async function () {
+          if (!scannerStream || !scannerDialog.open || scannerBusy) return;
+          if (scannerVideo.readyState >= 2) {
+            scannerBusy = true;
+            try {
+              const codes = await detector.detect(scannerVideo);
+              if (codes.length) {
+                addProductByBarcode(codes[0].rawValue);
+                scannerBusy = false;
+                scannerTimer = window.setTimeout(scanFrame, 900);
+                return;
+              }
+            } catch (error) { /* retry on the next frame */ }
+            scannerBusy = false;
+          }
+          scannerTimer = window.setTimeout(scanFrame, 180);
+        };
+        scanFrame();
+      } catch (error) {
+        scannerStatus.textContent = error.name === "NotAllowedError"
+          ? "Camera permission was blocked. Allow camera access or enter the barcode below."
+          : "Could not start the camera. Enter the barcode below.";
+      }
+    }
+    document.getElementById("openCheckoutScanner").addEventListener("click", startCheckoutScanner);
+    ["closeCheckoutScanner", "stopCheckoutScanner"].forEach(function (id) {
+      document.getElementById(id).addEventListener("click", function () { stopCheckoutScanner(); scannerDialog.close(); });
+    });
+    scannerDialog.addEventListener("close", stopCheckoutScanner);
+    document.getElementById("addCheckoutBarcode").addEventListener("click", function () {
+      addProductByBarcode(document.getElementById("checkoutBarcodeInput").value);
+    });
+    document.getElementById("checkoutBarcodeInput").addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); addProductByBarcode(event.currentTarget.value); }
+    });
     function renderProducts() {
-      const products = getItems(activeBusinessId());
+      const products = getItems(activeBusinessId()).filter(function (product) {
+        return product.catalogListed !== false;
+      });
       const available = products.filter(function (product) {
         return Number(product.quantity || 0) > 0;
       });

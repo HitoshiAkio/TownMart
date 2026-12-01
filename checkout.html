@@ -6,27 +6,29 @@
     <meta name="theme-color" content="#d7d8ce" />
     <title>Town Mart | Checkouts</title>
     <link rel="stylesheet" href="styles.css" />
-    <script src="mock-data.js" defer></script>
-    <script src="app.js" defer></script>
+    <script src="js/mock-data.js" defer></script>
+    <script src="js/app.js" defer></script>
   </head>
-  <body class="app-body" data-page="checkout">
-    <div class="app-frame">
-      <header class="app-header">
-        <a class="brand" href="dashboard.html"
+  <body class="app-body staff-body" data-page="checkout">
+    <div class="app-frame staff-frame">
+      <header class="app-header staff-header">
+        <a class="brand" href="StaffDashboard.html"
           ><span class="brand-seal">TM</span><span>Town Mart</span></a
         >
-        <nav class="main-nav" aria-label="Main navigation">
-          <a class="nav-pill" href="admin-panel.html">Panel</a
-          ><a class="nav-pill active" href="checkout.html" aria-current="page"
-            >Checkouts</a
+        <nav class="main-nav" aria-label="Staff navigation">
+          <a class="nav-pill" href="StaffDashboard.html">Inventory</a
+          ><a class="nav-pill" href="StaffRequest.html">Request</a
           ><a class="nav-pill" href="products.html">Product</a
-          ><a class="nav-pill" href="history.html">History</a
-          ><a
-            class="nav-pill profile-pill profile-link"
-            href="admin-panel.html#settingsView"
-            aria-label="Open profile settings"
-            ><span class="profile-avatar" id="checkoutHeaderAvatar">A</span></a
-          >
+          ><a class="nav-pill active" href="checkout.html" aria-current="page"
+            >Checkout</a
+          ><a class="nav-pill" href="StaffSettings.html">Settings</a>
+        </nav>
+        <nav class="main-nav" id="checkoutAdminNavigation" aria-label="Main navigation" hidden>
+          <a class="nav-pill" href="dashboard.html">Inventory</a>
+          <a class="nav-pill" href="admin-panel.html">Panel</a>
+          <a class="nav-pill active" href="checkout.html" aria-current="page">Checkouts</a>
+          <a class="nav-pill" href="products.html">Product</a>
+          <a class="nav-pill" href="history.html">History</a>
         </nav>
       </header>
       <main class="checkout-page-content">
@@ -36,7 +38,7 @@
             <h1>Checkouts</h1>
             <p>Select products, set quantities, and complete the sale.</p>
           </div>
-          <a class="button button-soft" href="dashboard.html">QR Checkout</a>
+          <button class="button button-soft" id="openCheckoutScanner" type="button">Barcode Scanner</button>
         </div>
         <div class="checkout-workspace">
           <section class="checkout-products-panel">
@@ -100,6 +102,15 @@
         </div>
       </main>
     </div>
+    <dialog class="app-dialog checkout-scanner-dialog" id="checkoutScannerDialog" aria-labelledby="checkoutScannerHeading">
+      <div class="dialog-form">
+        <div class="dialog-heading"><div><p class="eyebrow">CHECKOUT</p><h2 id="checkoutScannerHeading">Scan barcode</h2></div><button class="dialog-close" id="closeCheckoutScanner" type="button" aria-label="Close scanner">×</button></div>
+        <video id="checkoutScannerVideo" autoplay muted playsinline></video>
+        <p id="checkoutScannerStatus" role="status">Starting camera…</p>
+        <label class="form-field" for="checkoutBarcodeInput">Or enter barcode<input id="checkoutBarcodeInput" type="text" autocomplete="off" placeholder="Scan or type a barcode" /></label>
+        <div class="dialog-actions"><button class="button button-soft" id="addCheckoutBarcode" type="button">Add product</button><button class="button button-soft" id="stopCheckoutScanner" type="button">Close scanner</button></div>
+      </div>
+    </dialog>
     <div class="toast" id="appToast" role="status" aria-live="polite"></div>
   </body>
 </html>
