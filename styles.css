@@ -245,15 +245,75 @@ select {
   color: var(--orange-dark);
   margin-top: 10px;
 }
-.login-caption {
+.login-art-copy {
   position: absolute;
-  right: 22px;
-  bottom: 17px;
-  color: #6f3e2b;
-  font-family: Georgia, serif;
+  z-index: 2;
+  top: 26%;
+  right: 5%;
+  width: min(410px, 39%);
+  padding: 22px 24px;
+  border: 1px solid #ffffff50;
+  border-radius: 16px;
+  background: #21191278;
+  color: #fff;
+  text-align: center;
+  box-shadow: 0 10px 30px #1d1d1d26;
+  backdrop-filter: blur(3px);
+}
+.login-art-copy .eyebrow {
+  margin-bottom: 8px;
+  color: #ffe0b7;
+}
+.login-art-copy h2 {
+  margin: 0;
+  font-size: clamp(22px, 3vw, 34px);
+  line-height: 1.14;
+  text-shadow: 0 2px 10px #0008;
+}
+.login-art-copy > p:last-child {
+  margin: 10px 0 0;
+  color: #fff8f0;
   font-size: 12px;
-  font-style: italic;
-  text-shadow: 0 1px #fff8;
+  line-height: 1.5;
+  text-shadow: 0 1px 6px #000b;
+}
+.login-credit {
+  position: absolute;
+  z-index: 3;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: calc(100% - 32px);
+  padding: 5px 13px 5px 5px;
+  border: 1px solid #ffffff40;
+  border-radius: 32px;
+  background: #17131bc9;
+  color: #fff;
+  box-shadow: 0 5px 16px #0004;
+}
+.login-credit img {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border: 2px solid #b8a0ff;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center;
+}
+.login-credit span {
+  display: grid;
+  gap: 2px;
+}
+.login-credit strong {
+  font-size: 12px;
+  letter-spacing: 0.2px;
+}
+.login-credit small {
+  color: #e4deed;
+  font-size: 9px;
+  white-space: nowrap;
 }
 /* Shared dashboard and history shell */
 .app-body {
@@ -638,6 +698,15 @@ select {
     min-width: 390px;
     padding-right: 14%;
   }
+  .login-art-copy {
+    top: 28%;
+    right: 4%;
+    width: 40%;
+    padding: 16px;
+  }
+  .login-art-copy h2 {
+    font-size: 25px;
+  }
   .dashboard-content {
     padding: 26px 22px;
   }
@@ -672,6 +741,37 @@ select {
     inset: 44% 0 0;
     background-position: 52% center;
   }
+  .login-art-copy {
+    top: calc(44px + 55% + 8px);
+    right: 6%;
+    width: 88%;
+    padding: 12px 15px;
+  }
+  .login-art-copy h2 {
+    font-size: 20px;
+  }
+  .login-art-copy > p:last-child {
+    margin-top: 5px;
+    font-size: 10px;
+  }
+  .login-credit {
+    right: 50%;
+    bottom: 10px;
+    transform: translateX(50%);
+    gap: 7px;
+    padding: 4px 10px 4px 4px;
+  }
+  .login-credit img {
+    width: 38px;
+    height: 38px;
+    flex-basis: 38px;
+  }
+  .login-credit strong {
+    font-size: 10px;
+  }
+  .login-credit small {
+    font-size: 8px;
+  }
   .login-topline {
     height: 44px;
   }
@@ -700,8 +800,9 @@ select {
     height: 31px;
     margin-bottom: 8px;
   }
-  .login-caption {
-    font-size: 10px;
+  .login-credit {
+    right: 12px;
+    bottom: 12px;
   }
   .app-body {
     padding: 0;
@@ -1021,6 +1122,12 @@ select {
   background: #fff0e1;
   color: #a65718;
 }
+.staff-publish-product {
+  justify-self: start;
+  min-height: 30px;
+  padding: 6px 10px;
+  font-size: 9px;
+}
 .best-day-box {
   margin-top: 22px;
   padding: 30px 22px 20px;
@@ -1267,11 +1374,13 @@ select {
     height: 32px;
     margin-bottom: 8px;
   }
-  .login-caption {
+  .login-art-copy {
+    top: 58px;
     right: 12px;
-    bottom: 5px;
-    font-size: 10px;
+    width: min(320px, 45%);
+    padding: 10px;
   }
+  .login-credit { bottom: 7px; }
   .app-body {
     padding: 8px;
   }
@@ -1656,6 +1765,7 @@ select {
   background: #1d1d1d;
 }
 .admin-shell {
+  position: relative;
   display: grid;
   grid-template-columns: 205px minmax(0, 1fr);
   width: min(1120px, 100%);
@@ -1936,9 +2046,57 @@ select {
   color: #5b4b3f;
   font-size: 12px;
 }
+.request-status-badge,
+.request-pending-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 2px 7px;
+  border-radius: 12px;
+  background: #f7e7c9;
+  color: #775018;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+.request-pending-badge {
+  min-width: 18px;
+  margin-left: auto;
+  background: #a53c25;
+  color: #fff;
+}
+.admin-nav-button .request-pending-badge {
+  width: auto;
+}
+.request-status-badge:not(:empty) {
+  margin: 0 0 10px;
+}
 .request-actions {
   display: flex;
   gap: 10px;
+}
+.team-credit {
+  position: absolute;
+  z-index: 5;
+  right: 10px;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 2px;
+  border-radius: 16px;
+  background: #ffffffd9;
+  color: #62596b;
+  font-size: 8px;
+  line-height: 1;
+  pointer-events: none;
+}
+.team-credit img {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
 }
 .settings-card {
   margin: 0 0 16px;

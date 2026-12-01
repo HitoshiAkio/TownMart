@@ -81,6 +81,8 @@ class Product {
     required this.quantity,
     required this.lowStockThreshold,
     required this.createdAt,
+    this.catalogListed = true,
+    this.barcode = '',
   });
 
   final String id;
@@ -94,6 +96,8 @@ class Product {
   final int quantity;
   final int lowStockThreshold;
   final String createdAt;
+  final bool catalogListed;
+  final String barcode;
 
   bool get isOut => quantity <= 0;
 
@@ -124,6 +128,8 @@ class Product {
       lowStockThreshold:
           (num.tryParse('${json['lowStockThreshold'] ?? 5}') ?? 5).toInt(),
       createdAt: '${json['createdAt'] ?? ''}',
+      catalogListed: json['catalogListed'] != false,
+      barcode: '${json['barcode'] ?? json['code'] ?? json['sku'] ?? ''}',
     );
   }
 }

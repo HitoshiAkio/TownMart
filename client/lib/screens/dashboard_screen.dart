@@ -41,7 +41,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return [
       for (final product in products)
         if ((query.isEmpty ||
-                (product.name + ' ' + product.category + ' ' + product.store)
+                (product.name + ' ' + product.category + ' ' + product.store + ' ' + product.barcode)
                     .toLowerCase()
                     .contains(query)) &&
             (category.isEmpty || product.category == category))
@@ -84,9 +84,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('QR CHECKOUT OPTION', style: AppText.eyebrow),
+                        Text('INVENTORY OVERVIEW', style: AppText.eyebrow),
                         const SizedBox(height: 2),
-                        Text('QRCheckoutOption', style: AppText.pageTitle),
+                        Text('Inventory', style: AppText.pageTitle),
                         const SizedBox(height: 6),
                         Chip(label: Text('${products.length}', style: AppText.small)),
                       ],
@@ -104,7 +104,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(width: 8),
                         AppButton(
-                          label: '▦ Scan QR',
+                          label: 'Scan barcode',
                           onPressed: () => _showQrDialog(context),
                         ),
                       ],
@@ -126,12 +126,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Use a product QR code to find an item for this selection.',
+                            'Scan a product barcode to select it.',
                             style: const TextStyle(fontSize: 11, color: AppColors.softButtonInk),
                           ),
                         ),
                         AppButton(
-                          label: '▦ Scan QR in multi-select',
+                          label: 'Scan barcode',
                           onPressed: () => _showQrDialog(context),
                         ),
                       ],
@@ -217,42 +217,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   void _showQrDialog(BuildContext context) {
-    showDialog(
+    final input = TextEditingController();
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.paper,
-        title: const Text('QR code scanner'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Camera preview', style: AppText.small),
-            const SizedBox(height: 10),
-            Text('Scanner connection will be added with the backend.',
-                style: AppText.tiny),
-            const SizedBox(height: 14),
-            Text('Scan an item code', style: AppText.small),
-            const SizedBox(height: 4),
-            Text('Use a product QR code to find it quickly while managing '
-                'inventory or selecting items.',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted)),
-            const SizedBox(height: 14),
-            Text('After a successful scan', style: AppText.small),
-            const SizedBox(height: 6),
-            Text('Scanned product details will appear here.',
-                style: AppText.tiny),
-            const SizedBox(height: 8),
-            Text('A shared product QR code identifies the item; enter the '
-                'number of units to take.',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted)),
-          ],
+        title: const Text('Scan an inventory barcode'),
+        content: TextField(
+          controller: input,
+          autofocus: true,
+          keyboardType: TextInputType.visiblePassword,
+          decoration: const InputDecoration(labelText: 'Scan or enter barcode', hintText: 'Scanner submits with Enter'),
+          onSubmitted: (value) => _selectScannedProduct(dialogContext, value),
         ),
         actions: [
-          AppButton(label: 'Close', variant: AppButtonVariant.cancel,
-              onPressed: () => Navigator.pop(context)),
+          AppButton(label: 'Find product', onPressed: () => _selectScannedProduct(dialogContext, input.text)),
+          AppButton(label: 'Close', variant: AppButtonVariant.cancel, onPressed: () => Navigator.pop(dialogContext)),
         ],
       ),
-    );
+    ).whenComplete(input.dispose);
+  }
+
+  void _selectScannedProduct(BuildContext dialogContext, String rawCode) {
+    final code = rawCode.trim().toLowerCase();
+    final product = context.read<AppState>().products.where((item) =>
+        [item.barcode, item.id].any((value) => value.trim().toLowerCase() == code)).firstOrNull;
+    if (product == null) {
+      context.read<AppState>().notify('No inventory product matches that barcode.');
+      return;
+    }
+    Navigator.pop(dialogContext);
+    setState(() {
+      _search.text = product.name;
+      if (_selectMode) _selected.add(product.id);
+    });
+    context.read<AppState>().notify(_selectMode ? '${product.name} selected.' : '${product.name} found in inventory.');
   }
 }
 

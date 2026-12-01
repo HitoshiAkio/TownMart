@@ -139,6 +139,35 @@ class Brand extends StatelessWidget {
   }
 }
 
+/// Small team credit used at the bottom of app shells and control panels.
+class SleepyDevsCopyright extends StatelessWidget {
+  const SleepyDevsCopyright({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            ClipOval(
+              child: Image.asset(
+                'assets/sleepydevs-coding-cat-logo.png',
+                width: 24,
+                height: 24,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox(width: 24, height: 24),
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Text(
+              '© 2026 SleepyDevs',
+              style: TextStyle(fontSize: 9, color: AppColors.muted),
+            ),
+          ],
+        ),
+      );
+}
+
 // ------------------------------------------------------------------ buttons
 
 enum AppButtonVariant { primary, soft, remove, cancel, solidRemove, gold }

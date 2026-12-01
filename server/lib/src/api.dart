@@ -64,6 +64,7 @@ class Api {
     router.post('/api/products', _createProduct);
     router.post('/api/products/remove', _removeProducts);
     router.patch('/api/products/<id>', _editProduct);
+    router.post('/api/products/<id>/catalog', _publishProduct);
     router.delete('/api/products/<id>', _deleteProduct);
     router.post('/api/products/<id>/stock-movements', _stockMovement);
 
@@ -560,6 +561,10 @@ class Api {
     )) {
       return _err('A product with this name already exists.');
     }
+    final barcode = '${body['barcode'] ?? ''}'.trim();
+    if (barcode.isNotEmpty && existing.any((p) => '${p['barcode'] ?? p['code'] ?? p['sku'] ?? ''}'.trim().toLowerCase() == barcode.toLowerCase())) {
+      return _err('That barcode is already assigned to another product.');
+    }
 
     final id = newId();
     final record = <String, dynamic>{
@@ -570,8 +575,10 @@ class Api {
       'store': '${body['store'] ?? ''}',
       'emoji': '${body['emoji'] ?? ''}',
       'photo': '${body['photo'] ?? ''}',
+      'barcode': barcode,
       'price': price,
       'quantity': quantityInt,
+      'catalogListed': true,
       'priceCents': (price * 100).round(),
       'createdAt': iso(DateTime.now()),
       'lowStockThreshold': 5,
@@ -600,11 +607,17 @@ class Api {
     if (!can('${a.user['role']}', 'product.edit')) {
       return _err("You don't have access to edit products.", status: 403);
     }
-    final product = store.byId(store.products, id);
+    var product = store.byId(store.products, id);
     if (product == null || product['businessId'] != a.businessId) {
       return _err('Product could not be found.', status: 404);
     }
     final body = await _body(request);
+    // Reload after reading the request body so a stock update that completed
+    // while the body was arriving is not overwritten by this stale snapshot.
+    product = store.byId(store.products, id);
+    if (product == null || product['businessId'] != a.businessId) {
+      return _err('Product could not be found.', status: 404);
+    }
     final name = '${body['name'] ?? product['name'] ?? ''}'.trim();
     final price = num.tryParse('${body['price'] ?? product['price'] ?? ''}');
     if (name.isEmpty || price == null || price < 0 || price > 1000000) {
@@ -616,6 +629,10 @@ class Api {
           '${p['name']}'.trim().toLowerCase() == name.toLowerCase(),
     );
     if (duplicate) return _err('A product with this name already exists.');
+    final barcode = '${body['barcode'] ?? product['barcode'] ?? ''}'.trim();
+    if (barcode.isNotEmpty && _productsOf(a.businessId).any((p) => p['id'] != id && '${p['barcode'] ?? p['code'] ?? p['sku'] ?? ''}'.trim().toLowerCase() == barcode.toLowerCase())) {
+      return _err('That barcode is already assigned to another product.');
+    }
 
     for (final field in [
       'name',
@@ -623,8 +640,8 @@ class Api {
       'store',
       'emoji',
       'photo',
+      'barcode',
       'price',
-      'quantity',
       'lowStockThreshold',
     ]) {
       if (body.containsKey(field)) product[field] = body[field];
@@ -633,16 +650,29 @@ class Api {
     product['businessId'] = a.businessId;
     product['name'] = name;
     product['price'] = price;
+    product['barcode'] = barcode;
     product['priceCents'] = (price * 100).round();
-    if (body.containsKey('quantity')) {
-      final q = num.tryParse('${body['quantity']}');
-      if (q != null) product['quantity'] = q.toInt();
-    }
     store.put(store.products, id, product);
     if (product['category'] is String) {
       _ensureCategory(a.businessId, '${product['category']}');
     }
     _log(a, 'PRODUCT_EDITED', name);
+    return _ok({'product': product});
+  }
+
+  Future<Response> _publishProduct(Request request, String id) async {
+    final a = _require(request);
+    if (a == null) return _err('Sign in required.', status: 401);
+    if (!can('${a.user['role']}', 'product.publish')) {
+      return _err("You don't have access to publish products.", status: 403);
+    }
+    var product = store.byId(store.products, id);
+    if (product == null || product['businessId'] != a.businessId) {
+      return _err('Product could not be found.', status: 404);
+    }
+    product['catalogListed'] = true;
+    store.put(store.products, id, product);
+    _log(a, 'PRODUCT_PUBLISHED', '${product['name']} added to checkout');
     return _ok({'product': product});
   }
 
@@ -688,11 +718,17 @@ class Api {
     if (!can('${a.user['role']}', 'stock.add')) {
       return _err("You don't have access to change stock.", status: 403);
     }
-    final product = store.byId(store.products, id);
+    var product = store.byId(store.products, id);
     if (product == null || product['businessId'] != a.businessId) {
       return _err('Product could not be found.', status: 404);
     }
     final body = await _body(request);
+    // Re-read stock after the async body read so concurrent changes are
+    // applied to the latest quantity on this server isolate.
+    product = store.byId(store.products, id);
+    if (product == null || product['businessId'] != a.businessId) {
+      return _err('Product could not be found.', status: 404);
+    }
     final quantity = num.tryParse('${body['quantity'] ?? ''}');
     final direction = '${body['direction'] ?? 'IN'}'.toUpperCase();
     final current = num.tryParse('${product['quantity'] ?? 0}')?.toInt() ?? 0;
@@ -928,9 +964,15 @@ class Api {
     if (a == null) return _err('Sign in required.', status: 401);
     final items = store.whereBusiness(store.requests, a.businessId)
       ..sort((x, y) {
+        final leftQueue = (x['queueNumber'] as num?)?.toInt() ?? 0;
+        final rightQueue = (y['queueNumber'] as num?)?.toInt() ?? 0;
+        if (leftQueue > 0 && rightQueue > 0) {
+          return leftQueue.compareTo(rightQueue);
+        }
         final left = parseInstant('${x['date']}') ?? DateTime.utc(1970);
         final right = parseInstant('${y['date']}') ?? DateTime.utc(1970);
-        return right.compareTo(left);
+        final byDate = left.compareTo(right);
+        return byDate != 0 ? byDate : leftQueue.compareTo(rightQueue);
       });
     return _ok({'requests': items});
   }
@@ -958,6 +1000,13 @@ class Api {
       'quantity': 1,
       'status': 'pending',
       'date': iso(DateTime.now()),
+      'queueNumber': store.all(store.requests)
+              .where((item) => item['businessId'] == a.businessId)
+              .fold<int>(0, (max, item) =>
+                  ((item['queueNumber'] as num?)?.toInt() ?? 0) > max
+                      ? ((item['queueNumber'] as num?)?.toInt() ?? 0)
+                      : max) +
+          1,
     };
     store.put(store.requests, '${record['id']}', record);
     _log(a, 'STOCK_REQUESTED', '$type · $details');

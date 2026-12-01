@@ -249,7 +249,7 @@ class _StockDialogState extends State<_StockDialog> {
     final p = widget.product;
     return AlertDialog(
       backgroundColor: AppColors.paper,
-      title: Text('Add stock Â· ${p.name}', style: AppText.dialogTitle),
+      title: Text('Add stock · ${p.name}', style: AppText.dialogTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -302,6 +302,7 @@ class _ProductDialogState extends State<_ProductDialog> {
   final _name = TextEditingController();
   final _price = TextEditingController();
   final _quantity = TextEditingController();
+  final _barcode = TextEditingController();
   String _category = '';
   String _store = '';
   String _photoData = '';
@@ -320,6 +321,7 @@ class _ProductDialogState extends State<_ProductDialog> {
       _name.text = product.name;
       _price.text = '${(product.priceCents ~/ 100).toStringAsFixed(2)}';
       _quantity.text = product.quantity.toString();
+      _barcode.text = product.barcode;
       _photoData = product.photo;
       _category = product.category;
       _store = product.store.isEmpty ? (context.read<AppState>().activeBusiness?.name ?? '') : product.store;
@@ -335,6 +337,7 @@ class _ProductDialogState extends State<_ProductDialog> {
     _name.dispose();
     _price.dispose();
     _quantity.dispose();
+    _barcode.dispose();
     super.dispose();
   }
 
@@ -358,7 +361,7 @@ class _ProductDialogState extends State<_ProductDialog> {
     if (_editing) {
       (app.editProduct(
         id: widget.product!.id, name: name, category: category, price: price,
-        quantity: quantity, store: store, emoji: widget.product!.emoji, photo: _photoData,
+        store: store, emoji: widget.product!.emoji, photo: _photoData, barcode: _barcode.text.trim(),
       ).then((error) {
         if (!mounted) return;
         if (error != null) {
@@ -370,7 +373,7 @@ class _ProductDialogState extends State<_ProductDialog> {
     } else {
       (app.createProduct(
         name: name, category: category, price: price, quantity: quantity,
-        store: store, photo: _photoData,
+        store: store, photo: _photoData, barcode: _barcode.text.trim(),
       ).then((error) {
         if (!mounted) return;
         if (error != null) {
@@ -402,7 +405,7 @@ class _ProductDialogState extends State<_ProductDialog> {
             Expanded(child: TextField(controller: _name, maxLength: 70,
                 decoration: const InputDecoration(labelText: 'Product name', hintText: 'e.g. Coffee beans'))),
             const SizedBox(width: 8),
-            AppButton(label: 'ï¼‹ Add photo', variant: AppButtonVariant.soft, onPressed: _pickPhoto),
+            AppButton(label: '+ Add photo', variant: AppButtonVariant.soft, onPressed: _pickPhoto),
           ]),
           if (_photoData.isNotEmpty)
             Padding(padding: const EdgeInsets.only(top: 8), child: ClipRRect(
@@ -410,6 +413,9 @@ class _ProductDialogState extends State<_ProductDialog> {
                 child: Image.memory(base64Decode(_photoData.split(',').last), fit: BoxFit.cover, height: 96))),
           if (_photoError.isNotEmpty)
             Padding(padding: const EdgeInsets.only(top: 4), child: Text(_photoError, style: const TextStyle(fontSize: 11, color: AppColors.red))),
+          const SizedBox(height: 8),
+          TextField(controller: _barcode, keyboardType: TextInputType.visiblePassword,
+              decoration: const InputDecoration(labelText: 'Barcode (scan or enter)')),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
@@ -441,7 +447,7 @@ class _ProductDialogState extends State<_ProductDialog> {
           const SizedBox(height: 8),
           Row(children: [
             Expanded(child: TextField(controller: _quantity, keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Starting quantity'))),
+                enabled: !_editing, decoration: InputDecoration(labelText: _editing ? 'Current quantity (use stock controls to change)' : 'Starting quantity'))),
             const SizedBox(width: 8),
             Expanded(child: TextField(controller: _price, keyboardType: TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Price'))),
@@ -482,7 +488,7 @@ class _Row extends StatelessWidget {
         if (product.photo.isNotEmpty)
           SizedBox(width: 26, height: 26, child: Image.memory(base64Decode(product.photo.split(',').last)))
         else
-          const Text('â–±', style: TextStyle(fontSize: 20, color: AppColors.codeInk)),
+          const Text('▧', style: TextStyle(fontSize: 20, color: AppColors.codeInk)),
         const SizedBox(width: 6),
         Expanded(child: Text(product.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
       ])),
@@ -491,7 +497,7 @@ class _Row extends StatelessWidget {
       SizedBox(width: 48, child: Text(product.quantity.toString(), style: AppText.small)),
       SizedBox(width: 110, child: _StatusBadge(product: product)),
       Expanded(child: Row(children: [
-        AppButton(label: 'ï¼‹ Add stock', onPressed: onAddStock),
+        AppButton(label: '+ Add stock', onPressed: onAddStock),
         if (!staffView) AppButton(label: 'Edit', onPressed: onEdit),
       ])),
     ]);

@@ -7,7 +7,7 @@
     <title>Town Mart | Owner Panel</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/firebase.js?v=6"></script>
+    <script type="module" src="js/firebase.js?v=7"></script>
     >
     <script src="js/app.js" defer></script>
   </head>
@@ -37,7 +37,7 @@
             type="button"
             data-panel-target="requestsView"
           >
-            <span>◉</span>Requests
+            <span>◉</span>Requests <span class="request-pending-badge" id="pendingRequestBadge" hidden>0</span>
           </button>
           <button
             class="admin-nav-button"
@@ -132,8 +132,7 @@
             <span aria-hidden="true">◉</span>
             <h2>No requests to review</h2>
             <p>
-              Staff stock requests will appear here when your backend is
-              connected.
+              Staff requests appear here in the order they were sent.
             </p>
           </div>
         </section>

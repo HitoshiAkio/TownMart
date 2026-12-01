@@ -319,6 +319,7 @@
     Staff: [
       "dashboard.view",
       "product.add",
+      "product.publish",
       "checkout.create",
       "stock.add",
       "request.create",
@@ -326,6 +327,7 @@
     Manager: [
       "dashboard.view",
       "product.add",
+      "product.publish",
       "checkout.create",
       "stock.add",
       "request.create",
@@ -414,6 +416,13 @@
       createdAt: new Date().toISOString(),
       lowStockThreshold: 5,
     };
+    if (typeof window.saveProductToFirestore === "function") {
+      try {
+        await window.saveProductToFirestore(business.id, saved);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not save this product to shared inventory." };
+      }
+    }
     business.items = [saved].concat(items);
     if (quantity > 0) recordStockMovement(saved.id, quantity, "IN", user);
     if (
@@ -432,16 +441,10 @@
       user,
     );
     persistState();
-    // Sync to Firestore (fire-and-forget).
-    if (typeof window.saveProductToFirestore === "function") {
-      window.saveProductToFirestore(business.id, saved).catch(function (err) {
-        console.warn("Firestore product sync failed:", err);
-      });
-    }
     return { ok: true, item: saved };
   }
 
-  function addStock(itemId, quantity) {
+  async function addStock(itemId, quantity) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "stock.add"))
       return { ok: false, error: "You don't have access to add stock." };
@@ -452,14 +455,22 @@
       return entry.id === itemId;
     });
     if (!item) return { ok: false, error: "Product could not be found." };
-    if (Number(item.quantity || 0) + quantity > 100000)
+    let sharedItem = null;
+    if (typeof window.changeProductStockInFirestore === "function") {
+      try {
+        sharedItem = await window.changeProductStockInFirestore(business.id, itemId, quantity);
+      } catch (error) {
+        return { ok: false, error: error.message || "Stock update failed. Refresh and try again." };
+      }
+    }
+    if (!sharedItem && Number(item.quantity || 0) + quantity > 100000)
       return { ok: false, error: "Stock cannot exceed 100,000 units." };
-    item.quantity = Number(item.quantity || 0) + quantity;
+    item.quantity = sharedItem ? Number(sharedItem.quantity) : Number(item.quantity || 0) + quantity;
     recordStockMovement(item.id, quantity, "IN", user);
     appendAction("STOCK_ADDED", item.name + " · " + quantity + " units", user);
     persistState();
-    // Sync to Firestore.
-    if (typeof window.saveProductToFirestore === "function") {
+    // Keep legacy local-only mode synced when Firestore is not configured.
+    if (!sharedItem && typeof window.saveProductToFirestore === "function") {
       window.saveProductToFirestore(business.id, item).catch(function (err) {
         console.warn("Firestore product sync failed:", err);
       });
@@ -495,13 +506,22 @@
         return value && String(value).trim().toLowerCase() === barcode.toLowerCase();
       });
     })) return { ok: false, error: "This barcode is already assigned to another product." };
-    Object.assign(item, updates, {
+    const updated = Object.assign({}, item, updates, {
       name: name,
       barcode: barcode,
       price: price,
       priceCents: Math.round(price * 100),
       businessId: business.id,
     });
+    if (typeof window.updateProductMetadataInFirestore === "function") {
+      try {
+        const shared = await window.updateProductMetadataInFirestore(business.id, updated);
+        if (shared) updated.quantity = Number(shared.quantity || 0);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not save this product to shared inventory." };
+      }
+    }
+    Object.assign(item, updated);
     business.categories = business.categories || [];
     if (
       updates.category &&
@@ -516,12 +536,28 @@
       });
     appendAction("PRODUCT_EDITED", name, user);
     persistState();
-    // Sync to Firestore (fire-and-forget).
-    if (typeof window.saveProductToFirestore === "function") {
-      window.saveProductToFirestore(business.id, item).catch(function (err) {
-        console.warn("Firestore product sync failed:", err);
-      });
+    return { ok: true, item: item };
+  }
+
+  async function publishProductToCatalog(itemId) {
+    const user = getCurrentUser();
+    if (!user || !can(user.role, "product.publish"))
+      return { ok: false, error: "You don't have access to publish products." };
+    const business = getActiveBusiness();
+    const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
+    if (!item) return { ok: false, error: "Product could not be found." };
+    if (item.catalogListed !== false) return { ok: true, item: item };
+    const updated = { ...item, catalogListed: true };
+    if (typeof window.updateProductMetadataInFirestore === "function") {
+      try {
+        await window.updateProductMetadataInFirestore(business.id, updated);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not publish this product." };
+      }
     }
+    Object.assign(item, updated);
+    appendAction("PRODUCT_PUBLISHED", item.name + " added to checkout", user);
+    persistState();
     return { ok: true, item: item };
   }
 
@@ -533,23 +569,24 @@
     const removed = business.items.filter(function (item) {
       return itemIds.includes(item.id);
     });
+    if (typeof window.deleteProductFromFirestore === "function") {
+      try {
+        for (const item of removed) await window.deleteProductFromFirestore(business.id, item.id);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not remove the product from shared inventory." };
+      }
+    }
     business.items = business.items.filter(function (item) {
       return !itemIds.includes(item.id);
     });
     removed.forEach(function (item) {
       appendAction("PRODUCT_DELETED", item.name, user);
-      // Delete from Firestore (fire-and-forget).
-      if (typeof window.deleteProductFromFirestore === "function") {
-        window.deleteProductFromFirestore(business.id, item.id).catch(function (err) {
-          console.warn("Firestore product delete failed:", err);
-        });
-      }
     });
     persistState();
     return { ok: true, removed: removed };
   }
 
-  function createSale(cartLines) {
+  async function createSale(cartLines) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "checkout.create"))
       return { ok: false, error: "You don't have access to checkout." };
@@ -585,17 +622,6 @@
     }
     if (!lines.length)
       return { ok: false, error: "Add a product to the checkout first." };
-    business.items = items.map(function (item) {
-      const line = lines.find(function (entry) {
-        return entry.item.id === item.id;
-      });
-      return line
-        ? { ...item, quantity: Number(item.quantity) - line.qty }
-        : item;
-    });
-    lines.forEach(function (line) {
-      recordStockMovement(line.item.id, line.qty, "OUT", user);
-    });
     const sale = {
       id: makeId(),
       businessId: business.id,
@@ -622,16 +648,33 @@
         return sum + line.subtotalCents;
       }, 0),
     };
-    business.sales = (business.sales || []).concat(sale);
+    let sharedCommit = null;
+    if (typeof window.commitSaleToFirestore === "function") {
+      try {
+        sharedCommit = await window.commitSaleToFirestore(business.id, cartLines, sale);
+      } catch (error) {
+        return { ok: false, error: error.message || "Checkout failed. Refresh inventory and try again." };
+      }
+    }
+    business.items = items.map(function (item) {
+      const remote = sharedCommit && sharedCommit.products.find(function (entry) { return entry.id === item.id; });
+      const line = lines.find(function (entry) { return entry.item.id === item.id; });
+      return remote ? { ...item, ...remote } : line ? { ...item, quantity: Number(item.quantity) - line.qty } : item;
+    });
+    lines.forEach(function (line) {
+      recordStockMovement(line.item.id, line.qty, "OUT", user);
+    });
+    const committedSale = sharedCommit ? sharedCommit.sale : sale;
+    business.sales = (business.sales || []).concat(committedSale);
     const checkoutHistory = appendAction(
       "CHECKOUT",
-      sale.items
+      committedSale.items
         .map(function (line) {
           return line.nameSnapshot + " × " + line.qty;
         })
         .join(", ") +
         " · " +
-        moneyCents(sale.totalCents),
+        moneyCents(committedSale.totalCents),
       user,
     );
     // Keep a direct link from the history row to its source sale so history
@@ -647,14 +690,14 @@
         const updatedItem = business.items.find(function (i) {
           return i.id === line.item.id;
         });
-        if (updatedItem) {
+      if (updatedItem && !sharedCommit) {
           window.saveProductToFirestore(business.id, updatedItem).catch(function (err) {
             console.warn("Firestore stock sync failed:", err);
           });
         }
       });
     }
-    return { ok: true, sale: sale };
+    return { ok: true, sale: committedSale };
   }
 
   function createBusiness(name, accent) {
@@ -1802,6 +1845,18 @@
       controls.appendChild(logout);
       header.appendChild(controls);
     });
+    const shell = document.querySelector(".app-frame, .admin-shell");
+    if (shell && !shell.querySelector(".team-credit")) {
+      const credit = document.createElement("footer");
+      credit.className = "team-credit";
+      const logo = document.createElement("img");
+      logo.src = "assets/sleepydevs-coding-cat-logo.png";
+      logo.alt = "";
+      const label = document.createElement("span");
+      label.textContent = "© 2026 SleepyDevs";
+      credit.append(logo, label);
+      shell.appendChild(credit);
+    }
     if (user.role !== "Admin") {
       document
         .querySelectorAll('a[href="admin-panel.html"], a[href="history.html"]')
@@ -2211,6 +2266,7 @@
       if (event.key === stateKey)
         render();
     });
+    window.addEventListener("townmart:products-updated", render);
     updateSharedProfile();
     render();
   }
@@ -2276,6 +2332,24 @@
             ? "Out of stock"
             : item.quantity + " in stock";
         card.append(icon, name, meta, stock);
+        if (item.catalogListed === false) {
+          const publish = document.createElement("button");
+          publish.type = "button";
+          publish.className = "button button-soft staff-publish-product";
+          publish.textContent = "Add to Products";
+          publish.addEventListener("click", async function () {
+            publish.disabled = true;
+            const result = await publishProductToCatalog(item.id);
+            if (!result.ok) {
+              publish.disabled = false;
+              notify(result.error);
+              return;
+            }
+            render();
+            notify(item.name + " is now available at checkout.");
+          });
+          card.appendChild(publish);
+        }
         grid.appendChild(card);
       });
       if (products.length && !visible.length) {
@@ -2346,6 +2420,7 @@
     });
     search.addEventListener("input", render);
     category.addEventListener("change", render);
+    window.addEventListener("townmart:products-updated", render);
     render();
   }
 
@@ -2354,7 +2429,8 @@
     if (!form) return;
     const button = document.getElementById("submitStaffRequestButton");
     let requestSaving = false;
-    button.addEventListener("click", function () {
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
       if (requestSaving) return;
       if (!can(getCurrentUser()?.role, "request.create")) {
         notify("You don't have access to create requests.");
@@ -2385,14 +2461,25 @@
         status: "pending",
         date: new Date().toISOString(),
       };
-      const requests = read("townMartRequests", []);
-      requests.unshift(request);
-      write("townMartRequests", requests);
-      appendAction("STOCK_REQUESTED", type + " · " + details, user);
-      form.reset();
-      notify("Request sent to the admin.");
-      requestSaving = false;
-      button.disabled = false;
+      try {
+        let storedRemotely = false;
+        if (typeof window.saveRequestToFirestore === "function") {
+          storedRemotely = Boolean(await window.saveRequestToFirestore(request.businessId, request));
+        }
+        if (!storedRemotely) {
+          const requests = read("townMartRequests", []);
+          requests.unshift(request);
+          if (!write("townMartRequests", requests)) throw new Error("Could not save the request on this device.");
+        }
+        appendAction("STOCK_REQUESTED", type + " · " + details, user);
+        form.reset();
+        notify(storedRemotely ? "Request sent to the owner." : "Request saved on this device. Open the owner panel on this device to review it.");
+      } catch (error) {
+        notify(error.message || "Could not send the request. Check your connection and try again.");
+      } finally {
+        requestSaving = false;
+        button.disabled = false;
+      }
     });
   }
 
@@ -2976,7 +3063,7 @@
       .getElementById("cancelAddStockButton")
       .addEventListener("click", closeStockDialog);
     let addingStock = false;
-    addStockForm.addEventListener("submit", function (event) {
+    addStockForm.addEventListener("submit", async function (event) {
       event.preventDefault();
       if (addingStock) return;
       addingStock = true;
@@ -2985,7 +3072,7 @@
       const quantityToAdd = Number(
         document.getElementById("stockQuantityInput").value,
       );
-      const result = addStock(stockProductId, quantityToAdd);
+      const result = await addStock(stockProductId, quantityToAdd);
       if (!result.ok) {
         notify(result.error);
         addingStock = false;
@@ -3066,6 +3153,7 @@
       document.getElementById("productHeaderAvatar"),
       Object.assign({}, defaultProfile, read(keys.profile, {})),
     );
+    window.addEventListener("townmart:products-updated", render);
     render();
   }
 
@@ -3355,6 +3443,10 @@
     }
     search.addEventListener("input", renderProducts);
     category.addEventListener("change", renderProducts);
+    window.addEventListener("townmart:products-updated", function () {
+      renderProducts();
+      renderCart();
+    });
     document
       .getElementById("clearCheckout")
       .addEventListener("click", function () {
@@ -3365,12 +3457,12 @@
     let checkoutSubmitting = false;
     document
       .getElementById("completeCheckout")
-      .addEventListener("click", function () {
+      .addEventListener("click", async function () {
         if (checkoutSubmitting || !cart.size) return;
         checkoutSubmitting = true;
         const button = document.getElementById("completeCheckout");
         button.disabled = true;
-        const result = createSale(
+        const result = await createSale(
           Array.from(cart.entries()).map(function (entry) {
             return { id: entry[0], quantity: entry[1].quantity };
           }),
@@ -3403,22 +3495,23 @@
     );
     renderProducts();
     renderCart();
-    // Sync products from Firestore if available (background, non-blocking).
-    if (typeof window.loadProductsFromFirestore === "function") {
-      const business = getActiveBusiness();
-      window
-        .loadProductsFromFirestore(business.id)
-        .then(function (products) {
-          if (products && products.length) {
-            business.items = products;
-            persistState();
-            renderProducts();
-          }
-        })
-        .catch(function (err) {
-          console.warn("Could not load products from Firestore:", err);
-        });
-    }
+  }
+
+  function syncActiveBusinessProducts() {
+    if (typeof window.subscribeProductsFromFirestore !== "function") return;
+    const businessId = activeBusinessId();
+    window.subscribeProductsFromFirestore(businessId, function (products) {
+      const business = getState().businesses[businessId];
+      if (!business) return;
+      business.items = products.map(function (product) {
+        return Object.assign({ businessId: businessId }, product);
+      });
+      persistState();
+      window.dispatchEvent(new Event("townmart:products-updated"));
+    }, function (error) {
+      console.warn("Could not receive shared inventory:", error);
+      notify("Shared inventory could not be refreshed. Check your connection.");
+    });
   }
 
   function initPanel() {
@@ -3431,6 +3524,9 @@
     const accountEmpty = document.getElementById("emptyAccounts");
     const requestList = document.getElementById("requestList");
     const requestEmpty = document.getElementById("emptyRequests");
+    let remoteRequests = null;
+    let seenInitialRequests = false;
+    let lastPendingRequestIds = new Set();
     const accountDialog = document.getElementById("accountDialog");
     let profilePhoto = "";
     const profileForm = document.getElementById("profileSettingsForm");
@@ -4316,61 +4412,87 @@
         notify("Demo data reset.");
       });
 
-    document
-      .getElementById("requestSearchInput")
-      .addEventListener("input", function () {
-        const requests = read("townMartRequests", []);
-        const query = this.value.trim().toLowerCase();
-        const matches = requests.filter(function (request) {
-          return (request.name + " " + request.product + " " + request.status)
-            .toLowerCase()
-            .includes(query);
-        });
-        requestList.replaceChildren();
-        requestEmpty.hidden = matches.length > 0;
-        matches.forEach(function (request) {
-          const row = document.createElement("article");
-          row.className = "request-row";
-          const header = document.createElement("div");
-          header.className = "request-row-header";
-          const name = document.createElement("strong");
-          name.textContent = request.name;
-          const date = document.createElement("time");
-          date.textContent = new Date(request.date).toLocaleDateString();
-          header.append(name, date);
-          const text = document.createElement("p");
-          text.textContent =
-            "Request: " + request.quantity + " more " + request.product;
-          const actions = document.createElement("div");
-          actions.className = "request-actions";
-          ["Approve", "Deny"].forEach(function (label) {
-            const action = document.createElement("button");
-            action.type = "button";
-            action.className =
-              "button " +
-              (label === "Approve" ? "button-soft" : "button-cancel");
-            action.textContent = label;
-            action.addEventListener("click", function () {
-              request.status = label.toLowerCase();
-              write(
-                "townMartRequests",
-                requests.map(function (item) {
-                  return item.id === request.id ? request : item;
-                }),
-              );
-              notify(
-                label === "Approve" ? "Request approved." : "Request denied.",
-              );
-              document
-                .getElementById("requestSearchInput")
-                .dispatchEvent(new Event("input"));
-            });
-            actions.appendChild(action);
-          });
-          row.append(header, text, actions);
-          requestList.appendChild(row);
-        });
+    function renderRequests() {
+      const input = document.getElementById("requestSearchInput");
+      const requests = remoteRequests || read("townMartRequests", []);
+      const query = input.value.trim().toLowerCase();
+      const matches = requests.filter(function (request) {
+        return (request.name + " " + request.product + " " + request.status)
+          .toLowerCase()
+          .includes(query);
       });
+      requestList.replaceChildren();
+      requestEmpty.hidden = matches.length > 0;
+      matches.forEach(function (request) {
+        const row = document.createElement("article");
+        row.className = "request-row";
+        const header = document.createElement("div");
+        header.className = "request-row-header";
+        const name = document.createElement("strong");
+        name.textContent = request.name;
+        const date = document.createElement("time");
+        date.textContent = request.date && Number.isFinite(new Date(request.date).getTime())
+          ? new Date(request.date).toLocaleString()
+          : "Just now";
+        header.append(name, date);
+        const text = document.createElement("p");
+        text.textContent = request.type + ": " + request.product;
+        const actions = document.createElement("div");
+        actions.className = "request-actions";
+        if (request.status === "pending") ["Approve", "Deny"].forEach(function (label) {
+          const action = document.createElement("button");
+          action.type = "button";
+          action.className = "button " + (label === "Approve" ? "button-soft" : "button-cancel");
+          action.textContent = label;
+          action.addEventListener("click", async function () {
+            action.disabled = true;
+            const status = label.toLowerCase();
+            try {
+              if (remoteRequests && typeof window.resolveRequestInFirestore === "function") {
+                await window.resolveRequestInFirestore(activeBusinessId(), request.id, status);
+              } else {
+                request.status = status;
+                write("townMartRequests", requests.map(function (item) { return item.id === request.id ? request : item; }));
+                renderRequests();
+              }
+              notify(label === "Approve" ? "Request approved." : "Request denied.");
+            } catch (error) {
+              action.disabled = false;
+              notify(error.message || "Could not update the request. Refresh and try again.");
+            }
+          });
+          actions.appendChild(action);
+        });
+        const status = document.createElement("span");
+        status.className = "request-status-badge";
+        status.textContent = request.status === "pending" ? "Pending" : request.status;
+        row.append(header, text, status, actions);
+        requestList.appendChild(row);
+      });
+    }
+    document.getElementById("requestSearchInput").addEventListener("input", renderRequests);
+    if (typeof window.subscribeRequestsFromFirestore === "function") {
+      window.subscribeRequestsFromFirestore(activeBusinessId(), function (requests) {
+        remoteRequests = requests;
+        const pending = requests.filter(function (request) { return request.status === "pending"; });
+        const badge = document.getElementById("pendingRequestBadge");
+        if (badge) {
+          badge.textContent = String(pending.length);
+          badge.hidden = pending.length === 0;
+        }
+        const pendingIds = new Set(pending.map(function (request) { return request.id; }));
+        if (seenInitialRequests) {
+          const arrived = pending.find(function (request) { return !lastPendingRequestIds.has(request.id); });
+          if (arrived) notify("New staff request from " + arrived.name + ".");
+        }
+        seenInitialRequests = true;
+        lastPendingRequestIds = pendingIds;
+        renderRequests();
+      }, function (error) {
+        console.warn("Could not receive shared staff requests:", error);
+        notify("Live staff requests are unavailable. Check the connection and try again.");
+      });
+    }
     document
       .getElementById("profilePictureInput")
       .addEventListener("change", function () {
@@ -4439,6 +4561,7 @@
     showView(location.hash.slice(1) || "accountsView", false);
   }
 
+  function bootApplication() {
   const pageName = location.pathname.split("/").pop().toLowerCase();
   // The owner console has its own access gate and must load without a
   // staff/admin session. It is intentionally not linked from other pages.
@@ -4465,6 +4588,7 @@
   window.addEventListener("storage", function (event) { if (event.key === stateKey) memoryState = null; });
   addAppChrome(currentUser);
   updateSharedProfile();
+  syncActiveBusinessProducts();
   initStaffDashboard();
   initStaffRequest();
   initInventory();
@@ -4472,4 +4596,21 @@
   initCheckout();
   initHistory();
   initPanel();
+  }
+
+  const firebaseExpected = Array.from(document.scripts).some(function (script) {
+    return script.type === "module" && script.src.includes("firebase.js");
+  });
+  if (!firebaseExpected || window.townMartFirebaseReady) {
+    bootApplication();
+  } else {
+    let booted = false;
+    const start = function () {
+      if (booted) return;
+      booted = true;
+      bootApplication();
+    };
+    window.addEventListener("townmart-firebase-ready", start, { once: true });
+    window.setTimeout(start, 3000);
+  }
 })();

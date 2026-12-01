@@ -110,7 +110,11 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
           else if (products.isEmpty)
             Text('No matching products', style: AppText.small)
           else
-            ...products.map((p) => _Card(product: p, onIndividual: () => _showIndividualDeduction(p))),
+            ...products.map((p) => _Card(
+                  product: p,
+                  onIndividual: () => _showIndividualDeduction(p),
+                  onPublish: p.catalogListed ? null : () => _publishProduct(p),
+                )),
           const SizedBox(height: 10),
           Text('Staff view • Inventory actions are a front-end preview.', style: AppText.micro),
         ],
@@ -118,7 +122,13 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
     );
   }
 
-  Widget _Card({required Product product, required VoidCallback onIndividual}) {
+  Future<void> _publishProduct(Product product) async {
+    final error = await context.read<AppState>().publishProduct(product.id);
+    if (!mounted) return;
+    context.read<AppState>().notify(error ?? '${product.name} is now available in checkout.');
+  }
+
+  Widget _Card({required Product product, required VoidCallback onIndividual, VoidCallback? onPublish}) {
     final low = _isLow(product);
     final p = product;
     return Container(
@@ -139,6 +149,7 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
               style: TextStyle(fontSize: 11, color: low ? AppColors.stockLowInk : AppColors.ink,
                   fontWeight: low ? FontWeight.w600 : null)),
         ])),
+        if (onPublish != null) TextButton(onPressed: onPublish, child: const Text('Add to Products')),
         InkWell(onTap: onIndividual, child: Text('−', style: TextStyle(fontSize: 18, color: AppColors.red))),
       ]),
     );
@@ -196,24 +207,34 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
 
   // --- QR preview ----------------------------------------------------------------
   void _showQrPreviewDialog() {
-    showDialog(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: AppColors.paper,
-        title: const Text('QR code scanner'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('Camera preview', style: AppText.small),
-          const SizedBox(height: 10),
-          Text('Camera access is not connected in this UI preview.', style: AppText.micro),
-          const SizedBox(height: 10),
-          Text('A shared product QR code identifies the item; enter the number of units to take.',
-              style: AppText.tiny),
-        ]),
-        actions: [
-          AppButton(label: 'Close', variant: AppButtonVariant.cancel, onPressed: () => Navigator.pop(c)),
-        ],
+    final input = TextEditingController();
+    showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      backgroundColor: AppColors.paper,
+      title: const Text('Scan an inventory barcode'),
+      content: TextField(
+        controller: input,
+        autofocus: true,
+        keyboardType: TextInputType.visiblePassword,
+        decoration: const InputDecoration(labelText: 'Scan or enter product barcode', hintText: 'Scanner submits with Enter'),
+        onSubmitted: (value) => _openScannedProduct(dialogContext, value),
       ),
-    );
+      actions: [
+        AppButton(label: 'Find product', variant: AppButtonVariant.primary, onPressed: () => _openScannedProduct(dialogContext, input.text)),
+        AppButton(label: 'Close', variant: AppButtonVariant.cancel, onPressed: () => Navigator.pop(dialogContext)),
+      ],
+    )).whenComplete(input.dispose);
+  }
+
+  void _openScannedProduct(BuildContext dialogContext, String rawCode) {
+    final code = rawCode.trim().toLowerCase();
+    final product = context.read<AppState>().products.where((p) => [p.barcode, p.id]
+        .any((value) => value.trim().toLowerCase() == code)).firstOrNull;
+    if (product == null) {
+      context.read<AppState>().notify('No inventory product matches that barcode.');
+      return;
+    }
+    Navigator.pop(dialogContext);
+    _showIndividualDeduction(product);
   }
 }
 

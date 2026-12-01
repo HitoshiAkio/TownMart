@@ -7,6 +7,7 @@ const SHELL_FILES = [
   "./assets/townmart-app-icon.svg",
   "./assets/townmart-app-icon-192.png",
   "./assets/townmart-app-icon-512.png",
+  "./assets/sleepydevs-coding-cat-logo.png",
   "./js/app.js",
   "./js/firebase.js",
   "./js/mock-data.js",

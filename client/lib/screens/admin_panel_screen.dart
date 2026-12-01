@@ -1,4 +1,6 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/format.dart';
@@ -31,13 +33,44 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   var _reportOffset = 0;
   var _reportPeriod = 'week';
   var _bestDayRange = '30';
+  Timer? _requestsPoll;
+  var _requestPollInFlight = false;
+  var _hasInitialRequestSnapshot = false;
+  Set<String> _pendingRequestIds = <String>{};
 
   @override
   void initState() {
     super.initState();
     final app = context.read<AppState>();
     app.loadAccounts();
-    app.loadRequests();
+    _requestPollInFlight = true;
+    app.loadRequests().then((_) {
+      if (!mounted) return;
+      _pendingRequestIds = app.requests
+          .where((request) => request.status == 'pending')
+          .map((request) => request.id)
+          .toSet();
+      _hasInitialRequestSnapshot = true;
+      _requestPollInFlight = false;
+    });
+    _requestsPoll = Timer.periodic(const Duration(seconds: 6), (_) async {
+      if (!mounted || _requestPollInFlight) return;
+      _requestPollInFlight = true;
+      try {
+        final state = context.read<AppState>();
+        await state.loadRequests();
+        final pending = state.requests.where((request) => request.status == 'pending').toList();
+        final pendingIds = pending.map((request) => request.id).toSet();
+        if (_hasInitialRequestSnapshot) {
+          final arrived = pending.where((request) => !_pendingRequestIds.contains(request.id));
+          if (arrived.isNotEmpty) state.notify('New staff request from ${arrived.first.name}.');
+        }
+        _pendingRequestIds = pendingIds;
+        _hasInitialRequestSnapshot = true;
+      } finally {
+        _requestPollInFlight = false;
+      }
+    });
     app.loadHistory();
     _reloadReport();
     (app.loadBestDay(range: _bestDayRange));
@@ -45,6 +78,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   @override
   void dispose() {
+    _requestsPoll?.cancel();
     _searchAccounts.dispose();
     _searchRequests.dispose();
     super.dispose();
@@ -110,6 +144,7 @@ class _PanelSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pendingCount = user.requests.where((request) => request.status == 'pending').length;
     return SizedBox(
       width: 190,
       child: Column(
@@ -131,12 +166,20 @@ class _PanelSidebar extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 24),
                 decoration: BoxDecoration(
-                  color: key == currentView ? AppColors.orange : Colors.transparent,
+                  color: nav.key == currentView ? AppColors.orange : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Text(nav.label,
-                    style: TextStyle(color: nav.key == currentView ? Colors.white : AppColors.ink,
-                        fontWeight: FontWeight.w600, fontSize: 14)),
+                child: Row(children: [
+                  Expanded(child: Text(nav.label,
+                      style: TextStyle(color: nav.key == currentView ? Colors.white : AppColors.ink,
+                          fontWeight: FontWeight.w600, fontSize: 14))),
+                  if (nav.key == AdminPanelScreen.panelRequestsNavButton && pendingCount > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(color: AppColors.red, borderRadius: BorderRadius.circular(12)),
+                      child: Text('$pendingCount', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                    ),
+                ]),
               ),
             ),
           const Spacer(),

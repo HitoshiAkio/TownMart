@@ -37,11 +37,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   AppState app() => context.watch<AppState>();
 
   List<Product> _products(AppState app) {
-    final products = app.products;
+    final products = app.products.where((product) => product.catalogListed).toList();
     final byId = {for (final p in products) p.id: p};
     for (final entry in _cart.entries.toList()) {
       final p = byId[entry.key];
       if (p == null) {
+        _cart.remove(entry.key);
+      } else if (p.quantity < 1) {
         _cart.remove(entry.key);
       } else {
         final clamped = entry.value.clamp(1, p.quantity).toInt();
@@ -77,6 +79,38 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
   }
 
+  void _scanBarcode(String rawCode) {
+    final code = rawCode.trim().toLowerCase();
+    if (code.isEmpty) return;
+    final product = context.read<AppState>().products.where((p) => p.catalogListed && p.quantity > 0)
+        .where((p) => [p.barcode, p.id].any((value) => value.trim().toLowerCase() == code))
+        .firstOrNull;
+    if (product == null) {
+      context.read<AppState>().notify('No in-stock checkout product matches that barcode.');
+      return;
+    }
+    _addProduct(product);
+    context.read<AppState>().notify('${product.name} added to checkout.');
+  }
+
+  void _openBarcodeEntry() {
+    final input = TextEditingController();
+    showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Scan a product barcode'),
+      content: TextField(
+        controller: input,
+        autofocus: true,
+        keyboardType: TextInputType.visiblePassword,
+        decoration: const InputDecoration(labelText: 'Scan or enter barcode', hintText: 'Scanner submits with Enter'),
+        onSubmitted: (value) { Navigator.pop(dialogContext); _scanBarcode(value); },
+      ),
+      actions: [
+        TextButton(onPressed: () { Navigator.pop(dialogContext); _scanBarcode(input.text); }, child: const Text('Find product')),
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+      ],
+    )).whenComplete(input.dispose);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -98,7 +132,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           Text('Checkouts', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
           Text('Select products, set quantities, and complete the sale.', style: AppText.tiny),
           const SizedBox(height: 10),
-          AppButton(label: 'QR Checkout', variant: AppButtonVariant.soft, onPressed: null),
+          AppButton(label: 'Scan barcode', variant: AppButtonVariant.soft, onPressed: _openBarcodeEntry),
           const SizedBox(height: 16),
           Expanded(
             child: Row(
