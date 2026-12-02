@@ -368,6 +368,14 @@
     });
   }
 
+  function checkoutAvailableQuantity(item) {
+    const total = Math.max(0, Number(item.quantity || 0));
+    if (item.checkoutQuantity != null && Number.isInteger(Number(item.checkoutQuantity))) {
+      return Math.min(total, Math.max(0, Number(item.checkoutQuantity)));
+    }
+    return item.catalogListed === false ? 0 : total;
+  }
+
   async function addItem(item) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "product.add"))
@@ -410,6 +418,8 @@
       ...item,
       name: name,
       barcode: barcode,
+      catalogListed: item.catalogListed !== false,
+      checkoutQuantity: item.catalogListed === false ? 0 : quantity,
       id: makeId(),
       businessId: business.id,
       priceCents: Math.round(price * 100),
@@ -478,6 +488,47 @@
     return { ok: true, item: item };
   }
 
+  async function adjustStock(itemId, quantity, direction) {
+    const user = getCurrentUser();
+    const movement = String(direction || "").toUpperCase();
+    if (!user || !can(user.role, "stock.add"))
+      return { ok: false, error: "You don't have access to change stock." };
+    if ((movement !== "IN" && movement !== "OUT") || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000)
+      return { ok: false, error: "Enter a whole quantity from 1 to 100,000." };
+    const business = getActiveBusiness();
+    const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
+    if (!item) return { ok: false, error: "Product could not be found." };
+    const delta = movement === "OUT" ? -quantity : quantity;
+    let sharedItem = null;
+    if (typeof window.changeProductStockInFirestore === "function") {
+      try {
+        sharedItem = await window.changeProductStockInFirestore(business.id, itemId, delta);
+      } catch (error) {
+        return { ok: false, error: error.message || "Stock update failed. Refresh and try again." };
+      }
+    }
+    const nextQuantity = sharedItem ? Number(sharedItem.quantity) : Number(item.quantity || 0) + delta;
+    if (!sharedItem && nextQuantity < 0)
+      return { ok: false, error: "There isn't enough stock for that quantity." };
+    if (!sharedItem && nextQuantity > 100000)
+      return { ok: false, error: "Stock cannot exceed 100,000 units." };
+    const currentCheckoutQuantity = checkoutAvailableQuantity(item);
+    item.quantity = nextQuantity;
+    item.checkoutQuantity = sharedItem && sharedItem.checkoutQuantity != null
+      ? Number(sharedItem.checkoutQuantity)
+      : Math.min(nextQuantity, currentCheckoutQuantity);
+    if (item.checkoutQuantity < 1) item.catalogListed = false;
+    recordStockMovement(item.id, quantity, movement, user);
+    appendAction(movement === "OUT" ? "STOCK_DEDUCTED" : "STOCK_ADDED", item.name + " · " + quantity + " units", user);
+    persistState();
+    if (!sharedItem && typeof window.saveProductToFirestore === "function") {
+      window.saveProductToFirestore(business.id, item).catch(function (err) {
+        console.warn("Firestore product sync failed:", err);
+      });
+    }
+    return { ok: true, item: item };
+  }
+
   async function editItem(itemId, updates) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "product.edit"))
@@ -516,7 +567,10 @@
     if (typeof window.updateProductMetadataInFirestore === "function") {
       try {
         const shared = await window.updateProductMetadataInFirestore(business.id, updated);
-        if (shared) updated.quantity = Number(shared.quantity || 0);
+        if (shared) {
+          updated.quantity = Number(shared.quantity || 0);
+          if (shared.checkoutQuantity != null) updated.checkoutQuantity = Number(shared.checkoutQuantity);
+        }
       } catch (error) {
         return { ok: false, error: error.message || "Could not save this product to shared inventory." };
       }
@@ -547,7 +601,11 @@
     const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
     if (!item) return { ok: false, error: "Product could not be found." };
     if (item.catalogListed !== false) return { ok: true, item: item };
-    const updated = { ...item, catalogListed: true };
+    const updated = {
+      ...item,
+      catalogListed: true,
+      checkoutQuantity: Number(item.quantity || 0),
+    };
     if (typeof window.updateProductMetadataInFirestore === "function") {
       try {
         await window.updateProductMetadataInFirestore(business.id, updated);
@@ -559,6 +617,67 @@
     appendAction("PRODUCT_PUBLISHED", item.name + " added to checkout", user);
     persistState();
     return { ok: true, item: item };
+  }
+
+  async function moveCheckoutStockToInventory(itemId, quantity) {
+    const user = getCurrentUser();
+    if (!user || !can(user.role, "product.edit"))
+      return { ok: false, error: "You don't have access to move stock into inventory." };
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000)
+      return { ok: false, error: "Enter a whole quantity from 1 to 100,000." };
+    const business = getActiveBusiness();
+    const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
+    if (!item) return { ok: false, error: "Product could not be found." };
+    let updated;
+    if (typeof window.moveCatalogStockToInventoryInFirestore === "function") {
+      try {
+        updated = await window.moveCatalogStockToInventoryInFirestore(business.id, itemId, quantity);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not move stock. Refresh and try again." };
+      }
+    }
+    if (!updated) {
+      const available = checkoutAvailableQuantity(item);
+      if (quantity > available)
+        return { ok: false, error: "Only " + available + " units are available in Products." };
+      const remaining = available - quantity;
+      updated = { ...item, checkoutQuantity: remaining, catalogListed: remaining > 0 };
+    }
+    Object.assign(item, updated);
+    appendAction("MOVED_TO_INVENTORY", item.name + " · " + quantity + " units", user);
+    persistState();
+    return { ok: true, item: item, moved: quantity };
+  }
+
+  async function moveInventoryStockToProducts(itemId, quantity) {
+    const user = getCurrentUser();
+    if (!user || !can(user.role, "product.edit"))
+      return { ok: false, error: "You don't have access to move stock into Products." };
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000)
+      return { ok: false, error: "Enter a whole quantity from 1 to 100,000." };
+    const business = getActiveBusiness();
+    const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
+    if (!item) return { ok: false, error: "Product could not be found." };
+    let updated;
+    if (typeof window.moveInventoryStockToProductsInFirestore === "function") {
+      try {
+        updated = await window.moveInventoryStockToProductsInFirestore(business.id, itemId, quantity);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not move stock. Refresh and try again." };
+      }
+    }
+    if (!updated) {
+      const total = Math.max(0, Number(item.quantity || 0));
+      const inProducts = checkoutAvailableQuantity(item);
+      const inInventory = total - inProducts;
+      if (quantity > inInventory)
+        return { ok: false, error: "Only " + inInventory + " units are available in Inventory." };
+      updated = { ...item, checkoutQuantity: inProducts + quantity, catalogListed: true };
+    }
+    Object.assign(item, updated);
+    appendAction("MOVED_TO_PRODUCTS", item.name + " · " + quantity + " units", user);
+    persistState();
+    return { ok: true, item: item, moved: quantity };
   }
 
   async function removeItems(itemIds) {
@@ -600,12 +719,13 @@
       const qty = Number(line.quantity);
       if (!item || !Number.isInteger(qty) || qty < 1)
         return { ok: false, error: "Review the checkout quantities." };
-      if (qty > Number(item.quantity || 0))
+      const available = checkoutAvailableQuantity(item);
+      if (qty > available)
         return {
           ok: false,
           error:
             "Only " +
-            Number(item.quantity || 0) +
+            available +
             " left of " +
             item.name +
             ".",
@@ -659,7 +779,12 @@
     business.items = items.map(function (item) {
       const remote = sharedCommit && sharedCommit.products.find(function (entry) { return entry.id === item.id; });
       const line = lines.find(function (entry) { return entry.item.id === item.id; });
-      return remote ? { ...item, ...remote } : line ? { ...item, quantity: Number(item.quantity) - line.qty } : item;
+      return remote ? { ...item, ...remote } : line ? {
+        ...item,
+        quantity: Number(item.quantity) - line.qty,
+        checkoutQuantity: checkoutAvailableQuantity(item) - line.qty,
+        catalogListed: checkoutAvailableQuantity(item) - line.qty > 0,
+      } : item;
     });
     lines.forEach(function (line) {
       recordStockMovement(line.item.id, line.qty, "OUT", user);
@@ -700,7 +825,7 @@
     return { ok: true, sale: committedSale };
   }
 
-  function createBusiness(name, accent) {
+  async function createBusiness(name, accent) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.add"))
       return { ok: false, error: "You don't have access to add businesses." };
@@ -720,7 +845,7 @@
         .replace(/^-|-$/g, "") +
       "-" +
       makeId().slice(0, 6);
-    getState().businesses[id] = {
+    const business = {
       id: id,
       name: cleanName,
       createdAt: new Date().toISOString(),
@@ -736,13 +861,32 @@
     const admin = getState().users.find(function (entry) {
       return entry.role === "Admin";
     });
-    if (admin && !admin.businessIds.includes(id)) admin.businessIds.push(id);
+    let savedRemotely = false;
+    if (typeof window.saveBusinessToFirestore === "function") {
+      try {
+        savedRemotely = Boolean(await window.saveBusinessToFirestore(business));
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not sync this business with staff accounts." };
+      }
+    }
+    if (admin && !admin.businessIds.includes(id)) {
+      const businessIds = admin.businessIds.concat(id);
+      if (savedRemotely && admin.uid && typeof window.saveAuthAccountProfile === "function") {
+        try {
+          await window.saveAuthAccountProfile({ ...admin, businessIds, uid: admin.uid });
+        } catch (error) {
+          return { ok: false, error: error.message || "Business was created, but account access could not be synced." };
+        }
+      }
+      admin.businessIds = businessIds;
+    }
+    getState().businesses[id] = business;
     appendAction("BUSINESS_ADDED", cleanName, user, id);
     persistState();
-    return { ok: true, business: getState().businesses[id] };
+    return { ok: true, business: business };
   }
 
-  function renameBusiness(businessId, name) {
+  async function renameBusiness(businessId, name) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.rename"))
       return {
@@ -762,6 +906,14 @@
       })
     )
       return { ok: false, error: "That business name is already in use." };
+    const updated = { ...business, name: cleanName };
+    if (typeof window.saveBusinessToFirestore === "function") {
+      try {
+        await window.saveBusinessToFirestore(updated);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not sync the business name to staff accounts." };
+      }
+    }
     business.name = cleanName;
     appendAction("BUSINESS_RENAMED", cleanName, user, businessId);
     persistState();
@@ -811,12 +963,14 @@
       try {
         await window.saveAuthAccountProfile({ ...profile, uid: created.uid });
       } catch (error) {
-        // The Auth user already exists, so the account still works on this
-        // device. Log loudly rather than leaving a silent cross-device gap.
         console.warn(
           "Firebase Auth user created, but the account profile could not be saved to Firestore:",
           error
         );
+        return {
+          ok: false,
+          error: "The sign-in account was created, but its shared profile could not be saved. Try creating the account again to finish syncing it.",
+        };
       }
     }
     return { ok: true, uid: created.uid };
@@ -902,13 +1056,14 @@
     };
     const provisioned = await provisionAuthAccount(saved);
     if (!provisioned.ok) return { ok: false, error: provisioned.error };
+    saved.uid = provisioned.uid || "";
     getState().users.push(saved);
     appendAction("ACCOUNT_CREATED", saved.username + " · " + saved.role, user);
     persistState();
     return { ok: true, account: saved };
   }
 
-  function setAccountActive(accountId, active) {
+  async function setAccountActive(accountId, active) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "account.manage"))
       return { ok: false, error: "You don't have access to manage accounts." };
@@ -916,6 +1071,13 @@
       return entry.id === accountId && entry.role !== "Admin";
     });
     if (!account) return { ok: false, error: "Account could not be found." };
+    if (account.uid && typeof window.updateAuthAccountProfile === "function") {
+      try {
+        await window.updateAuthAccountProfile(account.uid, { active: Boolean(active) });
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not sync the account status." };
+      }
+    }
     account.active = Boolean(active);
     appendAction(
       active ? "ACCOUNT_ENABLED" : "ACCOUNT_DISABLED",
@@ -1040,6 +1202,7 @@
     };
     const provisioned = await provisionAuthAccount(saved);
     if (!provisioned.ok) return { ok: false, error: provisioned.error };
+    saved.uid = provisioned.uid || "";
     getState().users.push(saved);
     appendAction(
       "ADMIN_CREATED",
@@ -1051,7 +1214,7 @@
     return { ok: true, account: saved };
   }
 
-  function ownerSetAdminActive(accountId, active) {
+  async function ownerSetAdminActive(accountId, active) {
     if (!ownerUnlocked())
       return { ok: false, error: "The owner console is locked." };
     const account = findAdminAccount(accountId);
@@ -1065,6 +1228,13 @@
           ok: false,
           error: "At least one active admin account is required.",
         };
+    }
+    if (account.uid && typeof window.updateAuthAccountProfile === "function") {
+      try {
+        await window.updateAuthAccountProfile(account.uid, { active: Boolean(active) });
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not sync the admin status." };
+      }
     }
     account.active = Boolean(active);
     appendAction(
@@ -1238,6 +1408,11 @@
     };
     business.history.unshift(entry);
     persistState();
+    if (typeof window.saveHistoryToFirestore === "function") {
+      window.saveHistoryToFirestore(business.id, entry).catch(function (error) {
+        console.warn("Could not sync the activity entry across accounts:", error);
+      });
+    }
     return entry.id;
   }
 
@@ -1320,8 +1495,10 @@
         stateButton.type = "button";
         stateButton.className = "button button-soft";
         stateButton.textContent = wasActive ? "Disable" : "Enable";
-        stateButton.addEventListener("click", function () {
-          const result = ownerSetAdminActive(account.id, !wasActive);
+        stateButton.addEventListener("click", async function () {
+          stateButton.disabled = true;
+          const result = await ownerSetAdminActive(account.id, !wasActive);
+          stateButton.disabled = false;
           if (!result.ok) {
             adminError.textContent = result.error;
             adminError.hidden = false;
@@ -1583,21 +1760,57 @@
         return Promise.resolve(null);
       return window
         .findAuthAccountProfile(email)
-        .then(function (profile) {
+        .then(async function (profile) {
           if (!profile) return null;
           const state = getState();
+          const businessIds =
+            Array.isArray(profile.businessIds) && profile.businessIds.length
+              ? profile.businessIds
+              : ["townmart"];
+          let remoteBusinesses = [];
+          if (typeof window.loadBusinessesFromFirestore === "function") {
+            try {
+              remoteBusinesses = await window.loadBusinessesFromFirestore(businessIds);
+            } catch (error) {
+              console.warn("Could not load shared business details:", error);
+            }
+          }
+          const businessById = new Map(remoteBusinesses.map(function (business) {
+            return [business.id, business];
+          }));
+          businessIds.forEach(function (businessId) {
+            const remoteBusiness = businessById.get(businessId) || {};
+            const existingBusiness = state.businesses[businessId];
+            if (existingBusiness) {
+              if (remoteBusiness.name) existingBusiness.name = remoteBusiness.name;
+              if (remoteBusiness.accent !== undefined) existingBusiness.accent = remoteBusiness.accent;
+              return;
+            }
+            const readableName = String(businessId)
+              .replace(/[-_]+/g, " ")
+              .replace(/\b\w/g, function (letter) { return letter.toUpperCase(); });
+            state.businesses[businessId] = {
+              id: businessId,
+              name: remoteBusiness.name || readableName,
+              createdAt: remoteBusiness.createdAt || new Date().toISOString(),
+              accent: remoteBusiness.accent || "",
+              categories: [],
+              items: [],
+              sales: [],
+              stockMovements: [],
+              history: [],
+              requests: [],
+              preferences: { compactCards: false, lowStockThreshold: 5 },
+            };
+          });
           const existing = state.users.find(function (item) {
             return String(item.email || "").toLowerCase() === email;
           });
-          if (existing) return existing;
-          const saved = {
-            id: makeId(),
-            username:
-              profile.username || String(email || "staff").split("@")[0],
+          const remoteProfile = {
+            uid: profile.uid || "",
+            username: profile.username || String(email || "staff").split("@")[0],
             name: profile.name || "",
             email: profile.email || email,
-            // The password lives in Firebase Auth only. null keeps the
-            // local fallback login from ever matching it.
             password: null,
             role:
               profile.role === "Admin"
@@ -1606,10 +1819,16 @@
                   ? "Manager"
                   : "Staff",
             active: profile.active !== false,
-            businessIds:
-              Array.isArray(profile.businessIds) && profile.businessIds.length
-                ? profile.businessIds
-                : ["townmart"],
+            businessIds: businessIds,
+          };
+          if (existing) {
+            Object.assign(existing, remoteProfile);
+            persistState();
+            return existing;
+          }
+          const saved = {
+            id: makeId(),
+            ...remoteProfile,
           };
           state.users.push(saved);
           persistState();
@@ -1868,6 +2087,8 @@
         link.setAttribute("aria-label", "Open staff profile settings");
       });
     }
+    const staffRequestLink = document.getElementById("productsStaffRequestNavLink");
+    if (staffRequestLink) staffRequestLink.hidden = user.role === "Admin";
     let toast = "";
     try {
       toast = sessionStorage.getItem("inventoryRouteToast") || "";
@@ -1947,11 +2168,15 @@
     const removeButton = document.getElementById("removeProductButton");
     const selectedCount = document.getElementById("selectedProductCount");
     const removeDialog = document.getElementById("removeConfirmDialog");
+    const moveToProductsDialog = document.getElementById("moveToProductsDialog");
+    const moveToProductsForm = document.getElementById("moveToProductsForm");
     const qrDialog = document.getElementById("adminQrScannerDialog");
     const scannerVideo = document.getElementById("inventoryScannerVideo");
     const scannerStatus = document.getElementById("inventoryScannerStatus");
     let scannerStream = null;
     let scannerTimer = 0;
+    let moveToProductsItemId = "";
+    let movingToProducts = false;
     function stopInventoryScanner() {
       window.clearTimeout(scannerTimer);
       if (scannerStream) scannerStream.getTracks().forEach(function (track) { track.stop(); });
@@ -2155,7 +2380,6 @@
         });
         checkLabel.appendChild(checkbox);
         checkLabel.appendChild(document.createTextNode("Select"));
-        top.append(code, checkLabel);
         const imageFrame = document.createElement("div");
         imageFrame.className = "product-photo";
         if (product.photo) {
@@ -2174,15 +2398,38 @@
         detail.className = "product-detail";
         const categoryText = document.createElement("span");
         categoryText.textContent = product.category + " · " + product.store;
-        const quantity = document.createElement("span");
-        quantity.className =
-          "stock-count" +
-          (Number(product.quantity) <=
-          Number(product.lowStockThreshold ?? threshold)
-            ? " low"
-            : "");
-        quantity.textContent = String(product.quantity) + " in stock";
-        detail.append(categoryText, quantity);
+        const productsQuantity = checkoutAvailableQuantity(product);
+        const inventoryQuantity = Math.max(0, Number(product.quantity || 0) - productsQuantity);
+        const allocationBadge = document.createElement("span");
+        allocationBadge.className = "product-allocation-badge";
+        allocationBadge.setAttribute(
+          "aria-label",
+          productsQuantity + " units in Products; " + inventoryQuantity + " units in Inventory",
+        );
+        [["Products", productsQuantity], ["Inventory", inventoryQuantity]].forEach(function (entry) {
+          const line = document.createElement("span");
+          line.className = "product-allocation-line";
+          const label = document.createElement("span");
+          label.textContent = entry[0];
+          const count = document.createElement("strong");
+          count.textContent = String(entry[1]);
+          line.append(label, count);
+          allocationBadge.appendChild(line);
+        });
+        top.append(code, checkLabel);
+        const allocation = document.createElement("div");
+        allocation.className = "stock-allocation";
+        [["Total stock", Number(product.quantity || 0), "total"]].forEach(function (entry) {
+          const row = document.createElement("div");
+          row.className = "stock-allocation-row " + entry[2];
+          const label = document.createElement("span");
+          label.textContent = entry[0];
+          const amount = document.createElement("strong");
+          amount.textContent = String(entry[1]);
+          row.append(label, amount);
+          allocation.appendChild(row);
+        });
+        detail.append(categoryText, allocationBadge, allocation);
         const price = document.createElement("p");
         price.className = "product-price";
         price.textContent = moneyCents(
@@ -2192,18 +2439,30 @@
         );
         card.append(top, imageFrame, name, detail, price);
         if (getCurrentUser()?.role === "Admin") {
+          const transferControls = document.createElement("div");
+          transferControls.className = "inventory-transfer-controls";
+          const catalogStatus = document.createElement("span");
+          catalogStatus.className = "inventory-catalog-status";
+          catalogStatus.textContent = productsQuantity > 0 ? "In Products" : "Inventory only";
           const catalogButton = document.createElement("button");
           catalogButton.type = "button";
-          catalogButton.className = "button button-soft inventory-catalog-action";
-          catalogButton.textContent = product.catalogListed === false ? "Add to Products" : "In Products";
-          catalogButton.disabled = product.catalogListed !== false;
-          catalogButton.addEventListener("click", async function () {
-            const result = await editItem(product.id, { name: product.name, price: Number(product.price || 0), catalogListed: true });
-            if (!result.ok) return notify(result.error);
-            render();
-            notify(product.name + " added to Products.");
+          catalogButton.className = "button inventory-catalog-action";
+          catalogButton.textContent = "+";
+          catalogButton.title = "Choose how many units to move from Inventory to Products";
+          catalogButton.setAttribute("aria-label", "Choose quantity to move from Inventory to Products for " + product.name);
+          catalogButton.disabled = inventoryQuantity < 1;
+          catalogButton.addEventListener("click", function () {
+            moveToProductsItemId = product.id;
+            document.getElementById("moveToProductsHeading").textContent = "Move " + product.name + " to Products";
+            document.getElementById("moveToProductsAvailable").textContent = inventoryQuantity + " units available in Inventory. Choose how many to move.";
+            document.getElementById("moveToProductsQuantity").max = String(inventoryQuantity);
+            document.getElementById("moveToProductsQuantity").value = "1";
+            document.getElementById("moveToProductsError").textContent = "";
+            document.getElementById("confirmMoveToProductsButton").disabled = inventoryQuantity < 1;
+            moveToProductsDialog.showModal();
           });
-          card.appendChild(catalogButton);
+          transferControls.append(catalogStatus, catalogButton);
+          card.appendChild(transferControls);
         }
         grid.appendChild(card);
       });
@@ -2260,6 +2519,41 @@
             (chosen.length === 1 ? " product removed." : " products removed."),
         );
       });
+    function closeMoveToProductsDialog() {
+      moveToProductsDialog.close();
+      moveToProductsItemId = "";
+      document.getElementById("moveToProductsQuantity").removeAttribute("max");
+    }
+    document.getElementById("closeMoveToProductsButton").addEventListener("click", closeMoveToProductsDialog);
+    document.getElementById("cancelMoveToProductsButton").addEventListener("click", closeMoveToProductsDialog);
+    moveToProductsForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (movingToProducts) return;
+      const quantity = Number(document.getElementById("moveToProductsQuantity").value);
+      const product = products.find(function (item) { return item.id === moveToProductsItemId; });
+      const available = product
+        ? Math.max(0, Number(product.quantity || 0) - checkoutAvailableQuantity(product))
+        : 0;
+      const error = document.getElementById("moveToProductsError");
+      if (!product || !Number.isInteger(quantity) || quantity < 1 || quantity > available) {
+        error.textContent = "Enter a whole quantity from 1 to " + available + ".";
+        return;
+      }
+      movingToProducts = true;
+      const submit = document.getElementById("confirmMoveToProductsButton");
+      submit.disabled = true;
+      const result = await moveInventoryStockToProducts(moveToProductsItemId, quantity);
+      movingToProducts = false;
+      if (!result.ok) {
+        error.textContent = result.error;
+        submit.disabled = false;
+        return;
+      }
+      closeMoveToProductsDialog();
+      render();
+      notify(quantity + " units moved from Inventory to Products.");
+      submit.disabled = false;
+    });
     search.addEventListener("input", render);
     category.addEventListener("change", render);
     window.addEventListener("storage", function (event) {
@@ -2279,7 +2573,15 @@
     const empty = document.getElementById("staffEmptyInventory");
     const dialog = document.getElementById("staffProductDialog");
     const form = document.getElementById("staffProductForm");
+    const saveButton = document.getElementById("saveStaffProductButton");
+    const stockDialog = document.getElementById("staffStockMovementDialog");
+    const stockForm = document.getElementById("staffStockMovementForm");
+    let stockProductId = "";
+    let stockDirection = "OUT";
     let savingProduct = false;
+    stockDialog.querySelectorAll("[data-close-stock-movement]").forEach(function (button) {
+      button.addEventListener("click", function () { stockDialog.close(); });
+    });
     function render() {
       const products = getItems(activeBusinessId());
       const query = search.value.trim().toLowerCase();
@@ -2309,29 +2611,63 @@
       visible.forEach(function (item) {
         const card = document.createElement("article");
         card.className = "staff-product-card";
-        const icon = document.createElement("span");
-        icon.className = "staff-product-emoji";
-        icon.textContent = item.emoji || "▧";
-        const name = document.createElement("strong");
+        const top = document.createElement("div");
+        top.className = "product-card-top staff-product-card-top";
+        const code = document.createElement("span");
+        code.className = "product-code";
+        code.textContent = item.code || "TM-" + String(products.indexOf(item) + 1).padStart(3, "0");
+        top.appendChild(code);
+        const photoFrame = document.createElement("div");
+        photoFrame.className = "product-photo staff-product-photo";
+        if (item.photo) {
+          const photo = document.createElement("img");
+          photo.src = item.photo;
+          photo.alt = item.name;
+          photoFrame.appendChild(photo);
+        } else {
+          photoFrame.textContent = "▱";
+          photoFrame.setAttribute("aria-label", "No product photo");
+        }
+        const name = document.createElement("h2");
+        name.className = "product-name staff-product-name";
         name.textContent = item.name;
-        const meta = document.createElement("small");
-        meta.textContent =
-          item.category +
-          " · " +
-          moneyCents(
-            item.priceCents ?? Math.round(Number(item.price || 0) * 100),
-          );
-        const stock = document.createElement("span");
-        stock.className =
-          "staff-product-stock" +
-          (Number(item.quantity || 0) <= Number(item.lowStockThreshold ?? 5)
-            ? " low"
-            : "");
-        stock.textContent =
-          Number(item.quantity || 0) === 0
-            ? "Out of stock"
-            : item.quantity + " in stock";
-        card.append(icon, name, meta, stock);
+        const detail = document.createElement("div");
+        detail.className = "product-detail staff-product-detail";
+        const categoryText = document.createElement("span");
+        categoryText.className = "staff-product-category";
+        categoryText.textContent = item.category + " · " + item.store;
+        const productsQuantity = checkoutAvailableQuantity(item);
+        const inventoryQuantity = Math.max(0, Number(item.quantity || 0) - productsQuantity);
+        const allocations = document.createElement("span");
+        allocations.className = "product-allocation-badge";
+        [["Products", productsQuantity], ["Inventory", inventoryQuantity]].forEach(function (entry) {
+          const line = document.createElement("span");
+          line.className = "product-allocation-line";
+          const label = document.createElement("span");
+          label.textContent = entry[0];
+          const count = document.createElement("strong");
+          count.textContent = String(entry[1]);
+          line.append(label, count);
+          allocations.appendChild(line);
+        });
+        const totalStock = document.createElement("div");
+        totalStock.className = "stock-allocation";
+        const totalRow = document.createElement("div");
+        totalRow.className = "stock-allocation-row total";
+        const totalLabel = document.createElement("span");
+        totalLabel.textContent = "Total stock";
+        const totalCount = document.createElement("strong");
+        totalCount.textContent = String(Number(item.quantity || 0));
+        totalRow.append(totalLabel, totalCount);
+        totalStock.appendChild(totalRow);
+        detail.append(categoryText, allocations, totalStock);
+        const price = document.createElement("p");
+        price.className = "product-price staff-product-price";
+        price.textContent = moneyCents(
+          item.priceCents ?? Math.round(Number(item.price || 0) * 100),
+        );
+        const actions = document.createElement("div");
+        actions.className = "staff-product-actions";
         if (item.catalogListed === false) {
           const publish = document.createElement("button");
           publish.type = "button";
@@ -2348,8 +2684,31 @@
             render();
             notify(item.name + " is now available at checkout.");
           });
-          card.appendChild(publish);
+          actions.appendChild(publish);
         }
+        ["OUT", "IN"].forEach(function (direction) {
+          const movementButton = document.createElement("button");
+          movementButton.type = "button";
+          movementButton.className = direction === "OUT" ? "button button-remove staff-stock-action" : "button button-soft staff-stock-action";
+          movementButton.textContent = direction === "OUT" ? "Remove stock" : "Put back";
+          movementButton.disabled = direction === "OUT"
+            ? Number(item.quantity || 0) < 1
+            : Number(item.quantity || 0) >= 100000;
+          movementButton.addEventListener("click", function () {
+            stockProductId = item.id;
+            stockDirection = direction;
+            document.getElementById("staffStockMovementHeading").textContent = direction === "OUT" ? "Remove stock" : "Put stock back";
+            document.getElementById("staffStockMovementProduct").textContent = item.name;
+            document.getElementById("staffStockMovementAvailable").textContent = "Current stock: " + Number(item.quantity || 0) + " units";
+            document.getElementById("staffStockMovementQuantity").max = direction === "OUT" ? String(Number(item.quantity || 0)) : String(100000 - Number(item.quantity || 0));
+            document.getElementById("staffStockMovementQuantity").value = "1";
+            document.getElementById("staffStockMovementError").textContent = "";
+            document.getElementById("saveStaffStockMovementButton").textContent = direction === "OUT" ? "Confirm removal" : "Confirm return";
+            stockDialog.showModal();
+          });
+          actions.appendChild(movementButton);
+        });
+        card.append(top, photoFrame, name, detail, price, actions);
         grid.appendChild(card);
       });
       if (products.length && !visible.length) {
@@ -2377,6 +2736,9 @@
         dialog.close();
       });
     form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (savingProduct) return;
+      savingProduct = true;
       saveButton.disabled = true;
       const name = document.getElementById("staffProductName").value.trim();
       const price = Number(document.getElementById("staffProductPrice").value);
@@ -2418,6 +2780,24 @@
       savingProduct = false;
       saveButton.disabled = false;
     });
+    stockForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const quantity = Number(document.getElementById("staffStockMovementQuantity").value);
+      const error = document.getElementById("staffStockMovementError");
+      const submit = document.getElementById("saveStaffStockMovementButton");
+      const current = getItems(activeBusinessId()).find(function (item) { return item.id === stockProductId; });
+      if (!current || !Number.isInteger(quantity) || quantity < 1 || (stockDirection === "OUT" && quantity > Number(current.quantity || 0)) || (stockDirection === "IN" && Number(current.quantity || 0) + quantity > 100000)) {
+        error.textContent = stockDirection === "OUT" ? "Enter a whole quantity up to the available total stock." : "Enter a whole quantity that keeps stock at or below 100,000.";
+        return;
+      }
+      submit.disabled = true;
+      const result = await adjustStock(stockProductId, quantity, stockDirection);
+      submit.disabled = false;
+      if (!result.ok) { error.textContent = result.error; return; }
+      stockDialog.close();
+      render();
+      notify((stockDirection === "OUT" ? "Removed " : "Returned ") + quantity + " units of " + result.item.name + ".");
+    });
     search.addEventListener("input", render);
     category.addEventListener("change", render);
     window.addEventListener("townmart:products-updated", render);
@@ -2428,10 +2808,66 @@
     const form = document.querySelector(".staff-request-form");
     if (!form) return;
     const button = document.getElementById("submitStaffRequestButton");
+    const photoInput = document.getElementById("staffRequestPhotoInput");
+    const photoLabel = document.querySelector(".staff-request-photo");
+    const photoPreview = document.getElementById("staffRequestPhotoPreview");
+    let requestPhoto = "";
+    let photoProcessing = false;
     let requestSaving = false;
+    function clearRequestPhoto() {
+      requestPhoto = "";
+      photoInput.value = "";
+      photoPreview.hidden = true;
+      photoPreview.removeAttribute("src");
+      photoLabel.classList.remove("has-photo");
+    }
+    photoInput.addEventListener("change", function () {
+      const file = photoInput.files && photoInput.files[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/") || file.size > 8000000) {
+        notify("Choose an image smaller than 8 MB.");
+        clearRequestPhoto();
+        return;
+      }
+      photoProcessing = true;
+      button.disabled = true;
+      const reader = new FileReader();
+      reader.onerror = function () {
+        photoProcessing = false;
+        button.disabled = false;
+        notify("Could not read that image. Try another photo.");
+        clearRequestPhoto();
+      };
+      reader.onload = function () {
+        compressImage(String(reader.result || ""), 800, 0.68)
+          .then(function (compressed) {
+            if (!compressed || compressed.length > 850000) {
+              throw new Error("That photo is too large after compression. Choose a smaller image.");
+            }
+            requestPhoto = compressed;
+            photoPreview.src = compressed;
+            photoPreview.hidden = false;
+            photoLabel.classList.add("has-photo");
+          })
+          .catch(function (error) {
+            clearRequestPhoto();
+            notify(error.message || "Could not prepare that image. Try another photo.");
+          })
+          .finally(function () {
+            photoProcessing = false;
+            button.disabled = false;
+          });
+      };
+      reader.readAsDataURL(file);
+    });
+    form.addEventListener("reset", clearRequestPhoto);
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       if (requestSaving) return;
+      if (photoProcessing) {
+        notify("Wait for the photo to finish loading.");
+        return;
+      }
       if (!can(getCurrentUser()?.role, "request.create")) {
         notify("You don't have access to create requests.");
         return;
@@ -2458,6 +2894,7 @@
         type: type,
         product: details,
         quantity: 1,
+        photo: requestPhoto,
         status: "pending",
         date: new Date().toISOString(),
       };
@@ -2609,6 +3046,8 @@
             ? "$"
             : entry.action === "STOCK_ADDED" || entry.type === "added"
               ? "+"
+              : entry.action === "STOCK_DEDUCTED"
+                ? "−"
               : "•";
         const detail = document.createElement("div");
         detail.className = "history-product-name";
@@ -2661,6 +3100,7 @@
     window.addEventListener("storage", function (event) {
       if (event.key === stateKey) render();
     });
+    window.addEventListener("townmart:business-data-updated", render);
     updateSharedProfile();
     render();
   }
@@ -2704,6 +3144,8 @@
     const productFormMessage = document.getElementById("productFormMessage");
     const addStockDialog = document.getElementById("addStockDialog");
     const addStockForm = document.getElementById("addStockForm");
+    const moveToInventoryDialog = document.getElementById("moveToInventoryDialog");
+    const moveToInventoryForm = document.getElementById("moveToInventoryForm");
     const productStoreSelect = document.getElementById("productStoreInput");
     if (productStoreSelect) {
       productStoreSelect.replaceChildren();
@@ -2714,6 +3156,8 @@
     }
     let photoData = "";
     let stockProductId = "";
+    let stockDirection = "IN";
+    let moveProductId = "";
     let editingProductId = "";
     let productSaving = false;
     const selectedProducts = new Set();
@@ -2758,7 +3202,7 @@
       });
       const matches = products.filter(function (product) {
         const query = search.value.trim().toLowerCase();
-        const isOut = Number(product.quantity || 0) === 0;
+        const isOut = checkoutAvailableQuantity(product) === 0;
         return (
           (!query ||
             (product.name + " " + product.category + " " + product.store)
@@ -2773,12 +3217,12 @@
       );
       document.getElementById("reportActiveTotal").textContent = String(
         products.filter(function (p) {
-          return Number(p.quantity || 0) > 0;
+          return checkoutAvailableQuantity(p) > 0;
         }).length,
       );
       document.getElementById("reportOutTotal").textContent = String(
         products.filter(function (p) {
-          return Number(p.quantity || 0) === 0;
+          return checkoutAvailableQuantity(p) === 0;
         }).length,
       );
       const savedLowStockThreshold = Number(
@@ -2786,7 +3230,7 @@
       );
       document.getElementById("reportLowStockTotal").textContent = String(
         products.filter(function (product) {
-          const quantity = Number(product.quantity || 0);
+          const quantity = checkoutAvailableQuantity(product);
           return (
             quantity > 0 &&
             quantity <=
@@ -2834,13 +3278,13 @@
             : Math.round(Number(product.price || 0) * 100),
         );
         const quantity = document.createElement("td");
-        quantity.textContent = String(product.quantity || 0);
+        quantity.textContent = String(checkoutAvailableQuantity(product));
         const state = document.createElement("td");
         const badge = document.createElement("span");
-        const out = Number(product.quantity || 0) === 0;
+        const out = checkoutAvailableQuantity(product) === 0;
         const low =
           !out &&
-          Number(product.quantity || 0) <=
+          checkoutAvailableQuantity(product) <=
             Number(product.lowStockThreshold ?? 5);
         badge.className = "report-status" + (out ? " out" : low ? " low" : "");
         badge.textContent = out ? "Out of stock" : low ? "Low stock" : "Active";
@@ -2852,28 +3296,51 @@
         addStockButton.textContent = "＋ Add stock";
         addStockButton.addEventListener("click", function () {
           stockProductId = product.id;
-          document.getElementById("addStockHeading").textContent =
-            "Add stock · " + product.name;
+          stockDirection = "IN";
+          document.getElementById("addStockHeading").textContent = "Put stock back · " + product.name;
           document.getElementById("stockProductCurrent").textContent =
             "Current quantity: " + Number(product.quantity || 0) + " units";
+          document.getElementById("stockQuantityLabel").textContent = "Quantity to put back";
           document.getElementById("stockQuantityInput").value = "1";
+          document.getElementById("stockQuantityInput").removeAttribute("max");
+          document.getElementById("addStockSubmitButton").textContent = "Confirm return";
           addStockDialog.showModal();
         });
         action.appendChild(addStockButton);
-        if (!staffView) {
+        if (staffView) {
+          const sendStockButton = document.createElement("button");
+          sendStockButton.type = "button";
+          sendStockButton.className = "button button-remove add-stock-action";
+          sendStockButton.textContent = "− Remove stock";
+          sendStockButton.disabled = Number(product.quantity || 0) < 1;
+          sendStockButton.addEventListener("click", function () {
+            stockProductId = product.id;
+            stockDirection = "OUT";
+            document.getElementById("addStockHeading").textContent = "Remove stock · " + product.name;
+            document.getElementById("stockProductCurrent").textContent = "Current total stock: " + Number(product.quantity || 0) + " units. This removes units from TownMart.";
+            document.getElementById("stockQuantityLabel").textContent = "Quantity to remove";
+            document.getElementById("stockQuantityInput").max = String(Number(product.quantity || 0));
+            document.getElementById("stockQuantityInput").value = "1";
+            document.getElementById("addStockSubmitButton").textContent = "Confirm removal";
+            addStockDialog.showModal();
+          });
+          action.appendChild(sendStockButton);
+        } else {
           const catalogButton = document.createElement("button");
           catalogButton.type = "button";
           catalogButton.className = "button button-soft add-stock-action";
           catalogButton.textContent = "Move to Inventory";
-          catalogButton.addEventListener("click", async function () {
-            const result = await editItem(product.id, {
-              name: product.name,
-              price: Number(product.price || 0),
-              catalogListed: false,
-            });
-            if (!result.ok) return notify(result.error);
-            render();
-            notify(product.name + " moved to Inventory.");
+          catalogButton.disabled = checkoutAvailableQuantity(product) < 1;
+          catalogButton.addEventListener("click", function () {
+            moveProductId = product.id;
+            const available = checkoutAvailableQuantity(product);
+            document.getElementById("moveToInventoryHeading").textContent = "Move " + product.name + " to Inventory";
+            document.getElementById("moveToInventoryAvailable").textContent = available + " units available in Products. Choose how many to move.";
+            document.getElementById("moveToInventoryQuantity").max = String(available);
+            document.getElementById("moveToInventoryQuantity").value = String(available > 0 ? 1 : 0);
+            document.getElementById("moveToInventoryError").textContent = "";
+            document.getElementById("confirmMoveToInventoryButton").disabled = available < 1;
+            moveToInventoryDialog.showModal();
           });
           action.appendChild(catalogButton);
           const editButton = document.createElement("button");
@@ -3011,9 +3478,11 @@
         quantity: Number(document.getElementById("productQuantityInput").value),
         price: Number(document.getElementById("productPriceInput").value),
         photo: photoData,
+        // New stock starts in Inventory. An admin can allocate units to
+        // Products / checkout when they are ready.
         catalogListed: editingProductId
           ? Boolean(read(keys.inventory, []).find((item) => item.id === editingProductId)?.catalogListed !== false)
-          : true,
+          : false,
       };
       if (
         !product.name ||
@@ -3050,11 +3519,12 @@
       productSaving = false;
       submitButton.disabled = false;
       render();
-      notify(wasEditing ? "Product updated." : "Product added to inventory.");
+      notify(wasEditing ? "Product updated." : "Product added to Inventory. Move units to Products when they are ready for checkout.");
     });
     function closeStockDialog() {
       addStockDialog.close();
       stockProductId = "";
+      document.getElementById("stockQuantityInput").removeAttribute("max");
     }
     document
       .getElementById("closeAddStockButton")
@@ -3062,6 +3532,40 @@
     document
       .getElementById("cancelAddStockButton")
       .addEventListener("click", closeStockDialog);
+    function closeMoveToInventoryDialog() {
+      moveToInventoryDialog.close();
+      moveProductId = "";
+      document.getElementById("moveToInventoryQuantity").removeAttribute("max");
+    }
+    document.getElementById("closeMoveToInventoryButton").addEventListener("click", closeMoveToInventoryDialog);
+    document.getElementById("cancelMoveToInventoryButton").addEventListener("click", closeMoveToInventoryDialog);
+    let movingToInventory = false;
+    moveToInventoryForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (movingToInventory) return;
+      const quantity = Number(document.getElementById("moveToInventoryQuantity").value);
+      const product = getItems(activeBusinessId()).find(function (item) { return item.id === moveProductId; });
+      const available = product ? checkoutAvailableQuantity(product) : 0;
+      const error = document.getElementById("moveToInventoryError");
+      if (!product || !Number.isInteger(quantity) || quantity < 1 || quantity > available) {
+        error.textContent = "Enter a whole quantity from 1 to " + available + ".";
+        return;
+      }
+      movingToInventory = true;
+      const submit = document.getElementById("confirmMoveToInventoryButton");
+      submit.disabled = true;
+      const result = await moveCheckoutStockToInventory(moveProductId, quantity);
+      movingToInventory = false;
+      if (!result.ok) {
+        error.textContent = result.error;
+        submit.disabled = false;
+        return;
+      }
+      closeMoveToInventoryDialog();
+      render();
+      notify(quantity + " units moved from Products to Inventory. " + checkoutAvailableQuantity(result.item) + " remain in Products.");
+      submit.disabled = false;
+    });
     let addingStock = false;
     addStockForm.addEventListener("submit", async function (event) {
       event.preventDefault();
@@ -3072,7 +3576,7 @@
       const quantityToAdd = Number(
         document.getElementById("stockQuantityInput").value,
       );
-      const result = await addStock(stockProductId, quantityToAdd);
+      const result = await adjustStock(stockProductId, quantityToAdd, stockDirection);
       if (!result.ok) {
         notify(result.error);
         addingStock = false;
@@ -3082,7 +3586,7 @@
       const product = result.item;
       closeStockDialog();
       render();
-      notify(quantityToAdd + " units added to " + product.name + ".");
+      notify((stockDirection === "OUT" ? "Removed " : "Put back ") + quantityToAdd + " units of " + product.name + ".");
       addingStock = false;
       submitButton.disabled = false;
     });
@@ -3181,7 +3685,7 @@
       const code = String(rawCode || "").trim().toLowerCase();
       if (!code) return;
       const match = getItems(activeBusinessId()).find(function (product) {
-        return product.catalogListed !== false && Number(product.quantity || 0) > 0 &&
+        return product.catalogListed !== false && checkoutAvailableQuantity(product) > 0 &&
           [product.barcode, product.code, product.sku, product.id].some(function (value) {
             return value && String(value).trim().toLowerCase() === code;
           });
@@ -3191,7 +3695,7 @@
         return;
       }
       const line = cart.get(match.id) || { id: match.id, quantity: 0 };
-      if (line.quantity >= Number(match.quantity)) {
+      if (line.quantity >= checkoutAvailableQuantity(match)) {
         scannerStatus.textContent = "All available stock for " + match.name + " is already in this checkout.";
         return;
       }
@@ -3271,7 +3775,7 @@
         return product.catalogListed !== false;
       });
       const available = products.filter(function (product) {
-        return Number(product.quantity || 0) > 0;
+        return checkoutAvailableQuantity(product) > 0;
       });
       const query = search.value.trim().toLowerCase();
       const visible = products.filter(function (product) {
@@ -3296,7 +3800,8 @@
       visible.forEach(function (product) {
         const card = document.createElement("button");
         card.type = "button";
-        const outOfStock = Number(product.quantity || 0) < 1;
+        const availableQuantity = checkoutAvailableQuantity(product);
+        const outOfStock = availableQuantity < 1;
         card.className =
           "checkout-product-card" + (outOfStock ? " out-of-stock" : "");
         card.disabled = outOfStock;
@@ -3314,7 +3819,7 @@
         name.textContent = product.name;
         const meta = document.createElement("small");
         meta.textContent =
-          product.category + " · " + product.quantity + " in stock";
+          product.category + " · " + availableQuantity + " available";
         const price = document.createElement("b");
         price.textContent = moneyCents(
           Number.isInteger(product.priceCents)
@@ -3330,7 +3835,7 @@
         card.append(image, details, add);
         card.addEventListener("click", function () {
           const line = cart.get(product.id) || { id: product.id, quantity: 0 };
-          if (line.quantity < Number(product.quantity)) line.quantity++;
+          if (line.quantity < availableQuantity) line.quantity++;
           cart.set(product.id, line);
           renderProducts();
           renderCart();
@@ -3348,13 +3853,14 @@
         const product = products.find(function (item) {
           return item.id === entry[0];
         });
-        if (!product || Number(product.quantity || 0) <= 0) {
+        const availableQuantity = product ? checkoutAvailableQuantity(product) : 0;
+        if (!product || availableQuantity <= 0) {
           cart.delete(entry[0]);
           return;
         }
         entry[1].quantity = Math.min(
           entry[1].quantity,
-          Number(product.quantity),
+          availableQuantity,
         );
         const unitCents = Number.isInteger(product.priceCents)
           ? product.priceCents
@@ -3370,7 +3876,7 @@
         name.textContent = product.name;
         const price = document.createElement("small");
         price.textContent =
-          moneyCents(unitCents) + " each · " + product.quantity + " in stock";
+          moneyCents(unitCents) + " each · " + availableQuantity + " available";
         info.append(name, price);
         const controls = document.createElement("div");
         controls.className = "checkout-quantity-controls";
@@ -3385,7 +3891,7 @@
         quantity.type = "number";
         quantity.min = "1";
         quantity.step = "1";
-        quantity.max = String(product.quantity);
+        quantity.max = String(availableQuantity);
         quantity.value = String(entry[1].quantity);
         quantity.setAttribute("aria-label", product.name + " quantity");
         const plus = document.createElement("button");
@@ -3395,7 +3901,7 @@
           "aria-label",
           "Increase " + product.name + " quantity",
         );
-        plus.disabled = entry[1].quantity >= Number(product.quantity);
+        plus.disabled = entry[1].quantity >= availableQuantity;
         minus.addEventListener("click", function () {
           if (entry[1].quantity <= 1) cart.delete(product.id);
           else entry[1].quantity--;
@@ -3403,7 +3909,7 @@
           renderProducts();
         });
         plus.addEventListener("click", function () {
-          if (entry[1].quantity < Number(product.quantity)) entry[1].quantity++;
+          if (entry[1].quantity < availableQuantity) entry[1].quantity++;
           renderCart();
           renderProducts();
         });
@@ -3412,10 +3918,10 @@
           if (
             !Number.isInteger(next) ||
             next < 1 ||
-            next > Number(product.quantity)
+            next > availableQuantity
           ) {
             notify(
-              "Enter a whole quantity from 1 to " + product.quantity + ".",
+              "Enter a whole quantity from 1 to " + availableQuantity + ".",
             );
             quantity.value = String(entry[1].quantity);
             return;
@@ -3500,9 +4006,36 @@
   function syncActiveBusinessProducts() {
     if (typeof window.subscribeProductsFromFirestore !== "function") return;
     const businessId = activeBusinessId();
+    let initialProductsSnapshotHandled = false;
+    let migratingLocalProducts = false;
     window.subscribeProductsFromFirestore(businessId, function (products) {
       const business = getState().businesses[businessId];
       if (!business) return;
+      if (migratingLocalProducts) return;
+      const localItems = business.items || [];
+      if (!initialProductsSnapshotHandled && products.length === 0 && localItems.length > 0 && typeof window.saveProductToFirestore === "function") {
+        initialProductsSnapshotHandled = true;
+        migratingLocalProducts = true;
+        Promise.all(localItems.map(function (item) {
+          return window.saveProductToFirestore(businessId, item);
+        })).then(async function () {
+          const sharedItems = typeof window.loadProductsFromFirestore === "function"
+            ? await window.loadProductsFromFirestore(businessId)
+            : null;
+          business.items = (sharedItems || localItems).map(function (product) {
+            return Object.assign({ businessId: businessId }, product);
+          });
+          persistState();
+          window.dispatchEvent(new Event("townmart:products-updated"));
+        }).catch(function (error) {
+          console.warn("Could not sync existing inventory to shared storage:", error);
+          notify("Existing inventory could not be shared. Check the connection and try again.");
+        }).finally(function () {
+          migratingLocalProducts = false;
+        });
+        return;
+      }
+      initialProductsSnapshotHandled = true;
       business.items = products.map(function (product) {
         return Object.assign({ businessId: businessId }, product);
       });
@@ -3512,6 +4045,40 @@
       console.warn("Could not receive shared inventory:", error);
       notify("Shared inventory could not be refreshed. Check your connection.");
     });
+    if (typeof window.subscribeSalesFromFirestore === "function") {
+      window.subscribeSalesFromFirestore(businessId, function (sales) {
+        const business = getState().businesses[businessId];
+        if (!business) return;
+        const remoteIds = new Set(sales.map(function (sale) { return sale.id; }));
+        const localOnlySales = (business.sales || []).filter(function (sale) {
+          return !remoteIds.has(sale.id);
+        });
+        business.sales = sales.concat(localOnlySales).sort(function (a, b) {
+          return new Date(b.timestamp || b.date || 0) - new Date(a.timestamp || a.date || 0);
+        });
+        persistState();
+        window.dispatchEvent(new Event("townmart:business-data-updated"));
+      }, function (error) {
+        console.warn("Could not receive shared sales:", error);
+      });
+    }
+    if (typeof window.subscribeHistoryFromFirestore === "function") {
+      window.subscribeHistoryFromFirestore(businessId, function (history) {
+        const business = getState().businesses[businessId];
+        if (!business) return;
+        const remoteIds = new Set(history.map(function (entry) { return entry.id; }));
+        const localOnlyHistory = (business.history || []).filter(function (entry) {
+          return !remoteIds.has(entry.id);
+        });
+        business.history = history.concat(localOnlyHistory).sort(function (a, b) {
+          return new Date(b.timestamp || b.date || 0) - new Date(a.timestamp || a.date || 0);
+        });
+        persistState();
+        window.dispatchEvent(new Event("townmart:business-data-updated"));
+      }, function (error) {
+        console.warn("Could not receive shared activity history:", error);
+      });
+    }
   }
 
   function initPanel() {
@@ -3557,6 +4124,10 @@
         }
       }
     }
+    window.addEventListener("townmart:business-data-updated", function () {
+      const reports = document.getElementById("reportsView");
+      if (reports && !reports.hidden) renderReport();
+    });
 
     let reportPeriodOffset = 0;
     function renderReport() {
@@ -4065,8 +4636,10 @@
         stateButton.className = "button button-soft account-state-button";
         stateButton.textContent =
           account.active === false ? "Enable" : "Disable";
-        stateButton.addEventListener("click", function () {
-          const result = setAccountActive(account.id, account.active === false);
+        stateButton.addEventListener("click", async function () {
+          stateButton.disabled = true;
+          const result = await setAccountActive(account.id, account.active === false);
+          stateButton.disabled = false;
           if (!result.ok) {
             notify(result.error);
             return;
@@ -4121,7 +4694,7 @@
         rename.type = "button";
         rename.className = "button button-soft";
         rename.textContent = "Rename";
-        rename.addEventListener("click", function () {
+        rename.addEventListener("click", async function () {
           const value = window.prompt(
             "Rename business (2–40 characters):",
             business.name,
@@ -4143,7 +4716,9 @@
             notify("That business name is already in use.");
             return;
           }
-          const result = renameBusiness(business.id, nextName);
+          rename.disabled = true;
+          const result = await renameBusiness(business.id, nextName);
+          rename.disabled = false;
           if (!result.ok) {
             notify(result.error);
             return;
@@ -4356,7 +4931,7 @@
       });
     document
       .getElementById("businessForm")
-      .addEventListener("submit", function (event) {
+      .addEventListener("submit", async function (event) {
         event.preventDefault();
         const button = document.getElementById("saveBusinessButton");
         if (button.disabled) return;
@@ -4376,7 +4951,7 @@
           button.disabled = false;
           return;
         }
-        const result = createBusiness(
+        const result = await createBusiness(
           name,
           document.getElementById("businessAccentInput").value,
         );
@@ -4434,11 +5009,39 @@
         date.textContent = request.date && Number.isFinite(new Date(request.date).getTime())
           ? new Date(request.date).toLocaleString()
           : "Just now";
-        header.append(name, date);
+        const queue = document.createElement("span");
+        queue.className = "request-queue-number";
+        queue.textContent = request.queueNumber ? "Request #" + request.queueNumber : "Staff request";
+        header.append(name, queue, date);
+        const body = document.createElement("div");
+        body.className = "request-row-body";
+        body.id = "requestDetails_" + request.id;
+        if (request.photo) {
+          body.classList.add("has-photo");
+          const photo = document.createElement("img");
+          photo.className = "request-photo-thumb";
+          photo.src = request.photo;
+          photo.alt = "Photo attached to request from " + request.name;
+          photo.loading = "lazy";
+          body.appendChild(photo);
+        }
         const text = document.createElement("p");
         text.textContent = request.type + ": " + request.product;
+        body.appendChild(text);
         const actions = document.createElement("div");
         actions.className = "request-actions";
+        const detailsToggle = document.createElement("button");
+        detailsToggle.type = "button";
+        detailsToggle.className = "button button-soft request-details-toggle";
+        detailsToggle.textContent = "Details";
+        detailsToggle.setAttribute("aria-expanded", "false");
+        detailsToggle.setAttribute("aria-controls", body.id);
+        detailsToggle.addEventListener("click", function () {
+          const expanded = row.classList.toggle("is-expanded");
+          detailsToggle.textContent = expanded ? "Hide" : "Details";
+          detailsToggle.setAttribute("aria-expanded", String(expanded));
+        });
+        actions.appendChild(detailsToggle);
         if (request.status === "pending") ["Approve", "Deny"].forEach(function (label) {
           const action = document.createElement("button");
           action.type = "button";
@@ -4466,7 +5069,7 @@
         const status = document.createElement("span");
         status.className = "request-status-badge";
         status.textContent = request.status === "pending" ? "Pending" : request.status;
-        row.append(header, text, status, actions);
+        row.append(header, body, status, actions);
         requestList.appendChild(row);
       });
     }

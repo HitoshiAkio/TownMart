@@ -16,6 +16,7 @@ import {
   collection,
   addDoc,
   getDocs,
+  getDoc,
   setDoc,
   doc,
   deleteDoc,
@@ -130,6 +131,16 @@ async function saveAuthAccountProfile(profile) {
   });
 }
 
+async function updateAuthAccountProfile(uid, updates) {
+  if (!db) throw new Error("Firestore is not available. Create the Firestore database in the Firebase console first.");
+  await setDoc(doc(db, ACCOUNTS_COLLECTION, uid), {
+    ...updates,
+    uid,
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+  return true;
+}
+
 async function findAuthAccountProfileByQuery(accountQuery) {
   if (!db) return null;
   const snapshot = await getDocs(accountQuery);
@@ -197,6 +208,29 @@ async function listAdminAccounts() {
   return list.sort(function (a, b) {
     return String(a.name).localeCompare(String(b.name));
   });
+}
+
+async function saveBusinessToFirestore(business) {
+  if (!db) return null;
+  const businessRef = doc(db, "businesses", business.id);
+  await setDoc(businessRef, {
+    id: business.id,
+    name: business.name,
+    accent: business.accent || "",
+    createdAt: business.createdAt || new Date().toISOString(),
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
+  return { id: business.id };
+}
+
+async function loadBusinessesFromFirestore(businessIds) {
+  if (!db) return [];
+  const ids = Array.from(new Set((businessIds || []).filter(Boolean)));
+  const snapshots = await Promise.all(ids.map((id) => getDoc(doc(db, "businesses", id))));
+  return snapshots.filter((snapshot) => snapshot.exists()).map((snapshot) => ({
+    id: snapshot.id,
+    ...snapshot.data(),
+  }));
 }
 
 /* Firestore helpers for the inventory app */
@@ -305,6 +339,34 @@ function subscribeProductsFromFirestore(businessId, onUpdate, onError) {
   );
 }
 
+function subscribeSalesFromFirestore(businessId, onUpdate, onError) {
+  if (!db) return function () {};
+  return onSnapshot(
+    collection(db, "businesses", businessId, "sales"),
+    (snapshot) => onUpdate(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))),
+    onError,
+  );
+}
+
+async function saveHistoryToFirestore(businessId, entry) {
+  if (!db) return null;
+  await setDoc(
+    doc(db, "businesses", businessId, "history", entry.id),
+    { ...entry, updatedAt: serverTimestamp() },
+    { merge: true },
+  );
+  return entry.id;
+}
+
+function subscribeHistoryFromFirestore(businessId, onUpdate, onError) {
+  if (!db) return function () {};
+  return onSnapshot(
+    collection(db, "businesses", businessId, "history"),
+    (snapshot) => onUpdate(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))),
+    onError,
+  );
+}
+
 async function changeProductStockInFirestore(businessId, productId, delta) {
   if (!db) return null;
   const productRef = doc(db, "businesses", businessId, "products", productId);
@@ -312,13 +374,75 @@ async function changeProductStockInFirestore(businessId, productId, delta) {
     const snapshot = await transaction.get(productRef);
     if (!snapshot.exists()) throw new Error("Product no longer exists in shared inventory.");
     const product = { id: snapshot.id, ...snapshot.data() };
-    const quantity = Number(product.quantity || 0) + Number(delta);
+    const currentQuantity = Number(product.quantity || 0);
+    const quantity = currentQuantity + Number(delta);
     if (!Number.isInteger(quantity) || quantity < 0) {
       throw new Error("There is not enough stock for that update. Refresh inventory and try again.");
     }
     if (quantity > 100000) throw new Error("Stock cannot exceed 100,000 units.");
-    transaction.update(productRef, { quantity, updatedAt: serverTimestamp() });
-    return { ...product, quantity };
+    const currentCheckoutQuantity = product.checkoutQuantity != null && Number.isInteger(Number(product.checkoutQuantity))
+      ? Math.min(currentQuantity, Math.max(0, Number(product.checkoutQuantity)))
+      : product.catalogListed === false ? 0 : currentQuantity;
+    const checkoutQuantity = Math.min(quantity, currentCheckoutQuantity);
+    const catalogListed = product.catalogListed !== false && checkoutQuantity > 0;
+    transaction.update(productRef, {
+      quantity,
+      checkoutQuantity,
+      catalogListed,
+      updatedAt: serverTimestamp(),
+    });
+    return { ...product, quantity, checkoutQuantity, catalogListed };
+  });
+}
+
+async function moveCatalogStockToInventoryInFirestore(businessId, productId, quantity) {
+  if (!db) return null;
+  const productRef = doc(db, "businesses", businessId, "products", productId);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(productRef);
+    if (!snapshot.exists()) throw new Error("Product no longer exists in shared inventory.");
+    const product = { id: snapshot.id, ...snapshot.data() };
+    const total = Number(product.quantity || 0);
+    const available = product.checkoutQuantity != null && Number.isInteger(Number(product.checkoutQuantity))
+      ? Math.min(total, Math.max(0, Number(product.checkoutQuantity)))
+      : product.catalogListed === false ? 0 : total;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > available) {
+      throw new Error("Only " + available + " units are available in Products. Refresh and try again.");
+    }
+    const checkoutQuantity = available - quantity;
+    const catalogListed = checkoutQuantity > 0;
+    transaction.update(productRef, {
+      checkoutQuantity,
+      catalogListed,
+      updatedAt: serverTimestamp(),
+    });
+    return { ...product, checkoutQuantity, catalogListed };
+  });
+}
+
+async function moveInventoryStockToProductsInFirestore(businessId, productId, quantity) {
+  if (!db) return null;
+  const productRef = doc(db, "businesses", businessId, "products", productId);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(productRef);
+    if (!snapshot.exists()) throw new Error("Product no longer exists in shared inventory.");
+    const product = { id: snapshot.id, ...snapshot.data() };
+    const total = Math.max(0, Number(product.quantity || 0));
+    const inProducts = product.checkoutQuantity != null && Number.isInteger(Number(product.checkoutQuantity))
+      ? Math.min(total, Math.max(0, Number(product.checkoutQuantity)))
+      : product.catalogListed === false ? 0 : total;
+    const inInventory = total - inProducts;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > inInventory) {
+      throw new Error("Only " + inInventory + " units are available in Inventory. Refresh and try again.");
+    }
+    const checkoutQuantity = inProducts + quantity;
+    const updated = { ...product, checkoutQuantity, catalogListed: true };
+    transaction.update(productRef, {
+      checkoutQuantity,
+      catalogListed: true,
+      updatedAt: serverTimestamp(),
+    });
+    return updated;
   });
 }
 
@@ -341,7 +465,10 @@ async function commitSaleToFirestore(businessId, cartLines, saleBase) {
       const product = { id: snapshot.id, ...snapshot.data() };
       const quantity = Number(line.quantity);
       if (!Number.isInteger(quantity) || quantity < 1) throw new Error("Review the checkout quantities.");
-      if (quantity > Number(product.quantity || 0)) throw new Error("Only " + Number(product.quantity || 0) + " left of " + product.name + ". Refresh and try again.");
+      const checkoutQuantity = product.checkoutQuantity != null && Number.isInteger(Number(product.checkoutQuantity))
+        ? Math.min(Number(product.quantity || 0), Math.max(0, Number(product.checkoutQuantity)))
+        : product.catalogListed === false ? 0 : Number(product.quantity || 0);
+      if (quantity > checkoutQuantity) throw new Error("Only " + checkoutQuantity + " units of " + product.name + " are available in Products. Refresh and try again.");
       const unitPriceCents = Number.isInteger(product.priceCents)
         ? product.priceCents
         : Math.round(Number(product.price || 0) * 100);
@@ -354,9 +481,19 @@ async function commitSaleToFirestore(businessId, cartLines, saleBase) {
         subtotal: (unitPriceCents * quantity) / 100,
         subtotalCents: unitPriceCents * quantity,
       });
-      const updated = { ...product, quantity: Number(product.quantity || 0) - quantity };
+      const updated = {
+        ...product,
+        quantity: Number(product.quantity || 0) - quantity,
+        checkoutQuantity: checkoutQuantity - quantity,
+        catalogListed: checkoutQuantity - quantity > 0,
+      };
       updatedProducts.push(updated);
-      transaction.update(ref, { quantity: updated.quantity, updatedAt: serverTimestamp() });
+      transaction.update(ref, {
+        quantity: updated.quantity,
+        checkoutQuantity: updated.checkoutQuantity,
+        catalogListed: updated.catalogListed,
+        updatedAt: serverTimestamp(),
+      });
     }
     const totalCents = saleLines.reduce((sum, line) => sum + line.subtotalCents, 0);
     const sale = {
@@ -419,7 +556,12 @@ window.updateProductMetadataInFirestore = updateProductMetadataInFirestore;
 window.deleteProductFromFirestore = deleteProductFromFirestore;
 window.loadProductsFromFirestore = loadProductsFromFirestore;
 window.subscribeProductsFromFirestore = subscribeProductsFromFirestore;
+window.subscribeSalesFromFirestore = subscribeSalesFromFirestore;
+window.saveHistoryToFirestore = saveHistoryToFirestore;
+window.subscribeHistoryFromFirestore = subscribeHistoryFromFirestore;
 window.changeProductStockInFirestore = changeProductStockInFirestore;
+window.moveCatalogStockToInventoryInFirestore = moveCatalogStockToInventoryInFirestore;
+window.moveInventoryStockToProductsInFirestore = moveInventoryStockToProductsInFirestore;
 window.commitSaleToFirestore = commitSaleToFirestore;
 window.saveRequestToFirestore = saveRequestToFirestore;
 window.subscribeRequestsFromFirestore = subscribeRequestsFromFirestore;
@@ -429,8 +571,11 @@ window.resolveRequestInFirestore = resolveRequestInFirestore;
 window.createAuthAccount = createAuthAccount;
 window.signInAuthAccount = signInAuthAccount;
 window.saveAuthAccountProfile = saveAuthAccountProfile;
+window.updateAuthAccountProfile = updateAuthAccountProfile;
 window.findAuthAccountProfile = findAuthAccountProfile;
 window.findAuthAccountProfileByUsername = findAuthAccountProfileByUsername;
 window.listAdminAccounts = listAdminAccounts;
+window.saveBusinessToFirestore = saveBusinessToFirestore;
+window.loadBusinessesFromFirestore = loadBusinessesFromFirestore;
 window.townMartFirebaseReady = true;
 window.dispatchEvent(new Event("townmart-firebase-ready"));

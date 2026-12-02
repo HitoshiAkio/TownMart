@@ -7,7 +7,7 @@
     <title>Town Mart | QRCheckoutOption</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/firebase.js?v=7"></script>
+    <script type="module" src="js/firebase.js?v=8"></script>
     <script src="js/app.js" defer></script>
   </head>
   <body class="app-body" data-page="inventory">
@@ -181,6 +181,26 @@
           </button>
         </div>
       </div>
+    </dialog>
+
+    <dialog class="app-dialog" id="moveToProductsDialog" aria-labelledby="moveToProductsHeading">
+      <form class="dialog-form" id="moveToProductsForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">STOCK TRANSFER</p>
+            <h2 id="moveToProductsHeading">Move stock to Products</h2>
+          </div>
+          <button class="dialog-close" id="closeMoveToProductsButton" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="stock-product-current" id="moveToProductsAvailable"></p>
+        <p class="form-note">Only the selected units move to Products / checkout. Total stock stays the same.</p>
+        <label class="form-field" for="moveToProductsQuantity">Quantity to move<input id="moveToProductsQuantity" type="number" min="1" step="1" value="1" required /></label>
+        <p class="form-message" id="moveToProductsError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="button button-cancel" id="cancelMoveToProductsButton" type="button">Cancel</button>
+          <button class="button button-primary" id="confirmMoveToProductsButton" type="submit">Move quantity</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog class="app-dialog qr-preview-dialog" id="adminQrScannerDialog" aria-labelledby="adminQrScannerHeading">

@@ -61,7 +61,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   void _openAddStockDialog(Product p) {
-    showDialog(context: context, builder: (context) => _StockDialog(product: p));
+    showDialog(context: context, builder: (context) => _StockDialog(product: p, direction: 'IN'));
+  }
+
+  void _openSendOutDialog(Product p) {
+    showDialog(context: context, builder: (context) => _StockDialog(product: p, direction: 'OUT'));
   }
 
   void _showRemoveProductsDialog() {
@@ -216,7 +220,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         _selected.add(p.id);
                       }
                     }),
-                    onAddStock: () => _openAddStockDialog(p),
+                    onAddStock: p.quantity < 100000 ? () => _openAddStockDialog(p) : null,
+                    onSendOut: p.quantity > 0 ? () => _openSendOutDialog(p) : null,
                     onEdit: () => _openEditDialog(p),
                   ),
               ]),
@@ -235,53 +240,56 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
 /// Add stock dialog (products.html `addStockDialog`).
 class _StockDialog extends StatefulWidget {
-  const _StockDialog({required this.product});
+  const _StockDialog({required this.product, required this.direction});
   final Product product;
+  final String direction;
   @override
   State<_StockDialog> createState() => _StockDialogState();
 }
 
 class _StockDialogState extends State<_StockDialog> {
-  int quantity = 1;
+  int? quantity = 1;
 
   @override
   Widget build(BuildContext context) {
     final p = widget.product;
+    final outgoing = widget.direction == 'OUT';
+    final maxQuantity = outgoing ? p.quantity : 100000 - p.quantity;
     return AlertDialog(
       backgroundColor: AppColors.paper,
-      title: Text('Add stock · ${p.name}', style: AppText.dialogTitle),
+      title: Text('${outgoing ? 'Remove' : 'Put back'} stock · ${p.name}', style: AppText.dialogTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Current quantity: ${p.quantity} units', style: AppText.tiny),
+          Text(outgoing ? 'Available total stock: ${p.quantity} units' : 'Current quantity: ${p.quantity} units', style: AppText.tiny),
           const SizedBox(height: 10),
           TextField(
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Quantity to add'),
+            decoration: InputDecoration(labelText: outgoing ? 'Quantity to remove' : 'Quantity to put back', helperText: 'Whole units, 1 to $maxQuantity'),
             onChanged: (v) {
               final parsed = int.tryParse(v);
-              if (parsed != null) quantity = parsed;
+              quantity = parsed;
             },
           ),
         ],
       ),
       actions: [
         AppButton(label: 'Cancel', variant: AppButtonVariant.cancel, onPressed: () => Navigator.pop(context)),
-        AppButton(label: 'Add quantity', onPressed: () {
-          final q = quantity;
-          Navigator.pop(context);
+        AppButton(label: outgoing ? 'Confirm removal' : 'Put back quantity', variant: outgoing ? AppButtonVariant.remove : AppButtonVariant.primary, onPressed: () {
+          final q = quantity ?? 0;
           final app = context.read<AppState>();
-          if (q < 1 || q > 100000) {
-            app.notify('Enter a whole quantity from 1 to 100,000.');
+          if (q < 1 || q > maxQuantity) {
+            app.notify('Enter a whole quantity from 1 to $maxQuantity.');
             return;
           }
+          Navigator.pop(context);
           (
-            app.adjustStock(productId: p.id, quantity: q, direction: 'IN').then((error) {
+            app.adjustStock(productId: p.id, quantity: q, direction: widget.direction).then((error) {
               if (error != null) {
                 app.notify(error);
                 return;
               }
-              app.notify('$q units added to ${p.name}.');
+              app.notify('${outgoing ? 'Removed' : 'Put back'} $q units of ${p.name}.');
             }),
           );
         }),
@@ -471,13 +479,14 @@ class _ProductDialogState extends State<_ProductDialog> {
 
 class _Row extends StatelessWidget {
   const _Row({required this.product, required this.staffView, required this.selected,
-      required this.onToggle, required this.onAddStock, required this.onEdit});
+      required this.onToggle, required this.onAddStock, required this.onSendOut, required this.onEdit});
 
   final Product product;
   final bool staffView;
   final bool selected;
   final VoidCallback onToggle;
-  final VoidCallback onAddStock;
+  final VoidCallback? onAddStock;
+  final VoidCallback? onSendOut;
   final VoidCallback onEdit;
 
   @override
@@ -498,6 +507,7 @@ class _Row extends StatelessWidget {
       SizedBox(width: 110, child: _StatusBadge(product: product)),
       Expanded(child: Row(children: [
         AppButton(label: '+ Add stock', onPressed: onAddStock),
+        if (!staffView) AppButton(label: '− Remove stock', variant: AppButtonVariant.remove, onPressed: onSendOut),
         if (!staffView) AppButton(label: 'Edit', onPressed: onEdit),
       ])),
     ]);

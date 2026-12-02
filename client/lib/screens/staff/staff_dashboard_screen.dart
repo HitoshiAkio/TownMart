@@ -112,11 +112,12 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
           else
             ...products.map((p) => _Card(
                   product: p,
-                  onIndividual: () => _showIndividualDeduction(p),
+                  onIndividual: p.quantity > 0 ? () => _showIndividualDeduction(p) : null,
+                  onReturn: p.quantity < 100000 ? () => _showIndividualDeduction(p, direction: 'IN') : null,
                   onPublish: p.catalogListed ? null : () => _publishProduct(p),
                 )),
           const SizedBox(height: 10),
-          Text('Staff view • Inventory actions are a front-end preview.', style: AppText.micro),
+          Text('Staff view • Stock changes are checked and recorded.', style: AppText.micro),
         ],
       ),
     );
@@ -128,7 +129,7 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
     context.read<AppState>().notify(error ?? '${product.name} is now available in checkout.');
   }
 
-  Widget _Card({required Product product, required VoidCallback onIndividual, VoidCallback? onPublish}) {
+  Widget _Card({required Product product, required VoidCallback? onIndividual, required VoidCallback? onReturn, VoidCallback? onPublish}) {
     final low = _isLow(product);
     final p = product;
     return Container(
@@ -150,7 +151,8 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
                   fontWeight: low ? FontWeight.w600 : null)),
         ])),
         if (onPublish != null) TextButton(onPressed: onPublish, child: const Text('Add to Products')),
-        InkWell(onTap: onIndividual, child: Text('−', style: TextStyle(fontSize: 18, color: AppColors.red))),
+        IconButton(tooltip: 'Remove stock', onPressed: onIndividual, icon: const Icon(Icons.remove_circle_outline, color: AppColors.red, size: 20)),
+        IconButton(tooltip: 'Put stock back', onPressed: onReturn, icon: const Icon(Icons.add_circle_outline, color: AppColors.green, size: 20)),
       ]),
     );
   }
@@ -192,12 +194,12 @@ class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
   }
 
   // --- individual deduction ---------------------------------------------------
-  void _showIndividualDeduction(Product product) {
-    showDialog(context: context, builder: (c) => _IndividualDeductionDialog(product: product));
+  void _showIndividualDeduction(Product product, {String direction = 'OUT'}) {
+    showDialog(context: context, builder: (c) => _IndividualDeductionDialog(product: product, direction: direction));
   }
 
-  void _showDeductionConfirm(Product product, int qty) {
-    showDialog(context: context, builder: (c) => _DeductionConfirmDialog(product: product, quantity: qty));
+  void _showDeductionConfirm(Product product, int qty, String direction) {
+    showDialog(context: context, builder: (c) => _DeductionConfirmDialog(product: product, quantity: qty, direction: direction));
   }
 
   // --- multi-select ------------------------------------------------------------
@@ -322,33 +324,55 @@ class _AddProductDialogState extends State<_AddProductDialog> {
 }
 
 /// Individual deduction dialog.
-class _IndividualDeductionDialog extends StatelessWidget {
-  const _IndividualDeductionDialog({required this.product});
+class _IndividualDeductionDialog extends StatefulWidget {
+  const _IndividualDeductionDialog({required this.product, required this.direction});
   final Product product;
+
+  final String direction;
+
+  @override
+  State<_IndividualDeductionDialog> createState() => _IndividualDeductionDialogState();
+}
+
+class _IndividualDeductionDialogState extends State<_IndividualDeductionDialog> {
+  final _quantity = TextEditingController(text: '1');
+  String _message = '';
+
+  @override
+  void dispose() {
+    _quantity.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final screen = context.findAncestorStateOfType<_StaffDashboardScreenState>();
+    final product = widget.product;
+    final outgoing = widget.direction == 'OUT';
+    final maxQuantity = outgoing ? product.quantity : 100000 - product.quantity;
     return AlertDialog(
       backgroundColor: AppColors.paper,
-      title: const Text('Individual item deduction', style: AppText.dialogTitle),
+      title: Text(outgoing ? 'Remove stock' : 'Put stock back', style: AppText.dialogTitle),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Category: ${product.category}', style: AppText.tiny),
-        Text('Unit price: ${money(product.priceCents)}', style: AppText.tiny),
-        Text('Available: ${product.quantity}', style: AppText.tiny),
+        Text(outgoing ? 'Available total stock: ${product.quantity}' : 'Current stock: ${product.quantity} · room for $maxQuantity more', style: AppText.tiny),
         const SizedBox(height: 8),
         TextField(
-          controller: TextEditingController(text: '1'),
-          decoration: const InputDecoration(labelText: 'Quantity to deduct'),
-          readOnly: true,
+          controller: _quantity,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: outgoing ? 'Quantity to remove' : 'Quantity to put back', helperText: 'Whole units, 1 to $maxQuantity'),
         ),
-        const SizedBox(height: 6),
-        Text('The staff member can choose a product and enter the deduction quantity when inventory is connected.', style: AppText.tiny),
+        if (_message.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_message, style: const TextStyle(fontSize: 11, color: AppColors.red))),
         const SizedBox(height: 12),
         AppButton(label: 'Cancel', variant: AppButtonVariant.cancel, onPressed: () => Navigator.pop(context)),
         const SizedBox(height: 6),
-        AppButton(label: 'Continue', variant: AppButtonVariant.remove, onPressed: () {
-          screen?._showDeductionConfirm(product, 1);
+        AppButton(label: 'Review quantity', variant: outgoing ? AppButtonVariant.remove : AppButtonVariant.primary, onPressed: () {
+          final quantity = int.tryParse(_quantity.text.trim());
+          if (quantity == null || quantity < 1 || quantity > maxQuantity) {
+            setState(() => _message = 'Enter a whole quantity from 1 to $maxQuantity.');
+            return;
+          }
+          screen?._showDeductionConfirm(product, quantity, widget.direction);
           Navigator.pop(context);
         }),
       ]),
@@ -358,26 +382,26 @@ class _IndividualDeductionDialog extends StatelessWidget {
 
 /// Confirmation dialog.
 class _DeductionConfirmDialog extends StatelessWidget {
-  const _DeductionConfirmDialog({required this.product, required this.quantity});
+  const _DeductionConfirmDialog({required this.product, required this.quantity, required this.direction});
   final Product product;
   final int quantity;
+  final String direction;
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppColors.paper,
-      title: const Text('Confirm deduction?', style: AppText.dialogTitle),
-      content: Text('Review the selected product and quantity before confirming the stock deduction.\n'
-          '${product.name} · ${money(product.priceCents)} · $quantity'),
+      title: Text(direction == 'OUT' ? 'Confirm stock removal?' : 'Confirm stock return?', style: AppText.dialogTitle),
+      content: Text('${product.name} · $quantity units\n${direction == 'OUT' ? 'This reduces total stock.' : 'This increases total stock.'}'),
       actions: [
         AppButton(label: 'Go back', variant: AppButtonVariant.cancel, onPressed: () => Navigator.pop(context)),
-        AppButton(label: 'Confirm', variant: AppButtonVariant.solidRemove, onPressed: () {
+        AppButton(label: direction == 'OUT' ? 'Confirm removal' : 'Confirm return', variant: direction == 'OUT' ? AppButtonVariant.solidRemove : AppButtonVariant.primary, onPressed: () {
           Navigator.pop(context);
           final app = context.read<AppState>();
           unawaited(
-            app.adjustStock(productId: product.id, quantity: quantity, direction: 'OUT').then((error) {
+            app.adjustStock(productId: product.id, quantity: quantity, direction: direction).then((error) {
               if (error != null) app.notify(error);
-              else app.notify('Deducted ${quantity} units of ${product.name}.');
+              else app.notify('${direction == 'OUT' ? 'Removed' : 'Put back'} $quantity units of ${product.name}.');
             }),
           );
         }),

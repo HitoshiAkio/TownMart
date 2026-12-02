@@ -733,6 +733,10 @@ class Api {
     final direction = '${body['direction'] ?? 'IN'}'.toUpperCase();
     final current = num.tryParse('${product['quantity'] ?? 0}')?.toInt() ?? 0;
 
+    if (direction != 'IN' && direction != 'OUT') {
+      return _err('Choose whether stock is going in or out.');
+    }
+
     if (quantity == null ||
         quantity != quantity.roundToDouble() ||
         quantity < 1 ||
