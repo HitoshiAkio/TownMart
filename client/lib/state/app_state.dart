@@ -218,6 +218,7 @@ class AppState extends ChangeNotifier {
     String emoji = '',
     String photo = '',
     String barcode = '',
+    String expiryDate = '',
   }) async {
     final result = await api.post('/api/products', {
       'name': name,
@@ -228,6 +229,7 @@ class AppState extends ChangeNotifier {
       'emoji': emoji,
       'photo': photo,
       'barcode': barcode,
+      'expiryDate': expiryDate,
     });
     if (!result.isOk) return result.error;
     await refreshProducts();
@@ -281,10 +283,11 @@ class AppState extends ChangeNotifier {
     required String productId,
     required int quantity,
     String direction = 'IN',
+    String expiryDate = '',
   }) async {
     final result = await api.post(
       '/api/products/$productId/stock-movements',
-      {'quantity': quantity, 'direction': direction},
+      {'quantity': quantity, 'direction': direction, 'expiryDate': expiryDate},
     );
     if (!result.isOk) return result.error;
     await refreshProducts();

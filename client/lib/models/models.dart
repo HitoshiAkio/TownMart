@@ -83,7 +83,9 @@ class Product {
     required this.createdAt,
     this.catalogListed = true,
     this.barcode = '',
-  });
+    List<ProductBatch>? batches,
+    this.lastStockUpdateAt = '',
+  }) : batches = batches ?? <ProductBatch>[];
 
   final String id;
   final String businessId;
@@ -98,6 +100,14 @@ class Product {
   final String createdAt;
   final bool catalogListed;
   final String barcode;
+  final List<ProductBatch> batches;
+  final String lastStockUpdateAt;
+
+  List<ProductBatch> get activeBatches {
+    final active = batches.where((batch) => batch.quantity > 0).toList();
+    if (active.isNotEmpty || quantity < 1) return active;
+    return [ProductBatch(id: 'legacy-$id', quantity: quantity, expiryDate: '', receivedAt: createdAt)];
+  }
 
   bool get isOut => quantity <= 0;
 
@@ -130,8 +140,26 @@ class Product {
       createdAt: '${json['createdAt'] ?? ''}',
       catalogListed: json['catalogListed'] != false,
       barcode: '${json['barcode'] ?? json['code'] ?? json['sku'] ?? ''}',
+      batches: (json['batches'] as List?)?.map((entry) => ProductBatch.fromJson(Map<String, dynamic>.from(entry as Map))).toList() ?? <ProductBatch>[],
+      lastStockUpdateAt: '${json['lastStockUpdateAt'] ?? ''}',
     );
   }
+}
+
+class ProductBatch {
+  const ProductBatch({required this.id, required this.quantity, required this.expiryDate, required this.receivedAt});
+
+  final String id;
+  final int quantity;
+  final String expiryDate;
+  final String receivedAt;
+
+  factory ProductBatch.fromJson(Map<String, dynamic> json) => ProductBatch(
+        id: '${json['id'] ?? ''}',
+        quantity: (num.tryParse('${json['quantity'] ?? 0}') ?? 0).toInt(),
+        expiryDate: '${json['expiryDate'] ?? ''}',
+        receivedAt: '${json['receivedAt'] ?? ''}',
+      );
 }
 
 class HistoryEntry {

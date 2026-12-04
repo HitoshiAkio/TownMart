@@ -65,6 +65,7 @@ class Api {
     router.post('/api/products/remove', _removeProducts);
     router.patch('/api/products/<id>', _editProduct);
     router.post('/api/products/<id>/catalog', _publishProduct);
+    router.post('/api/products/<id>/catalog-movements', _catalogMovement);
     router.delete('/api/products/<id>', _deleteProduct);
     router.post('/api/products/<id>/stock-movements', _stockMovement);
 
@@ -508,6 +509,32 @@ class Api {
     return items;
   }
 
+  List<Map<String, dynamic>> _consumeBatches(
+    List<Map<String, dynamic>> source,
+    int quantity,
+  ) {
+    final batches =
+        source.map((batch) => Map<String, dynamic>.from(batch)).toList()
+          ..sort((a, b) {
+            final left = '${a['expiryDate'] ?? ''}';
+            final right = '${b['expiryDate'] ?? ''}';
+            if (left.isEmpty) return right.isEmpty ? 0 : 1;
+            if (right.isEmpty) return -1;
+            return left.compareTo(right);
+          });
+    var remaining = quantity;
+    final updated = <Map<String, dynamic>>[];
+    for (final batch in batches) {
+      final batchQuantity =
+          num.tryParse('${batch['quantity'] ?? 0}')?.toInt() ?? 0;
+      final used = batchQuantity < remaining ? batchQuantity : remaining;
+      remaining -= used;
+      final left = batchQuantity - used;
+      if (left > 0) updated.add({...batch, 'quantity': left});
+    }
+    return updated;
+  }
+
   Future<Response> _listProducts(Request request) async {
     final a = _require(request);
     if (a == null) return _err('Sign in required.', status: 401);
@@ -543,6 +570,16 @@ class Api {
         quantityRaw != null && quantityRaw == quantityRaw.roundToDouble()
         ? quantityRaw.toInt()
         : null;
+    final expiryDate = '${body['expiryDate'] ?? ''}';
+    final expiry = DateTime.tryParse(expiryDate);
+    final today = DateTime.now();
+    final validExpiry =
+        expiry != null &&
+        !DateTime(
+          expiry.year,
+          expiry.month,
+          expiry.day,
+        ).isBefore(DateTime(today.year, today.month, today.day));
 
     if (name.isEmpty ||
         category.isEmpty ||
@@ -551,7 +588,8 @@ class Api {
         price > 1000000 ||
         quantityInt == null ||
         quantityInt < 0 ||
-        quantityInt > 100000) {
+        quantityInt > 100000 ||
+        (quantityInt > 0 && !validExpiry)) {
       return _err('Check the product name, category, price, and stock amount.');
     }
 
@@ -562,7 +600,14 @@ class Api {
       return _err('A product with this name already exists.');
     }
     final barcode = '${body['barcode'] ?? ''}'.trim();
-    if (barcode.isNotEmpty && existing.any((p) => '${p['barcode'] ?? p['code'] ?? p['sku'] ?? ''}'.trim().toLowerCase() == barcode.toLowerCase())) {
+    if (barcode.isNotEmpty &&
+        existing.any(
+          (p) =>
+              '${p['barcode'] ?? p['code'] ?? p['sku'] ?? ''}'
+                  .trim()
+                  .toLowerCase() ==
+              barcode.toLowerCase(),
+        )) {
       return _err('That barcode is already assigned to another product.');
     }
 
@@ -579,8 +624,20 @@ class Api {
       'price': price,
       'quantity': quantityInt,
       'catalogListed': true,
+      'checkoutQuantity': quantityInt,
       'priceCents': (price * 100).round(),
       'createdAt': iso(DateTime.now()),
+      'lastStockUpdateAt': quantityInt > 0 ? iso(DateTime.now()) : '',
+      'batches': quantityInt > 0
+          ? [
+              {
+                'id': newId(),
+                'quantity': quantityInt,
+                'expiryDate': expiryDate,
+                'receivedAt': iso(DateTime.now()),
+              },
+            ]
+          : <Map<String, dynamic>>[],
       'lowStockThreshold': 5,
     };
     store.put(store.products, id, record);
@@ -597,7 +654,11 @@ class Api {
       );
     }
     _ensureCategory(a.businessId, category);
-    _log(a, 'PRODUCT_ADDED', '$name · $quantityInt units');
+    _log(
+      a,
+      'PRODUCT_ADDED',
+      '$name · $quantityInt units${quantityInt > 0 ? ' · expires $expiryDate' : ''}',
+    );
     return _ok({'product': record});
   }
 
@@ -630,7 +691,15 @@ class Api {
     );
     if (duplicate) return _err('A product with this name already exists.');
     final barcode = '${body['barcode'] ?? product['barcode'] ?? ''}'.trim();
-    if (barcode.isNotEmpty && _productsOf(a.businessId).any((p) => p['id'] != id && '${p['barcode'] ?? p['code'] ?? p['sku'] ?? ''}'.trim().toLowerCase() == barcode.toLowerCase())) {
+    if (barcode.isNotEmpty &&
+        _productsOf(a.businessId).any(
+          (p) =>
+              p['id'] != id &&
+              '${p['barcode'] ?? p['code'] ?? p['sku'] ?? ''}'
+                      .trim()
+                      .toLowerCase() ==
+                  barcode.toLowerCase(),
+        )) {
       return _err('That barcode is already assigned to another product.');
     }
 
@@ -670,9 +739,51 @@ class Api {
     if (product == null || product['businessId'] != a.businessId) {
       return _err('Product could not be found.', status: 404);
     }
+    product['checkoutQuantity'] =
+        num.tryParse('${product['quantity'] ?? 0}')?.toInt() ?? 0;
     product['catalogListed'] = true;
     store.put(store.products, id, product);
     _log(a, 'PRODUCT_PUBLISHED', '${product['name']} added to checkout');
+    return _ok({'product': product});
+  }
+
+  Future<Response> _catalogMovement(Request request, String id) async {
+    final a = _require(request);
+    if (a == null) return _err('Sign in required.', status: 401);
+    if (!can('${a.user['role']}', 'product.edit'))
+      return _err("You don't have access to move product stock.", status: 403);
+    final product = store.byId(store.products, id);
+    if (product == null || product['businessId'] != a.businessId)
+      return _err('Product could not be found.', status: 404);
+    final body = await _body(request);
+    final quantity = num.tryParse('${body['quantity'] ?? ''}');
+    final direction = '${body['direction'] ?? ''}';
+    if (quantity == null ||
+        quantity != quantity.roundToDouble() ||
+        quantity < 1 ||
+        quantity > 100000 ||
+        !['TO_PRODUCTS', 'TO_INVENTORY'].contains(direction))
+      return _err('Enter a valid stock transfer quantity.');
+    final amount = quantity.toInt();
+    final total = num.tryParse('${product['quantity'] ?? 0}')?.toInt() ?? 0;
+    final listed = num.tryParse(
+          '${product['checkoutQuantity'] ?? (product['catalogListed'] == false ? 0 : total)}',
+        )?.toInt() ??
+        0;
+    final inventory = total - listed;
+    if (direction == 'TO_PRODUCTS' && amount > inventory)
+      return _err('Only $inventory units are available in Inventory.');
+    if (direction == 'TO_INVENTORY' && amount > listed)
+      return _err('Only $listed units are available in Products.');
+    final next = direction == 'TO_PRODUCTS' ? listed + amount : listed - amount;
+    product['checkoutQuantity'] = next;
+    product['catalogListed'] = next > 0;
+    store.put(store.products, id, product);
+    _log(
+      a,
+      direction == 'TO_PRODUCTS' ? 'MOVED_TO_PRODUCTS' : 'MOVED_TO_INVENTORY',
+      '${product['name']} · $amount units',
+    );
     return _ok({'product': product});
   }
 
@@ -745,12 +856,37 @@ class Api {
     }
     final amount = quantity.toInt();
     final name = '${product['name']}';
+    final currentBatches =
+        (product['batches'] as List?)
+            ?.map((batch) => Map<String, dynamic>.from(batch as Map))
+            .toList() ??
+        <Map<String, dynamic>>[];
+    if (currentBatches.isEmpty && current > 0) {
+      currentBatches.add({
+        'id': 'legacy-$id',
+        'quantity': current,
+        'expiryDate': '',
+        'receivedAt': '${product['createdAt'] ?? ''}',
+      });
+    }
+    final now = iso(DateTime.now());
 
     if (direction == 'OUT') {
       if (amount > current) {
         return _err('Only $current left of $name.');
       }
       product['quantity'] = current - amount;
+      final checkoutQuantity =
+          num.tryParse(
+            '${product['checkoutQuantity'] ?? (product['catalogListed'] == false ? 0 : current)}',
+          )?.toInt() ??
+          0;
+      product['checkoutQuantity'] = checkoutQuantity > current - amount
+          ? current - amount
+          : checkoutQuantity;
+      if (product['checkoutQuantity'] == 0) product['catalogListed'] = false;
+      product['batches'] = _consumeBatches(currentBatches, amount);
+      product['lastStockUpdateAt'] = now;
       store.put(store.products, id, product);
       store.recordStockMovement(
         businessId: a.businessId,
@@ -768,7 +904,30 @@ class Api {
     if (current + amount > 100000) {
       return _err('Stock cannot exceed 100,000 units.');
     }
+    final expiryDate = '${body['expiryDate'] ?? ''}';
+    final expiry = DateTime.tryParse(expiryDate);
+    final today = DateTime.now();
+    if (expiry == null ||
+        DateTime(
+          expiry.year,
+          expiry.month,
+          expiry.day,
+        ).isBefore(DateTime(today.year, today.month, today.day))) {
+      return _err(
+        'Choose a valid expiry date today or later for this stock batch.',
+      );
+    }
     product['quantity'] = current + amount;
+    product['batches'] = [
+      ...currentBatches,
+      {
+        'id': newId(),
+        'quantity': amount,
+        'expiryDate': expiryDate,
+        'receivedAt': now,
+      },
+    ];
+    product['lastStockUpdateAt'] = now;
     store.put(store.products, id, product);
     store.recordStockMovement(
       businessId: a.businessId,
@@ -779,7 +938,7 @@ class Api {
       userName: '${a.user['name'] ?? a.user['username']}',
       role: '${a.user['role']}',
     );
-    _log(a, 'STOCK_ADDED', '$name · $amount units');
+    _log(a, 'STOCK_ADDED', '$name · $amount units · expires $expiryDate');
     return _ok({'product': product});
   }
 
@@ -828,8 +987,13 @@ class Api {
         return _err('Review the checkout quantities.');
       }
       final current = num.tryParse('${product['quantity'] ?? 0}')?.toInt() ?? 0;
-      if (qty.toInt() > current) {
-        return _err('Only $current left of ${product['name']}.');
+      final available =
+          num.tryParse(
+            '${product['checkoutQuantity'] ?? (product['catalogListed'] == false ? 0 : current)}',
+          )?.toInt() ??
+          0;
+      if (qty.toInt() > available) {
+        return _err('Only $available left of ${product['name']} in Products.');
       }
       final unitPriceCents = product['priceCents'] is int
           ? product['priceCents'] as int
@@ -847,7 +1011,33 @@ class Api {
     for (final line in resolved) {
       final product = line['product'] as Map<String, dynamic>;
       final current = num.tryParse('${product['quantity'] ?? 0}')?.toInt() ?? 0;
-      product['quantity'] = current - (line['qty'] as int);
+      final quantity = line['qty'] as int;
+      product['quantity'] = current - quantity;
+      final listed =
+          num.tryParse(
+            '${product['checkoutQuantity'] ?? (product['catalogListed'] == false ? 0 : current)}',
+          )?.toInt() ??
+          0;
+      product['checkoutQuantity'] = (listed - quantity).clamp(
+        0,
+        current - quantity,
+      );
+      if (product['checkoutQuantity'] == 0) product['catalogListed'] = false;
+      final batches =
+          (product['batches'] as List?)
+              ?.map((batch) => Map<String, dynamic>.from(batch as Map))
+              .toList() ??
+          <Map<String, dynamic>>[];
+      if (batches.isEmpty && current > 0) {
+        batches.add({
+          'id': 'legacy-${product['id']}',
+          'quantity': current,
+          'expiryDate': '',
+          'receivedAt': '${product['createdAt'] ?? ''}',
+        });
+      }
+      product['batches'] = _consumeBatches(batches, quantity);
+      product['lastStockUpdateAt'] = iso(DateTime.now());
       store.put(store.products, '${product['id']}', product);
       store.recordStockMovement(
         businessId: a.businessId,
@@ -966,6 +1156,16 @@ class Api {
   Future<Response> _listRequests(Request request) async {
     final a = _require(request);
     if (a == null) return _err('Sign in required.', status: 401);
+    final cutoff = DateTime.now().toUtc().subtract(const Duration(days: 30));
+    for (final item in List<Map<String, dynamic>>.from(
+      store.whereBusiness(store.requests, a.businessId),
+    )) {
+      if ('${item['status'] ?? 'pending'}' == 'pending') continue;
+      final resolvedAt = parseInstant('${item['resolvedAt'] ?? item['date']}');
+      if (resolvedAt != null && resolvedAt.isBefore(cutoff)) {
+        store.remove(store.requests, '${item['id']}');
+      }
+    }
     final items = store.whereBusiness(store.requests, a.businessId)
       ..sort((x, y) {
         final leftQueue = (x['queueNumber'] as num?)?.toInt() ?? 0;
@@ -1004,12 +1204,17 @@ class Api {
       'quantity': 1,
       'status': 'pending',
       'date': iso(DateTime.now()),
-      'queueNumber': store.all(store.requests)
+      'queueNumber':
+          store
+              .all(store.requests)
               .where((item) => item['businessId'] == a.businessId)
-              .fold<int>(0, (max, item) =>
-                  ((item['queueNumber'] as num?)?.toInt() ?? 0) > max
-                      ? ((item['queueNumber'] as num?)?.toInt() ?? 0)
-                      : max) +
+              .fold<int>(
+                0,
+                (max, item) =>
+                    ((item['queueNumber'] as num?)?.toInt() ?? 0) > max
+                    ? ((item['queueNumber'] as num?)?.toInt() ?? 0)
+                    : max,
+              ) +
           1,
     };
     store.put(store.requests, '${record['id']}', record);
@@ -1035,7 +1240,11 @@ class Api {
     if (!['approved', 'denied'].contains(status)) {
       return _err('Choose approve or deny.');
     }
+    if ('${record['status'] ?? 'pending'}' != 'pending') {
+      return _err('This request was already handled.');
+    }
     record['status'] = status;
+    record['resolvedAt'] = DateTime.now().toUtc().toIso8601String();
     store.put(store.requests, id, record);
     _log(
       a,

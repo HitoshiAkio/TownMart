@@ -1,7 +1,8 @@
-const CACHE_NAME = "townmart-shell-v16";
+const CACHE_NAME = "townmart-shell-v21";
 const SHELL_FILES = [
   "./",
   "./index.html",
+  "./team-login.html",
   "./styles.css",
   "./manifest.webmanifest",
   "./assets/townmart-app-icon.svg",
@@ -14,6 +15,8 @@ const SHELL_FILES = [
   "./dashboard.html",
   "./products.html",
   "./checkout.html",
+  "./owner.html",
+  "./js/owner-config.js",
 ];
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
 

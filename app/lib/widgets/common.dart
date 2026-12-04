@@ -58,6 +58,42 @@ void showAppToast(BuildContext context, String message) {
   );
 }
 
+class ExpiryDateField extends StatelessWidget {
+  const ExpiryDateField({super.key, required this.value, required this.onChanged, this.label = 'Expiry date'});
+
+  final DateTime? value;
+  final ValueChanged<DateTime> onChanged;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () async {
+          final today = DateTime.now();
+          final picked = await showDatePicker(
+            context: context,
+            initialDate: value ?? today,
+            firstDate: DateTime(today.year, today.month, today.day),
+            lastDate: DateTime(today.year + 20),
+            helpText: 'Choose the product expiry date',
+          );
+          if (picked != null) onChanged(picked);
+        },
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
+          ),
+          child: Text(
+            value == null
+                ? 'Choose date'
+                : '${value!.year.toString().padLeft(4, '0')}-${value!.month.toString().padLeft(2, '0')}-${value!.day.toString().padLeft(2, '0')}',
+            style: TextStyle(fontSize: 12, color: value == null ? AppColors.muted : AppColors.ink),
+          ),
+        ),
+      );
+}
+
 // ------------------------------------------------------------------- brand
 
 /// Circular "TM" seal used in headers and the splash screen.

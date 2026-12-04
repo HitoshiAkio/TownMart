@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#d7d8ce" />
     <title>Town Mart | QRCheckoutOption</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=expiry-watch-2" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/firebase.js?v=8"></script>
-    <script src="js/app.js" defer></script>
+    <script src="js/app.js?v=expiry-watch-2" defer></script>
   </head>
   <body class="app-body" data-page="inventory">
     <div class="app-frame">
@@ -19,7 +19,7 @@
         <nav class="main-nav" aria-label="Main navigation">
           <a class="nav-pill active" href="dashboard.html" aria-current="page">Inventory</a>
           <a class="nav-pill" id="panelNavLink" href="admin-panel.html"
-            >Panel</a
+            >Owner Panel</a
           >
           <a class="nav-pill" id="checkoutNavLink" href="checkout.html"
             >Checkouts</a
@@ -52,11 +52,12 @@
           <div class="low-stock-placeholder" id="inventoryNotice">
             <div class="placeholder-icon" aria-hidden="true">✓</div>
             <div>
-              <strong id="inventoryNoticeTitle">You're all set</strong
+              <strong id="inventoryNoticeTitle">Expiry watch is clear</strong
               ><small id="inventoryNoticeText"
-                >Low stock reminders will appear here.</small
+                >No active stock is nearing expiry or missing an expiry date.</small
               >
             </div>
+            <button class="button button-soft expiry-reminder-enable" id="enableExpiryReminders" type="button">Turn on browser alerts</button>
           </div>
         </section>
 
@@ -98,13 +99,6 @@
                 Select items
               </button>
               <button
-                class="button button-soft qr-toolbar-button"
-                id="adminQrScannerButton"
-                type="button"
-              >
-                Scan Barcode
-              </button>
-              <button
                 class="button button-remove"
                 id="removeProductButton"
                 type="button"
@@ -114,17 +108,7 @@
               </button>
             </div>
           </div>
-          <div class="selection-tools" id="selectionTools" hidden>
-            <span
-              >Scan a product barcode to select it.</span
-            ><button
-              class="button button-soft"
-              id="multiSelectQrButton"
-              type="button"
-            >
-              Scan Barcode
-            </button>
-          </div>
+          <div class="selection-tools" id="selectionTools" hidden></div>
           <div class="empty-inventory" id="emptyInventory">
             <div class="empty-shelf" aria-hidden="true">
               <div class="empty-box"></div>
@@ -203,14 +187,6 @@
       </form>
     </dialog>
 
-    <dialog class="app-dialog qr-preview-dialog" id="adminQrScannerDialog" aria-labelledby="adminQrScannerHeading">
-  <div class="dialog-form inventory-scanner-form">
-    <div class="dialog-heading"><div><p class="eyebrow">INVENTORY TOOL</p><h2 id="adminQrScannerHeading">Barcode scanner</h2></div><button class="dialog-close" id="closeAdminQrScannerButton" type="button" aria-label="Close scanner">×</button></div>
-    <video id="inventoryScannerVideo" autoplay muted playsinline></video>
-    <p id="inventoryScannerStatus" role="status">Starting camera…</p>
-    <label class="form-field" for="inventoryBarcodeInput">Or enter barcode<input id="inventoryBarcodeInput" type="text" autocomplete="off" placeholder="Scan or type barcode" /></label>
-    <div class="dialog-actions qr-dialog-actions"><button class="button button-soft" id="inventoryBarcodeSubmit" type="button">Find product</button><button class="button button-soft" id="dismissAdminQrScannerButton" type="button">Close scanner</button></div>
-  </div>
-</dialog><div class="toast" id="appToast" role="status" aria-live="polite"></div>
+<div class="toast" id="appToast" role="status" aria-live="polite"></div>
   </body>
 </html>

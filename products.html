@@ -18,7 +18,7 @@
         >
         <nav class="main-nav" aria-label="Main navigation">
           <a class="nav-pill" href="dashboard.html">Inventory</a>
-          <a class="nav-pill" href="admin-panel.html">Panel</a
+          <a class="nav-pill" href="admin-panel.html">Owner Panel</a
           ><a class="nav-pill" href="checkout.html">Checkouts</a
           ><a class="nav-pill" id="productsStaffRequestNavLink" href="StaffRequest.html" hidden
             >Request</a
@@ -118,6 +118,7 @@
                   <th>Category</th>
                   <th>Price</th>
                   <th>Products stock</th>
+                  <th>Expiry / stock age</th>
                   <th>Status</th>
                   <th>Action</th>
                 </tr>
@@ -125,7 +126,7 @@
               <tbody id="productTableRows"></tbody>
               <tfoot>
                 <tr>
-                  <td colspan="7">
+                  <td colspan="8">
                     <div class="product-empty" id="productPageEmpty" hidden>
                       No products match your search. Add a product above to get
                       started.
@@ -190,8 +191,6 @@
                 placeholder="e.g. Coffee beans"
                 required
                 maxlength="70" /></label
-            ><label class="form-field" for="productBarcodeInput"
-              >Barcode<input id="productBarcodeInput" name="barcode" type="text" inputmode="numeric" autocomplete="off" maxlength="64" placeholder="Scan or enter barcode" /></label
             ><label class="form-field" for="productCategoryInput"
               >Product category<select
                 id="productCategoryInput"
@@ -237,7 +236,8 @@
                   required
               /></label>
             </div>
-            <p class="form-note">New stock is placed in Inventory. After saving, move only the quantity you need to Products for checkout.</p>
+            <label class="form-field" for="productExpiryDateInput">Expiry date for starting stock<input id="productExpiryDateInput" name="expiryDate" type="date" /></label>
+            <p class="form-note">New stock is placed in Inventory. For an existing item, use Add stock to record a separate batch and expiry. Move stock to Products for checkout when it is ready.</p>
           </div>
         </div>
         <p class="form-message" id="productFormMessage" role="status"></p>
@@ -276,6 +276,8 @@
           </button>
         </div>
         <p class="stock-product-current" id="stockProductCurrent"></p>
+        <p class="form-note">Each delivery is saved as a separate batch, so its expiry date stays visible.</p>
+        <label class="form-field" for="stockExpiryDateInput" id="stockExpiryField">Expiry date for this stock batch<input id="stockExpiryDateInput" type="date" /></label>
         <label class="form-field" for="stockQuantityInput"
           ><span id="stockQuantityLabel">Quantity to put back</span><input
             id="stockQuantityInput"

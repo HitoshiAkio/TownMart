@@ -24,6 +24,7 @@ import {
   where,
   onSnapshot,
   runTransaction,
+  writeBatch,
   serverTimestamp,
 } from "https://cdn.jsdelivr.net/npm/firebase@13.4.0/firestore/+esm";
 import {
@@ -31,6 +32,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signOut,
 } from "https://cdn.jsdelivr.net/npm/firebase@13.4.0/auth/+esm";
 import { getAnalytics } from "https://cdn.jsdelivr.net/npm/firebase@13.4.0/analytics/+esm";
@@ -58,6 +60,12 @@ try {
 window.db = db;
 window.auth = auth;
 window.analytics = analytics;
+
+// Demo/local logins do not authenticate with Firebase. Keep those sessions
+// local instead of making every inventory action fail against Firestore rules.
+function hasSharedFirebaseSession() {
+  return Boolean(auth.currentUser);
+}
 
 window.signInWithEmailAndPassword = signInWithEmailAndPassword;
 window.createUserWithEmailAndPassword = createUserWithEmailAndPassword;
@@ -125,6 +133,7 @@ async function saveAuthAccountProfile(profile) {
     email: (profile.email || "").toLowerCase(),
     role: profile.role || "Staff",
     businessIds: profile.businessIds || [],
+    ownerUids: profile.ownerUids || [],
     active: profile.active !== false,
     updatedAt: serverTimestamp(),
     createdAt: serverTimestamp(),
@@ -141,6 +150,23 @@ async function updateAuthAccountProfile(uid, updates) {
   return true;
 }
 
+async function recordAuthAccountActivity(uid) {
+  if (!auth.currentUser || auth.currentUser.uid !== String(uid || "")) return false;
+  await updateAuthAccountProfile(uid, { lastActiveAt: serverTimestamp() });
+  return true;
+}
+
+async function sendAccountPasswordReset(email) {
+  if (!auth.currentUser) throw new Error("Sign in with a Team Admin account first.");
+  await sendPasswordResetEmail(auth, String(email || "").trim());
+  return true;
+}
+
+async function signOutCurrentAccount() {
+  if (auth.currentUser) await signOut(auth);
+  return true;
+}
+
 async function findAuthAccountProfileByQuery(accountQuery) {
   if (!db) return null;
   const snapshot = await getDocs(accountQuery);
@@ -151,9 +177,12 @@ async function findAuthAccountProfileByQuery(accountQuery) {
     username: data.username || "",
     name: data.name || "",
     email: data.email || "",
+    photo: data.photo || "",
     role: data.role || "Staff",
     businessIds: Array.isArray(data.businessIds) ? data.businessIds : [],
     active: data.active !== false,
+    lastActiveAt: data.lastActiveAt || null,
+    createdAt: data.createdAt || null,
   };
 }
 
@@ -165,6 +194,25 @@ async function findAuthAccountProfile(email) {
       where("email", "==", String(email || "").toLowerCase())
     )
   );
+}
+
+async function getAuthAccountProfile(uid) {
+  if (!db) return null;
+  const snapshot = await getDoc(doc(db, ACCOUNTS_COLLECTION, String(uid || "")));
+  if (!snapshot.exists()) return null;
+  const data = snapshot.data() || {};
+  return {
+    uid: data.uid || snapshot.id,
+    username: data.username || "",
+    name: data.name || "",
+    email: data.email || "",
+    photo: data.photo || "",
+    role: data.role || "Staff",
+    businessIds: Array.isArray(data.businessIds) ? data.businessIds : [],
+    active: data.active !== false,
+    lastActiveAt: data.lastActiveAt || null,
+    createdAt: data.createdAt || null,
+  };
 }
 
 /* Usernames are stored with their original casing, so a duplicate check has
@@ -203,6 +251,8 @@ async function listAdminAccounts() {
       name: data.name || "",
       email: data.email || "",
       active: data.active !== false,
+      lastActiveAt: data.lastActiveAt || null,
+      createdAt: data.createdAt || null,
     });
   });
   return list.sort(function (a, b) {
@@ -210,13 +260,74 @@ async function listAdminAccounts() {
   });
 }
 
+async function listManagedAccounts() {
+  if (!db) return [];
+  if (!hasSharedFirebaseSession()) throw new Error("Sign in with a Firebase Team Admin account to load shared accounts.");
+  const snapshot = await getDocs(collection(db, ACCOUNTS_COLLECTION));
+  return snapshot.docs.map((entry) => {
+    const data = entry.data() || {};
+    return {
+      uid: data.uid || entry.id,
+      username: data.username || "",
+      name: data.name || "",
+      email: data.email || "",
+      role: data.role || "Staff",
+      businessIds: Array.isArray(data.businessIds) ? data.businessIds : [],
+      active: data.active !== false,
+      lastActiveAt: data.lastActiveAt || null,
+      createdAt: data.createdAt || null,
+    };
+  }).sort((a, b) => String(a.name || a.username).localeCompare(String(b.name || b.username)));
+}
+
+async function listBusinessStaffAccounts(businessIds) {
+  if (!db || !hasSharedFirebaseSession()) throw new Error("Sign in with your Town Mart account to load staff accounts.");
+  const profile = await getAuthAccountProfile(auth.currentUser.uid);
+  if (!profile || !["Admin", "Owner"].includes(profile.role)) throw new Error("An Admin or Business Owner account is required.");
+  const allowedIds = profile.role === "Admin"
+    ? Array.from(new Set((businessIds || []).filter(Boolean)))
+    : Array.from(new Set((businessIds || []).filter((id) => (profile.businessIds || []).includes(id))));
+  if (profile.role === "Owner" && allowedIds.length !== new Set((businessIds || []).filter(Boolean)).size) {
+    throw new Error("You can only load staff assigned to your own businesses.");
+  }
+  if (profile.role === "Admin") return listManagedAccounts();
+  const snapshots = (await Promise.all([getDocs(
+    query(collection(db, ACCOUNTS_COLLECTION), where("ownerUids", "array-contains", auth.currentUser.uid))
+  ), ...allowedIds.map((businessId) => getDocs(
+    query(collection(db, ACCOUNTS_COLLECTION), where("businessIds", "array-contains", businessId))
+  ).catch(() => null))])).filter(Boolean);
+  const unique = new Map();
+  snapshots.forEach((snapshot) => snapshot.docs.forEach((entry) => {
+    const data = entry.data() || {};
+    if (!["Staff", "Manager"].includes(data.role)) return;
+    const uid = data.uid || entry.id;
+    const accountBusinessIds = Array.isArray(data.businessIds) ? data.businessIds : [];
+    const scopedBusinessIds = accountBusinessIds.filter((id) => (profile.businessIds || []).includes(id));
+    if (!scopedBusinessIds.length || scopedBusinessIds.length !== accountBusinessIds.length) return;
+    unique.set(uid, {
+      uid,
+      username: data.username || "",
+      name: data.name || "",
+      email: data.email || "",
+      photo: data.photo || "",
+      role: data.role,
+      businessIds: scopedBusinessIds,
+      active: data.active !== false,
+      lastActiveAt: data.lastActiveAt || null,
+      createdAt: data.createdAt || null,
+    });
+  }));
+  return Array.from(unique.values()).sort((a, b) => String(a.name || a.username).localeCompare(String(b.name || b.username)));
+}
+
 async function saveBusinessToFirestore(business) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const businessRef = doc(db, "businesses", business.id);
   await setDoc(businessRef, {
     id: business.id,
     name: business.name,
     accent: business.accent || "",
+    ...(business.ownerUid !== undefined ? { ownerUid: business.ownerUid } : {}),
     createdAt: business.createdAt || new Date().toISOString(),
     updatedAt: serverTimestamp(),
   }, { merge: true });
@@ -233,9 +344,41 @@ async function loadBusinessesFromFirestore(businessIds) {
   }));
 }
 
+async function listBusinessesFromFirestore() {
+  if (!db) throw new Error('Firestore is not available.');
+  if (!hasSharedFirebaseSession()) throw new Error('Sign in with a Firebase account to load shared businesses.');
+  const snapshot = await getDocs(collection(db, 'businesses'));
+  return snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
+}
+
+async function clearBusinessDataFromFirestore(businessId, kind) {
+  if (!db) throw new Error("Firestore is not available.");
+  if (!hasSharedFirebaseSession()) throw new Error("Sign in with a Firebase account to clear shared business data.");
+  const collections = {
+    products: ["products", "stockMovements"],
+    history: ["history"],
+    reports: ["sales"],
+    requests: ["requests"],
+    all: ["products", "stockMovements", "history", "sales", "requests"],
+  }[kind];
+  if (!collections) throw new Error("Choose a valid data section to clear.");
+  for (const name of collections) {
+    const snapshot = await getDocs(collection(db, "businesses", businessId, name));
+    for (let offset = 0; offset < snapshot.docs.length; offset += 450) {
+      const batch = writeBatch(db);
+      snapshot.docs.slice(offset, offset + 450).forEach((entry) => batch.delete(entry.ref));
+      await batch.commit();
+    }
+  }
+  if (kind === "requests" || kind === "all") {
+    await deleteDoc(doc(db, "businesses", businessId, "requestQueue", "state"));
+  }
+  return true;
+}
+
 /* Firestore helpers for the inventory app */
 async function addProduct(businessId, data) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const ref = await addDoc(
     collection(db, "businesses/" + businessId + "/products"),
     {
@@ -247,7 +390,7 @@ async function addProduct(businessId, data) {
 }
 
 async function getProducts(businessId) {
-  if (!db) return [];
+  if (!db || !hasSharedFirebaseSession()) return [];
   const snap = await getDocs(
     collection(db, "businesses/" + businessId + "/products")
   );
@@ -257,7 +400,7 @@ async function getProducts(businessId) {
 }
 
 function getProductsLive(businessId, onUpdate) {
-  if (!db) return function () {};
+  if (!db || !hasSharedFirebaseSession()) return function () {};
   return onSnapshot(
     collection(db, "businesses/" + businessId + "/products"),
     (snap) => {
@@ -284,7 +427,7 @@ async function seedDemoProducts() {
 
 /* Product sync helpers (Firestore) */
 async function saveProductToFirestore(businessId, product) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const productRef = doc(db, "businesses", businessId, "products", product.id);
   await setDoc(productRef, {
     ...product,
@@ -294,7 +437,7 @@ async function saveProductToFirestore(businessId, product) {
 }
 
 async function updateProductMetadataInFirestore(businessId, product) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const productRef = doc(db, "businesses", businessId, "products", product.id);
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(productRef);
@@ -311,13 +454,13 @@ async function updateProductMetadataInFirestore(businessId, product) {
 }
 
 async function deleteProductFromFirestore(businessId, productId) {
-  if (!db) return;
+  if (!db || !hasSharedFirebaseSession()) return;
   const productRef = doc(db, "businesses", businessId, "products", productId);
   await deleteDoc(productRef);
 }
 
 async function loadProductsFromFirestore(businessId) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const snapshot = await getDocs(
     collection(db, "businesses", businessId, "products")
   );
@@ -331,7 +474,7 @@ async function loadProductsFromFirestore(businessId) {
 }
 
 function subscribeProductsFromFirestore(businessId, onUpdate, onError) {
-  if (!db) return function () {};
+  if (!db || !hasSharedFirebaseSession()) return function () {};
   return onSnapshot(
     collection(db, "businesses", businessId, "products"),
     (snapshot) => onUpdate(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))),
@@ -340,7 +483,7 @@ function subscribeProductsFromFirestore(businessId, onUpdate, onError) {
 }
 
 function subscribeSalesFromFirestore(businessId, onUpdate, onError) {
-  if (!db) return function () {};
+  if (!db || !hasSharedFirebaseSession()) return function () {};
   return onSnapshot(
     collection(db, "businesses", businessId, "sales"),
     (snapshot) => onUpdate(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))),
@@ -349,7 +492,7 @@ function subscribeSalesFromFirestore(businessId, onUpdate, onError) {
 }
 
 async function saveHistoryToFirestore(businessId, entry) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   await setDoc(
     doc(db, "businesses", businessId, "history", entry.id),
     { ...entry, updatedAt: serverTimestamp() },
@@ -359,7 +502,7 @@ async function saveHistoryToFirestore(businessId, entry) {
 }
 
 function subscribeHistoryFromFirestore(businessId, onUpdate, onError) {
-  if (!db) return function () {};
+  if (!db || !hasSharedFirebaseSession()) return function () {};
   return onSnapshot(
     collection(db, "businesses", businessId, "history"),
     (snapshot) => onUpdate(snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))),
@@ -367,8 +510,8 @@ function subscribeHistoryFromFirestore(businessId, onUpdate, onError) {
   );
 }
 
-async function changeProductStockInFirestore(businessId, productId, delta) {
-  if (!db) return null;
+async function changeProductStockInFirestore(businessId, productId, delta, stockUpdate = {}) {
+  if (!db || !hasSharedFirebaseSession()) return null;
   const productRef = doc(db, "businesses", businessId, "products", productId);
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(productRef);
@@ -385,18 +528,35 @@ async function changeProductStockInFirestore(businessId, productId, delta) {
       : product.catalogListed === false ? 0 : currentQuantity;
     const checkoutQuantity = Math.min(quantity, currentCheckoutQuantity);
     const catalogListed = product.catalogListed !== false && checkoutQuantity > 0;
+    let batches = Array.isArray(product.batches) ? product.batches.map((batch) => ({ ...batch })) : [];
+    if (!batches.length && currentQuantity > 0) batches = [{ id: "legacy-" + product.id, quantity: currentQuantity, expiryDate: "", receivedAt: product.createdAt || "" }];
+    const now = new Date().toISOString();
+    if (Number(delta) > 0) {
+      batches.push({ id: stockUpdate.batchId || "batch-" + Date.now(), quantity: Number(delta), expiryDate: stockUpdate.expiryDate || "", receivedAt: now });
+    } else if (Number(delta) < 0) {
+      let remaining = Math.abs(Number(delta));
+      batches.sort((a, b) => !a.expiryDate ? (b.expiryDate ? 1 : 0) : !b.expiryDate ? -1 : a.expiryDate.localeCompare(b.expiryDate));
+      for (const batch of batches) {
+        const used = Math.min(Number(batch.quantity || 0), remaining);
+        batch.quantity = Number(batch.quantity || 0) - used;
+        remaining -= used;
+      }
+      batches = batches.filter((batch) => Number(batch.quantity || 0) > 0);
+    }
     transaction.update(productRef, {
       quantity,
       checkoutQuantity,
       catalogListed,
+      batches,
+      lastStockUpdateAt: now,
       updatedAt: serverTimestamp(),
     });
-    return { ...product, quantity, checkoutQuantity, catalogListed };
+    return { ...product, quantity, checkoutQuantity, catalogListed, batches, lastStockUpdateAt: now };
   });
 }
 
 async function moveCatalogStockToInventoryInFirestore(businessId, productId, quantity) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const productRef = doc(db, "businesses", businessId, "products", productId);
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(productRef);
@@ -421,7 +581,7 @@ async function moveCatalogStockToInventoryInFirestore(businessId, productId, qua
 }
 
 async function moveInventoryStockToProductsInFirestore(businessId, productId, quantity) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const productRef = doc(db, "businesses", businessId, "products", productId);
   return runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(productRef);
@@ -447,7 +607,7 @@ async function moveInventoryStockToProductsInFirestore(businessId, productId, qu
 }
 
 async function commitSaleToFirestore(businessId, cartLines, saleBase) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const references = cartLines.map((line) => ({
     line,
     ref: doc(db, "businesses", businessId, "products", line.id),
@@ -487,11 +647,24 @@ async function commitSaleToFirestore(businessId, cartLines, saleBase) {
         checkoutQuantity: checkoutQuantity - quantity,
         catalogListed: checkoutQuantity - quantity > 0,
       };
+      let batches = Array.isArray(product.batches) ? product.batches.map((batch) => ({ ...batch })) : [];
+      if (!batches.length && Number(product.quantity || 0) > 0) batches = [{ id: "legacy-" + product.id, quantity: Number(product.quantity || 0), expiryDate: "", receivedAt: product.createdAt || "" }];
+      let remaining = quantity;
+      batches.sort((a, b) => !a.expiryDate ? (b.expiryDate ? 1 : 0) : !b.expiryDate ? -1 : a.expiryDate.localeCompare(b.expiryDate));
+      for (const batch of batches) {
+        const used = Math.min(Number(batch.quantity || 0), remaining);
+        batch.quantity = Number(batch.quantity || 0) - used;
+        remaining -= used;
+      }
+      updated.batches = batches.filter((batch) => Number(batch.quantity || 0) > 0);
+      updated.lastStockUpdateAt = new Date().toISOString();
       updatedProducts.push(updated);
       transaction.update(ref, {
         quantity: updated.quantity,
         checkoutQuantity: updated.checkoutQuantity,
         catalogListed: updated.catalogListed,
+        batches: updated.batches,
+        lastStockUpdateAt: updated.lastStockUpdateAt,
         updatedAt: serverTimestamp(),
       });
     }
@@ -509,7 +682,7 @@ async function commitSaleToFirestore(businessId, cartLines, saleBase) {
 }
 
 async function saveRequestToFirestore(businessId, request) {
-  if (!db) return null;
+  if (!db || !hasSharedFirebaseSession()) return null;
   const requestRef = doc(db, "businesses", businessId, "requests", request.id);
   const counterRef = doc(db, "businesses", businessId, "requestQueue", "state");
   return runTransaction(db, async (transaction) => {
@@ -522,17 +695,32 @@ async function saveRequestToFirestore(businessId, request) {
 }
 
 function subscribeRequestsFromFirestore(businessId, onUpdate, onError) {
-  if (!db) return function () {};
+  if (!db || !hasSharedFirebaseSession()) return function () {};
   return onSnapshot(
     collection(db, "businesses", businessId, "requests"),
     (snapshot) => {
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const expiredIds = [];
       const requests = snapshot.docs.map((entry) => {
         const data = entry.data();
         const createdAt = data.createdAt && typeof data.createdAt.toDate === "function"
           ? data.createdAt.toDate().toISOString()
           : data.date;
+        const resolved = data.status && data.status !== "pending";
+        const resolvedDate = data.resolvedAt && typeof data.resolvedAt.toDate === "function"
+          ? data.resolvedAt.toDate()
+          : new Date(data.resolvedAt || createdAt || 0);
+        if (resolved && Number.isFinite(resolvedDate.getTime()) && resolvedDate.getTime() < cutoff) {
+          expiredIds.push(entry.id);
+          return null;
+        }
         return { id: entry.id, ...data, date: createdAt };
-      }).sort((a, b) => Number(a.queueNumber || Number.MAX_SAFE_INTEGER) - Number(b.queueNumber || Number.MAX_SAFE_INTEGER));
+      }).filter(Boolean).sort((a, b) => Number(a.queueNumber || Number.MAX_SAFE_INTEGER) - Number(b.queueNumber || Number.MAX_SAFE_INTEGER));
+      expiredIds.forEach((id) => {
+        deleteDoc(doc(db, "businesses", businessId, "requests", id)).catch((error) => {
+          console.warn("Could not remove an expired request:", error);
+        });
+      });
       onUpdate(requests);
     },
     onError,
@@ -540,7 +728,7 @@ function subscribeRequestsFromFirestore(businessId, onUpdate, onError) {
 }
 
 async function resolveRequestInFirestore(businessId, requestId, status) {
-  if (!db) return false;
+  if (!db || !hasSharedFirebaseSession()) return false;
   await runTransaction(db, async (transaction) => {
     const requestRef = doc(db, "businesses", businessId, "requests", requestId);
     const snapshot = await transaction.get(requestRef);
@@ -572,10 +760,18 @@ window.createAuthAccount = createAuthAccount;
 window.signInAuthAccount = signInAuthAccount;
 window.saveAuthAccountProfile = saveAuthAccountProfile;
 window.updateAuthAccountProfile = updateAuthAccountProfile;
+window.recordAuthAccountActivity = recordAuthAccountActivity;
+window.sendAccountPasswordReset = sendAccountPasswordReset;
+window.signOutCurrentAccount = signOutCurrentAccount;
 window.findAuthAccountProfile = findAuthAccountProfile;
+window.getAuthAccountProfile = getAuthAccountProfile;
 window.findAuthAccountProfileByUsername = findAuthAccountProfileByUsername;
 window.listAdminAccounts = listAdminAccounts;
+window.listManagedAccounts = listManagedAccounts;
+window.listBusinessStaffAccounts = listBusinessStaffAccounts;
 window.saveBusinessToFirestore = saveBusinessToFirestore;
 window.loadBusinessesFromFirestore = loadBusinessesFromFirestore;
+window.listBusinessesFromFirestore = listBusinessesFromFirestore;
+window.clearBusinessDataFromFirestore = clearBusinessDataFromFirestore;
 window.townMartFirebaseReady = true;
 window.dispatchEvent(new Event("townmart-firebase-ready"));

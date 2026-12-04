@@ -1,16 +1,15 @@
 /*
- * Owner console configuration.
+ * Admin Panel access configuration.
  *
- * This code unlocks owner.html, where Admin accounts are created. Change it
- * before sharing or deploying the site, and do not reuse a real password.
+ * A blank apiBaseUrl enables only the local demo access-code check on
+ * localhost. For deployed use, configure the Admin API URL and set
+ * OWNER_ACCESS_CODE on that server; never publish the real code here.
  *
- * IMPORTANT: this file is served to the browser, so anyone who can open
- * owner-config.js can read the code. It only separates the owner console from
- * the normal portals; it is not real authorization. For production, host the
- * owner console on a separate domain and create admins through a server-side
- * owner credential (see README.md).
+ * This file is public. The accessCode below is a demonstration code only;
+ * deployed code verification must use the server-side /api/owner/login route.
  */
 window.INVENTORY_OWNER_CONFIG = {
+  apiBaseUrl: "",
   accessCode: "TM-OWNER-9F3C7A1E",
   unlockMinutes: 30,
 };
