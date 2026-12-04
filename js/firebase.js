@@ -32,6 +32,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  deleteUser,
   sendPasswordResetEmail,
   signOut,
 } from "https://cdn.jsdelivr.net/npm/firebase@13.4.0/auth/+esm";
@@ -39,6 +40,17 @@ import { getAnalytics } from "https://cdn.jsdelivr.net/npm/firebase@13.4.0/analy
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+window.townMartAuthReady = new Promise(function (resolve) {
+  let unsubscribe = function () {};
+  unsubscribe = onAuthStateChanged(auth, function () {
+    unsubscribe();
+    resolve();
+  }, function (error) {
+    console.error("Firebase Authentication could not initialize:", error);
+    unsubscribe();
+    resolve();
+  });
+});
 let db = null;
 try {
   db = getFirestore(app);
@@ -61,8 +73,7 @@ window.db = db;
 window.auth = auth;
 window.analytics = analytics;
 
-// Demo/local logins do not authenticate with Firebase. Keep those sessions
-// local instead of making every inventory action fail against Firestore rules.
+// Every account session is authenticated by Firebase.
 function hasSharedFirebaseSession() {
   return Boolean(auth.currentUser);
 }
@@ -120,6 +131,17 @@ async function signInAuthAccount(email, password) {
     console.warn("Could not release the account-creation session:", err);
   }
   return { uid: credential.user.uid, email: credential.user.email };
+}
+
+async function deleteAuthAccount(email, password) {
+  const opsAuth = getOpsAuth();
+  try {
+    const credential = await signInWithEmailAndPassword(opsAuth, email, password);
+    await deleteUser(credential.user);
+    return true;
+  } finally {
+    if (opsAuth.currentUser) await signOut(opsAuth);
+  }
 }
 
 async function saveAuthAccountProfile(profile) {
@@ -758,6 +780,7 @@ window.resolveRequestInFirestore = resolveRequestInFirestore;
 /* Account provisioning helpers used by app.js */
 window.createAuthAccount = createAuthAccount;
 window.signInAuthAccount = signInAuthAccount;
+window.deleteAuthAccount = deleteAuthAccount;
 window.saveAuthAccountProfile = saveAuthAccountProfile;
 window.updateAuthAccountProfile = updateAuthAccountProfile;
 window.recordAuthAccountActivity = recordAuthAccountActivity;

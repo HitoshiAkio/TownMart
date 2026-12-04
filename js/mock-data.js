@@ -1,4 +1,3 @@
-/* DEMO CREDENTIALS - replace with real auth + hashed passwords before production. */
 window.INVENTORY_MOCK_DATA = {
   businesses: [
     {
@@ -14,14 +13,4 @@ window.INVENTORY_MOCK_DATA = {
       accent: "#71834e",
     },
   ],
-  admin: {
-    id: "admin-tm",
-    username: "adminTM",
-    password: "adminadmin123",
-    name: "Admin Name",
-    email: "admin@townmart.com",
-    role: "Admin",
-    active: true,
-    businessIds: ["townmart", "tagpuan"],
-  },
 };

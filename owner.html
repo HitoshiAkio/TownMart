@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="styles.css" />
     <script src="js/mock-data.js" defer></script>
     <script src="js/owner-config.js" defer></script>
-    <script type="module" src="js/firebase.js?v=8"></script>
+    <script type="module" src="js/firebase.js?v=9"></script>
     <script src="js/app.js" defer></script>
   </head>
   <body class="owner-body">
@@ -91,7 +91,7 @@
 
         <section class="owner-card owner-monitoring-view" id="ownerMonitoringView" role="tabpanel" aria-labelledby="ownerMonitoringTab" hidden>
           <div class="owner-managed-heading">
-            <div><h3>Account monitoring</h3><p class="owner-hint">Last activity is recorded when an account signs in to Town Mart. Accounts without recent activity are highlighted.</p></div>
+            <div><h3>Account monitoring</h3><p class="owner-hint">Last activity is recorded when an account signs in to Town Mart. Accounts without recent activity are highlighted. Passwords cannot be viewed; use password recovery to help an owner regain access.</p></div>
             <button class="button button-soft" id="refreshManagedAccounts" type="button">Refresh</button>
           </div>
           <div class="owner-monitoring-summary" aria-live="polite">
@@ -106,7 +106,7 @@
           </div>
           <div class="owner-monitoring-table-wrap">
             <table class="owner-monitoring-table">
-              <thead><tr><th>Account</th><th>Role</th><th>Business access</th><th>Last activity</th><th>Status</th></tr></thead>
+              <thead><tr><th>Account</th><th>Role</th><th>Business access</th><th>Last activity</th><th>Status</th><th>Password recovery</th></tr></thead>
               <tbody id="businessOwnerList"></tbody>
             </table>
           </div>

@@ -9,7 +9,7 @@
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png" />
     <title>Town Mart | Login</title>
     <link rel="stylesheet" href="styles.css" />
-    <script type="module" src="js/firebase.js?v=8"></script>
+    <script type="module" src="js/firebase.js?v=9"></script>
     <script src="js/mock-data.js" defer></script>
     <script src="js/app.js" defer></script>
     <script src="js/install-app.js" defer></script>
@@ -58,13 +58,13 @@
           <button class="button button-soft active" id="ownerLoginModeButton" type="button" aria-pressed="true">Business owner</button>
         </div>
         <form class="login-form" id="loginForm">
-          <label for="loginEmail">Username</label>
+          <label for="loginEmail">Email address</label>
           <input
             id="loginEmail"
-            name="username"
-            type="text"
-            placeholder="Enter your username"
-            autocomplete="username"
+            name="email"
+            type="email"
+            placeholder="Enter your account email"
+            autocomplete="email"
             required
           />
           <label for="loginPassword">Password</label>

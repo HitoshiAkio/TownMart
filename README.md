@@ -1,15 +1,16 @@
 # Inventory System Prototype
 
-This repository contains a browser-based inventory prototype. Pages are plain HTML, `styles.css` provides the shared design, `app.js` provides page behavior and the local demo data layer, and `mock-data.js` seeds the sample businesses and admin account.
+Town Mart is a browser-based inventory system. Firebase Authentication is the source of account credentials, and Firestore stores shared account and business data. `localStorage` is only a per-browser cache; it is not an account system or a source of truth.
 
 ## Run with Live Server
 
-1. Open this folder as the Live Server workspace.
-2. Start Live Server from `index.html` (the login page), not from a protected staff page.
-3. Choose **Business owner** or **Staff login** on the public sign-in page. Team Admin sign-in is available only through the internal `team-login.html` route, which is not linked from customer pages.
-4. Town Mart staff open the code-gated **Admin Panel** (`owner.html`) to register business-owner accounts and monitor account activity. Business Owners use **Owner Panel** (`admin-panel.html`) to manage their stores. Sign out before testing a different account. The browser stores demo data per origin, so use the same Live Server URL/port for every page.
+1. Configure the Firebase project and deploy `firestore.rules`.
+2. Create the first Team Admin in Firebase Console (see **First Team Admin setup** below).
+3. Host the static site on Vercel or use Live Server. Add the host name to Firebase Authentication's authorized domains.
+4. Sign in with the account email and password. Team Admin sign-in is available only through the internal `team-login.html` route, which is not linked from customer pages.
+5. After signing in as a Team Admin, open the code-gated **Admin Panel** (`owner.html`) to register business-owner accounts and monitor accounts. Business Owners use **Owner Panel** (`admin-panel.html`) for their stores. A code-gate unlock alone does not create an authenticated Firebase session.
 
-Seeded admin demo login: username `adminTM`, password `adminadmin123`. This is demonstration-only and must be replaced before production.
+There are no seeded sign-in credentials. Browser-only/demo accounts are not accepted or created.
 
 Staff routes are `StaffDashboard.html`, `StaffRequest.html`, and `StaffSettings.html`. They require a signed-in Staff or Manager account. Team Admin and Business Owner accounts open the business workspace; staff accounts open their staff dashboard after login. Direct access to a protected route without a session redirects to `index.html`.
 
@@ -21,30 +22,35 @@ Appearance mode is saved in this browser per account, applied across that accoun
 - **Business Owner** accounts belong to customers. Register them in **Admin Panel → Register account**, including the first business name. Owners sign in with **Business owner** and can add or rename their businesses in **Owner Panel → Settings → Businesses**.
 - **Staff** and **Manager** accounts can be created and managed in **Owner Panel → Staff accounts**. Business Owners only see accounts assigned to their businesses, and can also review their requests and sales reports. **Admin Panel → Account monitoring** lists all roles and highlights inactivity at 7 and 14 days based on Town Mart login activity.
 
-The legacy `create-admin.html` URL redirects to the Admin Panel. For deployed use, configure `apiBaseUrl` in `owner-config.js` and set `OWNER_ACCESS_CODE` on the API server; the localhost demo code is not a production secret. Cloud account operations also require a signed-in Team Admin Firebase session so Firestore can authorize them.
+The legacy `create-admin.html` URL redirects to the Admin Panel. For deployment, configure `apiBaseUrl` in `js/owner-config.js` and set `OWNER_ACCESS_CODE` on the API server; the browser-only demo code is not a production secret. Account operations require a Firebase Team Admin or Business Owner session, in addition to the Admin Panel code gate.
 
 ## Firestore rules
 
-`firestore.rules` is the Firestore ruleset used by the app. Deploy it with `firebase deploy --project townmart-ade34 --only firestore:rules`. The rules use `accounts/{uid}` profiles and `businesses/{businessId}` metadata; business data lives in subcollections for products, sales, stock movements, history, requests, and preferences. The first Team Admin profile must be provisioned by a Firebase project administrator; signed-in Team Admins can then create further cloud accounts. Unsigned demo logins stay local to that browser and do not write to Firestore.
+`firestore.rules` is the Firestore ruleset used by the app. Deploy it with `firebase deploy --project townmart-ade34 --only firestore:rules`. The rules use `accounts/{uid}` profiles and `businesses/{businessId}` metadata; business data lives in subcollections for products, sales, stock movements, history, requests, and preferences. The first Team Admin profile must be provisioned by a Firebase project administrator; signed-in Team Admins can then create further cloud accounts.
 
-The production Admin Panel code gate uses the server's `/api/owner/login` endpoint, which rate-limits failures and issues a short-lived session. Firestore rules restrict cloud account listing and writes to authenticated Team Admin accounts. Local demo accounts remain browser-local.
+The production Admin Panel code gate uses the server's `/api/owner/login` endpoint, which rate-limits failures and issues a short-lived session. Firestore rules restrict cloud account listing and writes to authenticated Team Admin accounts. The gate is an additional access check, not a substitute for Firebase account sign-in.
 
 ## Firebase accounts (cross-device sign-in)
 
-Cloud account creation uses Firebase Auth and the Firestore profile. A signed-in Team Admin creates cloud Staff, Manager, Business Owner, or Team Admin accounts. A local demo session creates local-only accounts for the current browser. Town Mart updates `lastActiveAt` with server time at sign-in and shows it as last activity recorded. Older profiles without the field show “No sign-in recorded” until their next login.
+Account creation uses Firebase Auth and a Firestore profile. A signed-in Team Admin creates cloud Staff, Manager, Business Owner, or Team Admin accounts; a signed-in Business Owner creates cloud Staff or Manager accounts for their own businesses. Account passwords are never stored in `localStorage`. Town Mart updates `lastActiveAt` with server time at sign-in and shows it as last activity recorded. Older profiles without the field show “No sign-in recorded” until their next login.
 
 1. Creating an account calls `createUserWithEmailAndPassword` and then writes the profile (username, name, email, role, business IDs, active flag) to the `accounts` collection in Firestore, keyed by the new Auth UID.
 2. Creation runs on a **secondary Firebase app instance** (`account-ops` in `firebase.js`) so the owner/admin who is creating the account is not signed out of their own session.
-3. Login tries Firebase Auth first. If the email has no local record on this device — because the account was created elsewhere — the profile is read back from `accounts/{uid}` and registered locally before the session opens.
-4. If Firebase rejects the credentials, login falls back to the local demo path, which accepts **either the username or the email address**.
+3. Login requires Firebase Authentication and loads the account profile from `accounts/{uid}`. Accounts without a matching Firestore profile cannot open a Town Mart session.
+4. Sign in with the email address attached to the Firebase Auth account. Usernames are for account identification inside Town Mart, not Firebase sign-in credentials.
 
 Required Firebase setup:
 
 - **Authentication → Sign-in method → Email/Password** must be enabled, otherwise creation fails with `auth/operation-not-allowed`.
 - **Authentication → Settings → Authorized domains** must include the domain serving the site (including the Live Server port you are using).
-- **Firestore rules** must allow reading and writing the `accounts` collection. Rules are read/written from the client with the user signed out, so they need to permit it; the app logs a warning and continues with a local-only account when the profile write is rejected.
+- **Firestore rules** must be deployed. Authenticated Team Admins create account profiles; users can read their own profile after Firebase sign-in. Failed Firestore writes are reported and do not create a local-only account.
+- For Vercel, add the production and preview domains used for sign-in under **Firebase Console → Authentication → Settings → Authorized domains**.
 
-Known limits: password resets (`resetStaffPassword`, `ownerResetAdminPassword`) still only change the local copy, because the Firebase client SDK cannot change another user's password; that needs a server/Admin SDK call. Existing accounts created before this change have no Auth user, so they keep working only through the local fallback login.
+### First Team Admin setup
+
+Firebase client rules intentionally do not allow an unauthenticated visitor to grant themselves Team Admin access. A Firebase project administrator must create the first user in **Authentication → Users**, then create `accounts/{AUTH_UID}` in Firestore with fields `uid`, `username`, `name`, `email`, `role: "Admin"`, `businessIds: []`, and `active: true`. Use the same email for the Auth user and profile. Once this first Team Admin signs in, they can create the rest of the accounts in Town Mart.
+
+Password recovery for Firebase accounts sends a Firebase reset email; Town Mart cannot display or retrieve an existing password. Accounts created as browser-only demos before this change are not valid sign-in accounts and must be recreated by a signed-in Team Admin. If a Firebase Auth user exists but its Firestore profile does not, a Firebase project administrator must repair the `accounts/{uid}` profile.
 
 ## Frontend and Backend Handoff
 
@@ -126,17 +132,17 @@ Shared panel IDs: `panelSidebarAvatar`, `panelSidebarName`, `panelBackToInventor
 - Panel navigation buttons use `data-panel-target` values `accountsView`, `requestsView`, `settingsView`, and `reportsView`.
 - Report period buttons use `data-sales-period` values `day`, `week`, `month`, and `year`.
 - Product statuses rendered in the table are `Active`, `Low stock`, and `Out of stock`. The threshold comes from the business preference `lowStockThreshold` or a product's `lowStockThreshold` override.
-- User records have `id`, `uid` (cloud profiles), `username`, `name`, `email`, `password` (demo only), `role`, `active`, and `businessIds`. Roles are `Admin` (TownMart team), `Owner` (business owner), `Manager`, and `Staff`.
+- User records have `id`, `uid`, `username`, `name`, `email`, `role`, `active`, and `businessIds`. Passwords are stored only in Firebase Authentication. Roles are `Admin` (TownMart team), `Owner` (business owner), `Manager`, and `Staff`.
 - Products have `id`, `businessId`, `name`, `category`, `priceCents`, `quantity`, `lowStockThreshold`, optional `photo`, `batches` (each with an ID, quantity, received date, and expiry date), and `lastStockUpdateAt`.
 - Sales store `id`, `businessId`, `userId`, `userName`, `role`, `timestamp`, `items` with `nameSnapshot`/`unitPriceCents`/`qty`/`subtotalCents`, and `totalCents`.
 - History records should preserve `id`, `businessId`, `userId`, `userName`, `role`, `action`, `details`, and `timestamp`.
 
 ## Security and data limitations
 
-The demo credentials and browser storage are not safe for production. Implement authentication, hashed passwords, server-side role/business authorization, transaction-safe checkout/restocking, validated input, and append-only audit history before connecting a real inventory database. The browser's local storage can be edited by its user and can be cleared; it must never be treated as a source of truth.
+Firebase Authentication handles passwords, and Firestore rules enforce role and business access. Browser storage can be edited or cleared, so it is used only as a cache and must not be treated as the source of truth.
 
-Firestore authorization is enforced by `firestore.rules`; deploy the rules before using shared data. The first Team Admin profile must be bootstrapped by a Firebase project administrator. Local demo accounts and data remain browser-local. For authoritative Firebase Authentication `lastSignInTime` metadata, use a server-side Firebase Admin SDK endpoint; the web client currently reports Town Mart sign-in activity.
+Firestore authorization is enforced by `firestore.rules`; deploy the rules before using shared data. The first Team Admin profile must be bootstrapped by a Firebase project administrator. For authoritative Firebase Authentication `lastSignInTime` metadata, use a server-side Firebase Admin SDK endpoint; the web client currently reports Town Mart sign-in activity.
 
 Expiry reminders are calculated from product batches in the browser. Inventory shows upcoming and expired batches, and optional browser notifications are raised when the Inventory page is open or revisited. Scheduled alerts while the site is closed require a push notification service and a server-side scheduler, which this prototype does not include.
 
-The main prototype state is stored under `inventoryPrototypeData` (version 2); the active business and login session use `inventoryActiveBusiness` and `inventoryPrototypeSession`. `app.js` also reads legacy Town Mart keys to migrate existing browser data.
+The local UI cache is stored under `inventoryPrototypeData` (version 2); the active business and Firebase-backed UI session use `inventoryActiveBusiness` and `inventoryPrototypeSession`. Account records without a Firebase UID are discarded from the account cache and cannot sign in.

@@ -10,7 +10,7 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Town Mart | Team Sign In</title>
     <link rel="stylesheet" href="styles.css" />
-    <script type="module" src="js/firebase.js?v=8"></script>
+    <script type="module" src="js/firebase.js?v=9"></script>
     <script src="js/mock-data.js" defer></script>
     <script src="js/app.js" defer></script>
     <script src="js/install-app.js" defer></script>
@@ -44,13 +44,13 @@
         <h1 id="loginHeading">Welcome back!</h1>
         <p class="login-intro">Sign in to manage your store inventory.</p>
         <form class="login-form" id="loginForm">
-          <label for="loginEmail">Username</label>
+          <label for="loginEmail">Email address</label>
           <input
             id="loginEmail"
-            name="username"
-            type="text"
-            placeholder="Enter your username"
-            autocomplete="username"
+            name="email"
+            type="email"
+            placeholder="Enter your account email"
+            autocomplete="email"
             required
           />
           <label for="loginPassword">Password</label>

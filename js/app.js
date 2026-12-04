@@ -1,11 +1,8 @@
 (function () {
   "use strict";
 
-  /*
-   * Production work still required: server-side authentication, hashed passwords,
-   * database rules scoped by businessId, transactional server-side stock deduction,
-   * and an audit log that clients cannot rewrite.
-   */
+  /* Firebase Authentication verifies accounts; Firestore rules are the
+   * authoritative access boundary. Browser storage holds a UI cache only. */
 
   const keys = {
     inventory: "inventory",
@@ -171,13 +168,13 @@
     return {
       version: 2,
       businesses: businesses,
-      users: [window.INVENTORY_MOCK_DATA.admin],
+      users: [],
       profile: { ...defaultProfile },
     };
   }
 
   function getState() {
-    if (memoryState) return memoryState;
+    if (memoryState) return normalizeAccountRecords(memoryState);
     try {
       const stored = localStorage.getItem(stateKey);
       if (stored) {
@@ -189,7 +186,7 @@
         memorySession = tabFallback?.session || memorySession;
         memoryBusinessId = tabFallback?.businessId || memoryBusinessId;
         memoryToast = tabFallback?.toast || memoryToast;
-        if (tabFallback?.state) return memoryState;
+        if (tabFallback?.state) return normalizeAccountRecords(memoryState);
         const legacyItems = safeParse(
           localStorage.getItem("townMartInventory"),
           [],
@@ -289,7 +286,23 @@
       memoryToast = tabFallback?.toast || memoryToast;
     }
     if (!memoryState || !memoryState.businesses) memoryState = seedData();
-    return memoryState;
+    return normalizeAccountRecords(memoryState);
+  }
+
+  function normalizeAccountRecords(state) {
+    if (!Array.isArray(state.users)) state.users = [];
+    const currentUsers = state.users;
+    const cloudUsers = currentUsers.filter(function (account) { return Boolean(account && account.uid); });
+    let changed = cloudUsers.length !== currentUsers.length;
+    cloudUsers.forEach(function (account) {
+      if (Object.prototype.hasOwnProperty.call(account, "password")) {
+        delete account.password;
+        changed = true;
+      }
+    });
+    state.users = cloudUsers;
+    if (changed) persistState();
+    return state;
   }
 
   function safeParse(value, fallback) {
@@ -344,10 +357,12 @@
   }
 
   function getCurrentUser() {
+    const authUser = window.auth?.currentUser;
+    if (!authUser) return null;
     const session = readSession();
     if (!session) return null;
     const user = getState().users.find(function (item) {
-      return item.id === session.userId && item.active !== false;
+      return item.id === session.userId && item.uid === authUser.uid && item.active !== false;
     });
     if (!user) return null;
     if (!user.businessIds || !user.businessIds.length)
@@ -630,7 +645,7 @@
     recordStockMovement(item.id, quantity, "IN", user);
     appendAction("STOCK_ADDED", item.name + " · " + quantity + " units", user);
     persistState();
-    // Keep legacy local-only mode synced when Firestore is not configured.
+    // Keep the browser cache current after a shared Firestore update.
     if (!sharedItem && typeof window.saveProductToFirestore === "function") {
       window.saveProductToFirestore(business.id, item).catch(function (err) {
         console.warn("Firestore product sync failed:", err);
@@ -1096,29 +1111,31 @@
    * Creation happens on a secondary Firebase app (see firebase.js) so the
    * owner/admin who is creating the account keeps their own session.
    *
-   * Returns { ok: true } when the account is ready (also when Firebase is
-   * not configured, which keeps the app usable as a local-only demo), or
-   * { ok: false, error } when Firebase rejected the request.
+   * Account creation requires a signed-in Firebase account so credentials
+   * and profiles are persisted centrally, never as browser-only accounts.
    */
   async function provisionAuthAccount(profile) {
-    if (typeof window.createAuthAccount !== "function") return { ok: true };
-    // Demo accounts use the browser repository. Avoid creating orphan Firebase
-    // Auth users when there is no signed-in team account to authorize a profile.
-    if (!window.auth?.currentUser) return { ok: true };
+    if (typeof window.createAuthAccount !== "function") {
+      return { ok: false, error: "Firebase did not load, so a shared account cannot be created. Check the connection and reload." };
+    }
+    if (!window.auth?.currentUser) {
+      return { ok: false, error: "Sign in with a Firebase Team Admin or Business Owner account before creating an account. Browser-only accounts are not supported." };
+    }
+    if (typeof window.getAuthAccountProfile !== "function" || typeof window.saveAuthAccountProfile !== "function") {
+      return { ok: false, error: "Firebase account profiles are unavailable. Reload the page and try again." };
+    }
 
     let creator;
-    if (typeof window.getAuthAccountProfile === "function") {
-      try { creator = await window.getAuthAccountProfile(window.auth.currentUser.uid); }
-      catch (error) { return { ok: false, error: "Could not verify the signed-in Firebase account." }; }
-      if (!creator || !["Admin", "Owner"].includes(creator.role)) {
-        return { ok: false, error: "Sign in with an authorized Town Mart account before creating shared accounts." };
-      }
-      if (creator.role === "Owner" && (
-        !["Staff", "Manager"].includes(profile.role) ||
-        !(profile.businessIds || []).length ||
-        (profile.businessIds || []).some(function (id) { return !(creator.businessIds || []).includes(id); })
-      )) return { ok: false, error: "Business Owners can create Staff or Manager accounts for their own businesses only." };
+    try { creator = await window.getAuthAccountProfile(window.auth.currentUser.uid); }
+    catch (error) { return { ok: false, error: "Could not verify the signed-in Firebase account." }; }
+    if (!creator || !["Admin", "Owner"].includes(creator.role)) {
+      return { ok: false, error: "Sign in with an authorized Town Mart account before creating shared accounts." };
     }
+    if (creator.role === "Owner" && (
+      !["Staff", "Manager"].includes(profile.role) ||
+      !(profile.businessIds || []).length ||
+      (profile.businessIds || []).some(function (id) { return !(creator.businessIds || []).includes(id); })
+    )) return { ok: false, error: "Business Owners can create Staff or Manager accounts for their own businesses only." };
     if (creator?.role === "Admin") {
       try {
         const existingEmail = typeof window.findAuthAccountProfile === "function"
@@ -1136,6 +1153,7 @@
     }
 
     let created;
+    let newlyCreated = true;
     try {
       created = await window.createAuthAccount(profile.email, profile.password);
     } catch (error) {
@@ -1148,6 +1166,7 @@
       ) {
         try {
           created = await window.signInAuthAccount(profile.email, profile.password);
+          newlyCreated = false;
         } catch (signInError) {
           return { ok: false, error: describeAuthError(error) };
         }
@@ -1156,19 +1175,21 @@
       }
     }
 
-    if (typeof window.saveAuthAccountProfile === "function") {
-      try {
-        await window.saveAuthAccountProfile({ ...profile, uid: created.uid });
-      } catch (error) {
-        console.warn(
-          "Firebase Auth user created, but the account profile could not be saved to Firestore:",
-          error
-        );
-        return {
-          ok: false,
-          error: "The sign-in account was created, but its shared profile could not be saved. Try creating the account again to finish syncing it.",
-        };
+    try {
+      await window.saveAuthAccountProfile({ ...profile, uid: created.uid });
+    } catch (error) {
+      console.warn("Firebase Auth account created, but its Firestore profile could not be saved:", error);
+      let cleanupMessage = "The existing Firebase account was kept. Ask a Firebase project administrator to repair its accounts/" + created.uid + " profile.";
+      if (newlyCreated && typeof window.deleteAuthAccount === "function") {
+        try {
+          await window.deleteAuthAccount(profile.email, profile.password);
+          cleanupMessage = "The incomplete Firebase Auth account was removed, so you can retry after fixing Firestore access.";
+        } catch (cleanupError) {
+          console.error("Could not remove the incomplete Firebase Auth account:", cleanupError);
+          cleanupMessage = "Firebase could not remove the incomplete Auth account. Ask a project administrator to remove Auth user " + created.uid + " before retrying.";
+        }
       }
+      return { ok: false, error: "The account profile could not be saved to Firestore. " + cleanupMessage };
     }
     return { ok: true, uid: created.uid };
   }
@@ -1260,6 +1281,7 @@
     const provisioned = await provisionAuthAccount(saved);
     if (!provisioned.ok) return { ok: false, error: provisioned.error };
     saved.uid = provisioned.uid || "";
+    delete saved.password;
     getState().users.push(saved);
     appendAction("ACCOUNT_CREATED", saved.username + " · " + saved.role, user);
     persistState();
@@ -1340,7 +1362,14 @@
   }
 
   function ownerActor() {
-    return getCurrentUser() || { id: "team", name: "Town Mart Team", role: "Admin" };
+    const user = getCurrentUser();
+    const authUser = window.auth?.currentUser;
+    return user || (authUser ? {
+      id: authUser.uid,
+      uid: authUser.uid,
+      name: authUser.displayName || authUser.email || "Town Mart Team",
+      role: "Admin",
+    } : null);
   }
 
   function findAdminAccount(accountId) {
@@ -1395,6 +1424,7 @@
     const provisioned = await provisionAuthAccount(saved);
     if (!provisioned.ok) return { ok: false, error: provisioned.error };
     saved.uid = provisioned.uid || "";
+    delete saved.password;
     getState().users.push(saved);
     appendAction(
       "ADMIN_CREATED",
@@ -1579,7 +1609,8 @@
   }
 
   function appendAction(action, details, user, businessId) {
-    const actor = user || getCurrentUser() || window.INVENTORY_MOCK_DATA.admin;
+    const actor = user || getCurrentUser() || ownerActor();
+    if (!actor) return;
     const business =
       getState().businesses[businessId || activeBusinessId()] ||
       getActiveBusiness();
@@ -1898,7 +1929,61 @@
         pill.className = "account-role" + (account.active === false ? " is-disabled" : inactive ? " is-inactive" : "");
         pill.textContent = account.active === false ? "Disabled" : inactive ? (days >= 14 ? "Inactive 14+ days" : "Inactive 7+ days") : "Active";
         status.appendChild(pill);
-        row.append(identity, role, accessCell, lastCell, status);
+        const actionsCell = document.createElement("td");
+        if (account.role === "Owner") {
+          const resetButton = document.createElement("button");
+          resetButton.type = "button";
+          resetButton.className = "button button-soft";
+          resetButton.textContent = account.uid ? "Send reset email" : "Set new password";
+          resetButton.addEventListener("click", async function () {
+            if (account.uid) {
+              if (!window.confirm("Send a password reset email to " + (account.email || "this business owner") + "?")) return;
+              resetButton.disabled = true;
+              try {
+                if (!window.auth?.currentUser || typeof window.getAuthAccountProfile !== "function") {
+                  throw new Error("Sign in with a Team Admin account before resetting business owner passwords.");
+                }
+                const actor = await window.getAuthAccountProfile(window.auth.currentUser.uid);
+                if (!actor || actor.role !== "Admin") throw new Error("Only a Team Admin can reset business owner passwords from this panel.");
+                if (typeof window.sendAccountPasswordReset !== "function") throw new Error("Password reset is unavailable right now.");
+                await window.sendAccountPasswordReset(account.email);
+                showSuccess("Password reset email sent to " + account.email + ".");
+              } catch (error) {
+                if (notice) notice.textContent = error.message || "Could not send a password reset email.";
+              } finally {
+                resetButton.disabled = false;
+              }
+              return;
+            }
+            if (!window.confirm("Set a new password for " + (account.name || account.username || "this business owner") + "?")) return;
+            const nextPassword = window.prompt("Enter a new password (at least 8 characters):");
+            if (nextPassword === null) return;
+            if (nextPassword.length < 8) {
+              if (notice) notice.textContent = "Passwords must be at least 8 characters.";
+              return;
+            }
+            const confirmPassword = window.prompt("Re-enter the new password to confirm:");
+            if (confirmPassword === null) return;
+            if (confirmPassword !== nextPassword) {
+              if (notice) notice.textContent = "Passwords do not match.";
+              return;
+            }
+            const localAccount = getState().users.find(function (item) {
+              return item.uid === account.uid || item.id === account.id || (item.email && item.email.toLowerCase() === String(account.email || "").toLowerCase());
+            });
+            if (!localAccount) {
+              if (notice) notice.textContent = "This demo account is no longer available on this device.";
+              return;
+            }
+            localAccount.password = nextPassword;
+            persistState();
+            if (notice) notice.textContent = "Password updated for " + (account.name || account.username || "the business owner") + ".";
+          });
+          actionsCell.appendChild(resetButton);
+        } else {
+          actionsCell.textContent = "—";
+        }
+        row.append(identity, role, accessCell, lastCell, status, actionsCell);
         list.appendChild(row);
       });
     }
@@ -1944,6 +2029,7 @@
         const provisioned = await provisionAuthAccount(account);
         if (!provisioned.ok) throw new Error(provisioned.error);
         account.uid = provisioned.uid || "";
+        delete account.password;
         const businessId = businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + makeId().slice(0, 6);
         const business = {
           id: businessId,
@@ -1970,7 +2056,7 @@
         persistState();
         managedForm.reset();
         managedError.hidden = true;
-        showSuccess(account.uid ? "Business Owner account and first business created." : "Business Owner account created in this browser demo.");
+        showSuccess("Business Owner account and first business created.");
         managedAccountsLoaded = false;
         await renderManagedOwners(true);
       } catch (error) {
@@ -2035,9 +2121,7 @@
       document.getElementById("ownerPasswordInput").type = "password";
       document.getElementById("ownerConfirmPasswordInput").type = "password";
       renderOwnerAdmins();
-      showSuccess(result.account.uid
-        ? "Admin account created and saved to the shared account database: @" + result.account.username
-        : "Admin demo account created on this browser: @" + result.account.username + ". Sign in with Firebase as a Team Admin to create a cloud account.");
+      showSuccess("Admin account created and saved to the shared account database: @" + result.account.username);
     });
 
     showOwnerView(sessionStorage.getItem("inventoryOwnerActiveView") || "ownerRegistrationView");
@@ -2056,6 +2140,7 @@
   function initLogin() {
     const form = document.getElementById("loginForm");
     if (!form) return;
+    getState(); // discard legacy browser-only account/password records
     const username = document.getElementById("loginEmail");
     const password = document.getElementById("loginPassword");
     const show = document.getElementById("loginShowPassword");
@@ -2080,8 +2165,11 @@
         ? "Staff sign in"
         : isOwner ? "Business owner sign in" : "Team Admin sign in";
       document.querySelector(".login-intro").textContent = isStaff
-        ? "Sign in with the staff username and password assigned by your administrator."
+        ? "Sign in with the email and password assigned by your administrator."
         : isOwner ? "Sign in to manage your business and its stores." : "Sign in to manage the Town Mart workspace.";
+      const identifierLabel = document.querySelector('label[for="loginEmail"]');
+      if (identifierLabel) identifierLabel.textContent = "Email address";
+      username.placeholder = "Enter your account email";
       submitLabel.textContent = role === "Admin" ? "TEAM ADMIN LOGIN" : isStaff ? "STAFF LOGIN" : "BUSINESS OWNER LOGIN";
       error.hidden = true;
     }
@@ -2105,8 +2193,6 @@
       submit.disabled = true;
       submitLabel.textContent = "SIGNING IN...";
       error.hidden = true;
-
-      // Firebase Auth path: sign in with the entered email/password.
       if (
         window.auth &&
         typeof window.signInWithEmailAndPassword === "function"
@@ -2117,14 +2203,7 @@
           password.value
         )
           .then(function (firebaseUser) {
-            return loadRemoteAccount(firebaseUser).then(function (remote) {
-              const identifier = String(firebaseUser.email || "").toLowerCase();
-              const local = getState().users.find(function (item) {
-                return String(item.email || "").toLowerCase() === identifier;
-              });
-              if (!remote) remoteAccountMode = false;
-              openSession(remote || local);
-            });
+            return loadRemoteAccount(firebaseUser).then(openSession);
           })
           .catch(function (signInError) {
             if (signInError && signInError.__profileLookupFailed) {
@@ -2140,14 +2219,20 @@
               );
               return;
             }
-            // Firebase rejected the credentials -> fall back to the
-            // built-in demo login below.
-            remoteAccountMode = false;
-            legacyLogin();
+            const code = signInError && signInError.code;
+            if (code === "auth/unauthorized-domain") {
+              showLoginError("This domain is not authorized for Firebase sign-in. Add it under Firebase Console → Authentication → Settings → Authorized domains.");
+            } else if (code === "auth/network-request-failed") {
+              showLoginError("Could not reach Firebase. Check your connection and try again.");
+            } else if (code === "auth/operation-not-allowed") {
+              showLoginError("Email and password sign-in is disabled. Enable Email/Password in Firebase Authentication settings.");
+            } else {
+              showLoginError("Email or password is incorrect, or the account has not been set up in Firebase. Contact a Town Mart Team Admin if you need help.");
+            }
           });
         return;
       }
-      legacyLogin();
+      showLoginError("Firebase Authentication is unavailable. Reload the page or contact a Town Mart Team Admin.");
     });
 
     // Pulls the Firestore profile for a Firebase user that this device has
@@ -2221,7 +2306,6 @@
             name: profile.name || "",
             email: profile.email || email,
             photo: profile.photo || "",
-            password: null,
             role:
               profile.role === "Admin"
                 ? "Admin"
@@ -2264,14 +2348,16 @@
     }
 
     // Creates the app session for a validated user and redirects to the
-    // dashboard. Shared by the Firebase path and the demo login path.
+    // dashboard from a verified Firebase profile.
     function openSession(user) {
       if (!user) {
         showLoginError(
-          "This email is registered with Firebase, but no Town Mart account " +
-            "exists for it yet. Create the account from the Team Panel or " +
-            "the Accounts panel first."
+          "Firebase accepted this email, but its Town Mart account profile is missing. Ask a Team Admin to finish account setup."
         );
+        return;
+      }
+      if (!user.uid || user.uid !== window.auth?.currentUser?.uid) {
+        showLoginError("This account profile does not match the signed-in Firebase account. Contact a Town Mart Team Admin.");
         return;
       }
       if (user.active === false) {
@@ -2307,48 +2393,6 @@
       );
     }
 
-    function legacyLogin() {
-      remoteAccountMode = false;
-      const identifier = username.value.trim().toLowerCase();
-      const user = getState().users.find(function (item) {
-        // Accept either the username or the email address, so accounts
-        // created with an email can still be opened without Firebase.
-        return (
-          (item.username || "").toLowerCase() === identifier ||
-          String(item.email || "").toLowerCase() === identifier
-        );
-      });
-      if (!user || user.password !== password.value) {
-        error.textContent =
-          user && user.active === false
-            ? "This account is disabled. Contact the admin."
-            : "Incorrect username or password";
-        error.hidden = false;
-        submit.disabled = false;
-        submitLabel.textContent = loginRole.toUpperCase() + " LOGIN";
-        password.value = "";
-        return;
-      }
-      if (
-        user.role !== loginRole
-      ) {
-        error.textContent =
-          "This account is not a " + (loginRole === "Owner" ? "business owner" : loginRole.toLowerCase()) + " account. Choose the matching sign-in option.";
-        error.hidden = false;
-        submit.disabled = false;
-        submitLabel.textContent = loginRole.toUpperCase() + " LOGIN";
-        password.value = "";
-        return;
-      }
-      if (user.active === false) {
-        error.textContent = "This account is disabled. Contact the admin.";
-        error.hidden = false;
-        submit.disabled = false;
-        submitLabel.textContent = loginRole.toUpperCase() + " LOGIN";
-        return;
-      }
-      openSession(user);
-    }
   }
 
   function protectRoute() {
@@ -2481,8 +2525,10 @@
       logout.type = "button";
       logout.className = "button button-soft logout-button";
       logout.textContent = "Log out";
-      logout.addEventListener("click", function () {
+      logout.addEventListener("click", async function () {
         appendAction("LOGOUT", "Signed out", user);
+        try { await window.signOutCurrentAccount?.(); }
+        catch (error) { console.error("Could not sign out of Firebase:", error); }
         try {
           localStorage.removeItem(sessionKey);
         } catch (error) {
@@ -5445,9 +5491,7 @@
       updateBusinessControls();
       renderBusinessList();
       renderBusinessOwners();
-      notify(result.account.uid
-        ? "Business owner account created. They can add more businesses in Settings."
-        : "Local demo owner created on this browser. Sign in with Firebase as a Team Admin to sync the account.");
+      notify("Business owner account created. They can add more businesses in Settings.");
     });
     document
       .getElementById("addBusinessButton")
@@ -5782,15 +5826,20 @@
   const firebaseExpected = Array.from(document.scripts).some(function (script) {
     return script.type === "module" && script.src.includes("firebase.js");
   });
-  if (!firebaseExpected || window.townMartFirebaseReady) {
-    bootApplication();
-  } else {
-    let booted = false;
-    const start = function () {
-      if (booted) return;
-      booted = true;
+  let booted = false;
+  const start = function () {
+    if (booted) return;
+    booted = true;
+    Promise.resolve(window.townMartAuthReady).catch(function (error) {
+      console.error("Firebase Authentication initialization failed:", error);
+    }).finally(function () {
+      initializeAppearance();
       bootApplication();
-    };
+    });
+  };
+  if (!firebaseExpected || window.townMartFirebaseReady) {
+    start();
+  } else {
     window.addEventListener("townmart-firebase-ready", start, { once: true });
     window.setTimeout(start, 3000);
   }
