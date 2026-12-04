@@ -10,7 +10,7 @@ Town Mart is a browser-based inventory system. Firebase Authentication is the so
 4. Sign in with the account email and password. Team Admin sign-in is available only through the internal `team-login.html` route, which is not linked from customer pages.
 5. After signing in as a Team Admin, open the code-gated **Admin Panel** (`owner.html`) to register business-owner accounts and monitor accounts. Business Owners use **Owner Panel** (`admin-panel.html`) for their stores. A code-gate unlock alone does not create an authenticated Firebase session.
 
-There are no seeded sign-in credentials. Browser-only/demo accounts are not accepted or created.
+For demonstrations, the Business owner sign-in accepts `adminTM` / `adminadmin123` on any host. This browser-only demo opens the Town Mart business and keeps changes in the current browser; it does not write to shared Firebase data. Do not use it for a real business. Other accounts require Firebase Authentication.
 
 Staff routes are `StaffDashboard.html`, `StaffRequest.html`, and `StaffSettings.html`. They require a signed-in Staff or Manager account. Team Admin and Business Owner accounts open the business workspace; staff accounts open their staff dashboard after login. Direct access to a protected route without a session redirects to `index.html`.
 

@@ -16,6 +16,15 @@
   const stateKey = "inventoryPrototypeData";
   const sessionKey = "inventoryPrototypeSession";
   const ownerUnlockKey = "inventoryOwnerUnlocked";
+  const localDemoOwner = {
+    id: "admin-tm",
+    username: "adminTM",
+    name: "Admin Name",
+    email: "admin@townmart.com",
+    role: "Owner",
+    active: true,
+    businessIds: ["townmart"],
+  };
   let memoryState = null;
   let memorySession = null;
   let memoryBusinessId = "townmart";
@@ -358,8 +367,11 @@
 
   function getCurrentUser() {
     const authUser = window.auth?.currentUser;
-    if (!authUser) return null;
     const session = readSession();
+    if (session?.demoAccount === "adminTM") {
+      return { ...localDemoOwner };
+    }
+    if (!authUser) return null;
     if (!session) return null;
     const user = getState().users.find(function (item) {
       return item.id === session.userId && item.uid === authUser.uid && item.active !== false;
@@ -2166,10 +2178,10 @@
         : isOwner ? "Business owner sign in" : "Team Admin sign in";
       document.querySelector(".login-intro").textContent = isStaff
         ? "Sign in with the email and password assigned by your administrator."
-        : isOwner ? "Sign in to manage your business and its stores." : "Sign in to manage the Town Mart workspace.";
+        : isOwner ? "Sign in to manage your business and its stores. Demo: adminTM / adminadmin123." : "Sign in to manage the Town Mart workspace.";
       const identifierLabel = document.querySelector('label[for="loginEmail"]');
-      if (identifierLabel) identifierLabel.textContent = "Email address";
-      username.placeholder = "Enter your account email";
+      if (identifierLabel) identifierLabel.textContent = isOwner ? "Email address or demo username" : "Email address";
+      username.placeholder = isOwner ? "Enter email or adminTM" : "Enter your account email";
       submitLabel.textContent = role === "Admin" ? "TEAM ADMIN LOGIN" : isStaff ? "STAFF LOGIN" : "BUSINESS OWNER LOGIN";
       error.hidden = true;
     }
@@ -2193,6 +2205,24 @@
       submit.disabled = true;
       submitLabel.textContent = "SIGNING IN...";
       error.hidden = true;
+      if (
+        loginRole === "Owner" &&
+        username.value.trim().toLowerCase() === "admintm" &&
+        password.value === "adminadmin123"
+      ) {
+        memorySession = { userId: localDemoOwner.id, demoAccount: "adminTM", createdAt: new Date().toISOString() };
+        memoryBusinessId = localDemoOwner.businessIds[0];
+        try {
+          localStorage.setItem(sessionKey, JSON.stringify(memorySession));
+          localStorage.setItem("inventoryActiveBusiness", memoryBusinessId);
+        } catch (storageError) {
+          persistTabFallback();
+        }
+        appendAction("LOGIN", "Signed in to local demo", localDemoOwner);
+        persistState();
+        location.replace("dashboard.html");
+        return;
+      }
       if (
         window.auth &&
         typeof window.signInWithEmailAndPassword === "function"
