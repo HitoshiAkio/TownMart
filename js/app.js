@@ -20,7 +20,7 @@
     id: "admin-tm",
     username: "adminTM",
     name: "Admin Name",
-    email: "admin@townmart.com",
+    email: "adminTM@gmail.com",
     role: "Owner",
     active: true,
     businessIds: ["townmart"],
@@ -2178,7 +2178,7 @@
         : isOwner ? "Business owner sign in" : "Team Admin sign in";
       document.querySelector(".login-intro").textContent = isStaff
         ? "Sign in with the email and password assigned by your administrator."
-        : isOwner ? "Sign in to manage your business and its stores. Demo: adminTM / adminadmin123." : "Sign in to manage the Town Mart workspace.";
+        : isOwner ? "Sign in to manage your business and its stores. Demo: adminTM@gmail.com / adminadmin123." : "Sign in to manage the Town Mart workspace.";
       const identifierLabel = document.querySelector('label[for="loginEmail"]');
       if (identifierLabel) identifierLabel.textContent = isOwner ? "Email address or demo username" : "Email address";
       username.placeholder = isOwner ? "Enter email or adminTM" : "Enter your account email";
@@ -2207,7 +2207,7 @@
       error.hidden = true;
       if (
         loginRole === "Owner" &&
-        username.value.trim().toLowerCase() === "admintm" &&
+        ["admintm", "admintm@gmail.com"].includes(username.value.trim().toLowerCase()) &&
         password.value === "adminadmin123"
       ) {
         memorySession = { userId: localDemoOwner.id, demoAccount: "adminTM", createdAt: new Date().toISOString() };
