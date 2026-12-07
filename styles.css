@@ -1313,16 +1313,18 @@ select {
   gap: 8px;
 }
 .business-setting-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px 112px 88px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-height: 56px;
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fffaf4;
 }
+.business-setting-row > div { min-width: 0; }
+.business-setting-row > .button { width: 100%; min-height: 38px; white-space: nowrap; }
 .business-setting-row > div {
   display: grid;
   gap: 4px;
@@ -6090,3 +6092,8 @@ html[data-theme="dark"] .sidebar-label,
 html[data-theme="dark"] .admin-profile-summary small,
 html[data-theme="dark"] .sidebar-back-link { color: #e0ccb2; }
 html[data-theme="dark"] .sidebar-back-link { border-color: #70512f; }
+
+@media (max-width: 600px) {
+  .business-setting-row { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .business-setting-row > .button { min-width: 0; padding-inline: 8px; font-size: 10px; }
+}
