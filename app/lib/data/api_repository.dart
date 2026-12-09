@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/models.dart';
+import 'store/store_contract.dart';
+import 'store/store_io.dart'
+    if (dart.library.js_interop) 'store/store_web.dart' as kv_store;
 import 'repository.dart';
 
 /// HTTP implementation of [InventoryRepository].
@@ -33,6 +36,7 @@ class ApiRepository implements InventoryRepository {
   final http.Client _client;
 
   String? _token;
+  final KeyValueStore _sessionStore = kv_store.createStore();
   AppData _data = AppData();
   User? _currentUser;
   String _activeBusinessId = 'townmart';
@@ -98,20 +102,39 @@ class ApiRepository implements InventoryRepository {
 
   @override
   Future<void> initialize() async {
+    await _sessionStore.init();
+    _token = _sessionStore.read('townmart_api_token');
     await _refreshAll();
   }
 
   Future<void> _refreshAll() async {
+    if (_token == null || _token!.isEmpty) {
+      _currentUser = null;
+      _data.businesses = {};
+      _data.users = [];
+      return;
+    }
     try {
       final me = await _get('/api/auth/me');
-      _token ??= me['token'] as String?;
       final userJson = me['user'] as Map<String, dynamic>?;
       if (userJson != null) _currentUser = User.fromJson(userJson);
+      final businessIds = _currentUser?.businessIds ?? const <String>[];
+      _activeBusinessId = me['activeBusinessId'] as String? ??
+          (businessIds.isNotEmpty ? businessIds.first : 'townmart');
     } catch (_) {
       _currentUser = null;
+      _token = null;
+      await _sessionStore.remove('townmart_api_token');
+      _data.businesses = {};
+      _data.users = [];
+      return;
     }
     await _refreshBusinesses();
-    await _refreshAccounts();
+    if (_currentUser?.role == 'Admin' || _currentUser?.role == 'Owner') {
+      await _refreshAccounts();
+    } else {
+      _data.users = [];
+    }
     if (_currentUser != null) await _refreshActiveBusinessData();
   }
 
@@ -165,6 +188,7 @@ class ApiRepository implements InventoryRepository {
       'role': role,
     });
     _token = body['token'] as String?;
+    if (_token != null) await _sessionStore.write('townmart_api_token', _token!);
     final user = User.fromJson(body['user'] as Map<String, dynamic>);
     _currentUser = user;
     _activeBusinessId = user.businessIds.isNotEmpty
@@ -182,11 +206,37 @@ class ApiRepository implements InventoryRepository {
       // Clearing the local session must never fail.
     }
     _token = null;
+    await _sessionStore.remove('townmart_api_token');
     _currentUser = null;
   }
 
   @override
+  Future<void> forgotPassword({
+    required String email,
+    required String username,
+    required String newPassword,
+  }) async {
+    await _post('/api/auth/forgot-password', {
+      'email': email.trim(),
+      'username': username.trim(),
+      'newPassword': newPassword,
+    });
+  }
+
+  @override
+  Future<void> changeOwnPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _post('/api/auth/change-password', {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+  }
+
+  @override
   Future<void> setActiveBusiness(String businessId) async {
+    await _post('/api/session/business', {'businessId': businessId});
     _activeBusinessId = businessId;
     await _refreshActiveBusinessData();
   }
@@ -297,6 +347,22 @@ class ApiRepository implements InventoryRepository {
   }
 
   @override
+  Future<int> removeExpiredStockBatch(
+    String productId, {
+    String? batchId,
+  }) async {
+    final now = DateTime.now();
+    final today =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final res = await _post('/api/products/$productId/remove-expired', {
+      'batchId': batchId ?? '',
+      'today': today,
+    });
+    await _refreshActiveBusinessData();
+    return (res['removedQuantity'] as num?)?.toInt() ?? 0;
+  }
+
+  @override
   Future<void> moveCatalogStock(
     String productId,
     int quantity,
@@ -398,7 +464,7 @@ class ApiRepository implements InventoryRepository {
 
   @override
   Future<void> saveProfile(Profile profile) async {
-    await _patch('/api/me', profile.toJson());
+    await _patch('/api/profile', profile.toJson());
     _data.profile = profile;
   }
 
@@ -416,8 +482,7 @@ class ApiRepository implements InventoryRepository {
 
   @override
   Future<void> resetDemoData() async {
-    await _post('/api/demo/reset', const {});
-    await _refreshAll();
+    throw InventoryException('Demo reset is not available for the shared Cloudflare database.');
   }
 
   /// Releases the underlying HTTP client.

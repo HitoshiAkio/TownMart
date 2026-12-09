@@ -5,19 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#d7d8ce" />
     <title>Town Mart | History</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=townmart-ui-20261209" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/firebase.js?v=9"></script>
-    <script src="js/app.js" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=townmart-ui-20261209"></script>
+    <script src="js/app.js?v=townmart-ui-20261209" defer></script>
   </head>
   <body class="app-body" data-page="history">
     <div class="app-frame history-frame">
       <header class="app-header">
-        <a class="brand" id="historyBrandLink" href="dashboard.html"
-          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        <a
+          class="nav-pill profile-pill profile-link header-profile-brand"
+          id="historyProfileLink"
+          href="admin-panel.html#settingsView"
+          aria-label="Open profile settings"
+          ><span class="profile-avatar" id="historyHeaderAvatar">A</span><span class="profile-business-copy"><strong id="headerProfileName">Account</strong><small id="headerBusinessName">Business</small></span></a
         >
         <nav class="main-nav" aria-label="Main navigation">
-          <a class="nav-pill" href="dashboard.html">Inventory</a>
+          <a class="nav-pill" href="dashboard.html">Dashboard</a>
           <a class="nav-pill" id="historyPanelNavLink" href="admin-panel.html"
             >Owner Panel</a
           >
@@ -25,21 +29,7 @@
             >Checkouts</a
           >
           <a class="nav-pill" id="historyProductNavLink" href="products.html"
-            >Product</a
-          >
-          <a
-            class="nav-pill active"
-            id="historyCurrentNavLink"
-            href="history.html"
-            aria-current="page"
-            >History</a
-          >
-          <a
-            class="nav-pill profile-pill profile-link"
-            id="historyProfileLink"
-            href="admin-panel.html#settingsView"
-            aria-label="Open profile settings"
-            ><span class="profile-avatar" id="historyHeaderAvatar">A</span></a
+            >On Display</a
           >
         </nav>
       </header>
@@ -51,6 +41,7 @@
               <h1 id="historyHeading">HISTORY</h1>
             </div>
             <div class="history-filters">
+              <button class="button button-soft" id="historyDownloadButton" type="button">Download Excel</button>
               <label class="visually-hidden" for="historySearchInput"
                 >Search history</label
               ><input
@@ -71,7 +62,8 @@
               </select>
               <label class="visually-hidden" for="historyDateFrom"
                 >Filter by date</label
-              ><input id="historyDateFrom" type="date" aria-label="Filter by date" />
+              ><label class="date-range-field" for="historyDateFrom">Start date<input id="historyDateFrom" type="date" aria-label="Start date" /></label>
+              <label class="date-range-field" for="historyDateTo">End date<input id="historyDateTo" type="date" aria-label="End date" /></label>
             </div>
           </div>
           <div class="empty-history" id="emptyHistory">

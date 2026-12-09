@@ -1,4 +1,4 @@
-const CACHE_NAME = "townmart-shell-v21";
+const CACHE_NAME = "townmart-shell-v48";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -10,9 +10,14 @@ const SHELL_FILES = [
   "./assets/townmart-app-icon-512.png",
   "./assets/sleepydevs-coding-cat-logo.png",
   "./js/app.js",
-  "./js/firebase.js",
+  "./js/cloudflare-client.js",
   "./js/mock-data.js",
   "./dashboard.html",
+  "./admin-panel.html",
+  "./history.html",
+  "./StaffDashboard.html",
+  "./StaffRequest.html",
+  "./StaffSettings.html",
   "./products.html",
   "./checkout.html",
   "./owner.html",
@@ -38,12 +43,16 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
-  if (request.mode === "navigate") {
+  const url = new URL(request.url);
+  const isCodeAsset = /\.(js|css|html)$/i.test(url.pathname);
+  if (request.mode === "navigate" || isCodeAsset) {
     event.respondWith(fetch(request).then((response) => {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+      }
       return response;
-    }).catch(async () => (await caches.match(request)) || caches.match(scopeUrl("./index.html"))));
+    }).catch(async () => (await caches.match(request)) || (request.mode === "navigate" ? caches.match(scopeUrl("./index.html")) : Response.error())));
     return;
   }
   event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
@@ -53,4 +62,12 @@ self.addEventListener("fetch", (event) => {
     }
     return response;
   })));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    const existing = windows.find((client) => new URL(client.url).origin === self.location.origin);
+    if (existing) return existing.focus();
+    return clients.openWindow("./dashboard.html");
+  }));
 });

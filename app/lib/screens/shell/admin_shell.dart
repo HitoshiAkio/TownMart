@@ -100,19 +100,19 @@ class _AdminShellState extends State<AdminShell> {
           brandName: controller.activeBusiness.name,
           accent: controller.activeBusiness.accent,
           onBrandTap: () => _go(AdminPage.dashboard),
-          navItems: const ['Panel', 'Checkouts', 'Product', 'History'],
+          navItems: const ['Dashboard', 'Owner Panel', 'Checkouts', 'On Display'],
           selectedIndex: switch (_page) {
-            AdminPage.panel => 0,
-            AdminPage.checkout => 1,
-            AdminPage.products => 2,
-            AdminPage.history => 3,
-            AdminPage.dashboard => -1,
+            AdminPage.dashboard => 0,
+            AdminPage.panel => 1,
+            AdminPage.checkout => 2,
+            AdminPage.products => 3,
+            AdminPage.history => 1,
           },
           onSelect: (index) => _go(const [
+            AdminPage.dashboard,
             AdminPage.panel,
             AdminPage.checkout,
             AdminPage.products,
-            AdminPage.history,
           ][index]),
           onProfile: () => _openPanel(PanelSection.settings),
           avatar: Avatar(
@@ -213,20 +213,35 @@ class _AdminShellState extends State<AdminShell> {
           _sidebarButton('♙', 'Accounts', PanelSection.accounts, navStyle),
           _sidebarButton('◉', 'Requests', PanelSection.requests, navStyle),
           _sidebarButton('⚙', 'Settings', PanelSection.settings, navStyle),
-          _sidebarButton('▥', 'Reports', PanelSection.reports, navStyle),
+          _sidebarButton('▥', 'Sales', PanelSection.reports, navStyle),
           const Spacer(),
-          InkWell(
-            onTap: () => _go(AdminPage.dashboard),
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.only(left: 8, right: 8, top: 13, bottom: 3),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: Color(0xFFbc5e12))),
-              ),
-              child: const Text(
-                '← Back to inventory',
-                style: TextStyle(fontSize: 10, color: Color(0xFFffe5ca)),
+          Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            child: InkWell(
+              onTap: controller.logout,
+              borderRadius: BorderRadius.circular(9),
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 38),
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: Color(0xFFbc5e12))),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.logout, size: 15, color: Colors.white),
+                    SizedBox(width: 10),
+                    Text(
+                      'Log out',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -373,7 +388,6 @@ class _AdminShellState extends State<AdminShell> {
         showAppToast(context, 'Switched to ${controller.activeBusiness.name}');
       },
       onConfirmSwitch: (businessId) => _confirmSwitch(controller),
-      onLogout: controller.logout,
     );
   }
 

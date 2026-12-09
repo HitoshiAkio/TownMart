@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/categories.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../data/repository.dart';
@@ -16,6 +17,7 @@ class CheckoutCart extends ChangeNotifier {
   int get lineCount => quantities.length;
   int get unitCount =>
       quantities.values.fold<int>(0, (sum, quantity) => sum + quantity);
+  int get count => unitCount;
   bool get isEmpty => quantities.isEmpty;
 
   void changed() => notifyListeners();
@@ -287,14 +289,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     value: '',
                     child: Text('All categories'),
                   ),
-                  for (final category in const [
-                    'Food',
-                    'Drinks',
-                    'Grocery',
-                    'Household',
-                    'Personal care',
-                    'Other',
-                  ])
+                  for (final category in kProductCategories)
                     DropdownMenuItem(value: category, child: Text(category)),
                 ],
                 onChanged: (value) => setState(() => _category = value ?? ''),

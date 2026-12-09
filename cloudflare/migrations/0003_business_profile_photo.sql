@@ -1,0 +1,1 @@
+ALTER TABLE businesses ADD COLUMN photo TEXT NOT NULL DEFAULT '';

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/categories.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../core/expiry.dart';
@@ -342,14 +343,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           width: 110,
           items: [
             const DropdownMenuItem(value: '', child: Text('Categories')),
-            for (final category in const [
-              'Food',
-              'Drinks',
-              'Grocery',
-              'Household',
-              'Personal care',
-              'Other',
-            ])
+            for (final category in kProductCategories)
               DropdownMenuItem(value: category, child: Text(category)),
           ],
           onChanged: (value) => setState(() => _category = value ?? ''),
@@ -750,14 +744,7 @@ class _ProductDialogState extends State<ProductDialog> {
                               value: '',
                               child: Text('Choose category'),
                             ),
-                            for (final category in const [
-                              'Food',
-                              'Drinks',
-                              'Grocery',
-                              'Household',
-                              'Personal care',
-                              'Other',
-                            ])
+                            for (final category in kProductCategories)
                               DropdownMenuItem(
                                 value: category,
                                 child: Text(category),
@@ -823,13 +810,19 @@ class _ProductDialogState extends State<ProductDialog> {
                             ),
                           ],
                         ),
-                        if (!_editing) ...[
+                        if (!_editing && !isOtherCategory(_category)) ...[
                           const SizedBox(height: 12),
                           ExpiryDateField(
                             value: _expiryDate,
-                            label: 'Expiry date for starting stock',
+                            label: 'Expiry date for starting stock (optional)',
                             onChanged: (date) =>
                                 setState(() => _expiryDate = date),
+                          ),
+                        ] else if (!_editing && isOtherCategory(_category)) ...[
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Automatic no expiry: products categorized under Other do not require an expiry date.',
+                            style: TextStyle(fontSize: 11, color: AppColors.muted),
                           ),
                         ],
                       ],

@@ -4,71 +4,61 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#d7d8ce" />
-    <title>Town Mart | QRCheckoutOption</title>
-    <link rel="stylesheet" href="styles.css?v=design-refresh-20261205" />
+    <title>Town Mart | Dashboard</title>
+    <link rel="stylesheet" href="styles.css?v=townmart-ui-20261209" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/firebase.js?v=9"></script>
-    <script src="js/app.js?v=expiry-watch-2" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=townmart-ui-20261209"></script>
+    <script src="js/app.js?v=townmart-ui-20261209" defer></script>
   </head>
   <body class="app-body" data-page="inventory">
     <div class="app-frame">
       <header class="app-header">
-        <a class="brand" id="dashboardBrandLink" href="dashboard.html"
-          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        <a
+          class="nav-pill profile-pill profile-link header-profile-brand"
+          id="profileLink"
+          href="admin-panel.html#settingsView"
+          aria-label="Open profile settings"
+          ><span class="profile-avatar" id="headerAvatar">A</span><span class="profile-business-copy"><strong id="headerProfileName">Account</strong><small id="headerBusinessName">Business</small></span></a
         >
         <nav class="main-nav" aria-label="Main navigation">
-          <a class="nav-pill active" href="dashboard.html" aria-current="page">Inventory</a>
-          <a class="nav-pill" id="panelNavLink" href="admin-panel.html"
-            >Owner Panel</a
-          >
-          <a class="nav-pill" id="checkoutNavLink" href="checkout.html"
-            >Checkouts</a
-          >
-          <a class="nav-pill" id="productNavLink" href="products.html"
-            >Product</a
-          >
-          <a class="nav-pill" id="historyNavLink" href="history.html"
-            >History</a
-          >
-          <a
-            class="nav-pill profile-pill profile-link"
-            id="profileLink"
-            href="admin-panel.html#settingsView"
-            aria-label="Open profile settings"
-            ><span class="profile-avatar" id="headerAvatar">A</span></a
-          >
+          <a class="nav-pill active" href="dashboard.html" aria-current="page">Dashboard</a>
+          <a class="nav-pill" id="panelNavLink" href="admin-panel.html">Owner Panel</a>
+          <a class="nav-pill" id="checkoutNavLink" href="checkout.html">Checkouts</a>
+          <a class="nav-pill" id="productNavLink" href="products.html">On Display</a>
         </nav>
       </header>
 
       <main class="dashboard-content">
-        <section class="dashboard-overview" aria-label="Inventory overview">
-          <div class="overview-stat">
-            <span class="stat-number" id="stockUnitCount">0</span
-            ><span class="stat-caption">Units<br />in stock</span
-            ><span class="stat-bars" aria-hidden="true"
-              ><i></i><i></i><i></i><i></i
-            ></span>
-          </div>
-          <div class="low-stock-placeholder" id="inventoryNotice">
-            <div class="placeholder-icon" aria-hidden="true">✓</div>
-            <div>
-              <strong id="inventoryNoticeTitle">Expiry watch is clear</strong
-              ><small id="inventoryNoticeText"
-                >No active stock is nearing expiry or missing an expiry date.</small
-              >
-            </div>
-            <button class="button button-soft expiry-reminder-enable" id="enableExpiryReminders" type="button">Turn on browser alerts</button>
-          </div>
+        <section class="dashboard-quick-row stock-watch-strip" aria-label="Stock watch alerts and team requests">
+          <button class="stock-alert-pill expiry-priority-card" id="expiryPriorityCard" type="button" aria-label="Open products nearing expiry">
+            <span class="expiry-priority-layers" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="stock-alert-copy"><small>STOCK WATCH</small><strong id="expiryPriorityTitle">Nearing Expiry</strong><span id="expiryPrioritySummary">All stock in date</span></span>
+            <span class="alert-count-circle" id="expiryAlertCount">0</span>
+          </button>
+          <button class="stock-alert-pill running-out-card" id="runningOutAlertCard" type="button" aria-label="Open running out products">
+            <span class="stock-alert-copy"><small>STOCK WATCH</small><strong>Running Out</strong><span id="runningOutSummary">No low-stock items</span></span>
+            <span class="alert-count-circle is-warning" id="runningOutAlertCount">0</span>
+          </button>
+          <button class="stock-alert-pill out-of-stock-card" id="outOfStockAlertCard" type="button" aria-label="Open out of stock products">
+            <span class="stock-alert-copy"><small>STOCK WATCH</small><strong>Out of Stock</strong><span id="outOfStockSummary">All items in stock</span></span>
+            <span class="alert-count-circle is-danger" id="outOfStockAlertCount">0</span>
+          </button>
+          <a class="stock-alert-pill dashboard-request-card" id="dashboardRequestCard" href="admin-panel.html#requestsView">
+            <span class="stock-alert-copy"><small>TEAM INBOX</small><strong>Staff Requests</strong><span id="dashboardRequestSummary">No pending requests</span></span>
+            <b class="alert-count-circle is-accent" id="dashboardRequestCount">0</b>
+          </a>
         </section>
 
+        <div class="dashboard-workspace">
         <section class="inventory-section" aria-labelledby="inventoryHeading">
           <div class="section-title-row">
             <div>
-              <p class="eyebrow">Inventory</p>
-              <h1 id="inventoryHeading">
-                Inventory Options
+              <p class="eyebrow">STORE OVERVIEW</p>
+              <h1 id="inventoryHeading">Dashboard</h1>
+              <div class="inventory-count-label">
+                <span>Inventory</span>
                 <span class="count-badge" id="productCountBadge">0</span>
-              </h1>
+              </div>
             </div>
             <div class="inventory-tools">
               <label class="search-control"
@@ -79,17 +69,14 @@
                   placeholder="Search inventory"
                   aria-label="Search inventory"
               /></label>
-              <label class="visually-hidden" for="categoryFilterSelect"
-                >Filter by category</label
-              ><select id="categoryFilterSelect">
-                <option value="">Category</option>
-                <option>Food</option>
-                <option>Drinks</option>
-                <option>Grocery</option>
-                <option>Household</option>
-                <option>Personal care</option>
-                <option>Other</option>
-              </select>
+              <button
+                class="button button-primary with-icon"
+                id="openDashboardAddProductButton"
+                type="button"
+              >
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                <span>Add Products</span>
+              </button>
               <button
                 class="button button-soft"
                 id="multiSelectButton"
@@ -97,6 +84,14 @@
                 aria-pressed="false"
               >
                 Select items
+              </button>
+              <button
+                class="button button-soft"
+                id="deductStockSelectedButton"
+                type="button"
+                disabled
+              >
+                Deduct Stock <span id="selectedDeductCount">0</span>
               </button>
               <button
                 class="button button-remove"
@@ -108,6 +103,7 @@
               </button>
             </div>
           </div>
+          <div class="category-shortcuts dashboard-category-shortcuts" id="dashboardCategoryShortcuts" role="group" aria-label="Product category shortcuts"></div>
           <div class="selection-tools" id="selectionTools" hidden></div>
           <div class="empty-inventory" id="emptyInventory">
             <div class="empty-shelf" aria-hidden="true">
@@ -116,23 +112,45 @@
             </div>
             <h2>No products yet</h2>
             <p>
-              Products will appear here after you add them on the Product page.
+              Add your first product to inventory to get started.
             </p>
-            <a
-              class="button button-primary"
+            <button
+              class="button button-primary with-icon"
               id="emptyAddProductButton"
-              href="products.html"
-              >+ Go to Products</a
+              type="button"
             >
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              <span>Add Products</span>
+            </button>
           </div>
           <div
-            class="inventory-grid"
+            class="inventory-grid shopee-grid"
             id="inventoryGrid"
             aria-live="polite"
           ></div>
+          <div class="pagination-bar" id="inventoryPagination" hidden></div>
         </section>
+        <aside class="dashboard-sales-panel is-compact-performance" id="salesReports" aria-labelledby="dashboardSalesHeading" tabindex="0" role="region">
+          <div class="dashboard-sales-head dashboard-sales-clickable" id="dashboardPerformanceTrigger" title="Open full Sales Overview">
+            <div><p class="eyebrow">PERFORMANCE</p><h2 id="dashboardSalesHeading">Sales</h2></div>
+            <span class="performance-open-chip">Open Sales ↗</span>
+          </div>
+          <div class="dashboard-sales-total dashboard-sales-clickable" id="dashboardSalesSummaryTrigger">
+            <small id="dashboardSalesRangeLabel">Weekly sales (Last 7 days)</small>
+            <strong id="dashboardSalesTotal">₱0.00</strong>
+            <span id="dashboardSalesOrders">0 orders</span>
+          </div>
+          <div class="dashboard-sales-period-tabs" id="dashboardSalesPeriodTabs" role="group" aria-label="Sales period">
+            <button type="button" class="dashboard-period-btn" data-dashboard-period="day" aria-pressed="false">Day</button>
+            <button type="button" class="dashboard-period-btn active" data-dashboard-period="week" aria-pressed="true">Weekly</button>
+            <button type="button" class="dashboard-period-btn" data-dashboard-period="month" aria-pressed="false">Monthly</button>
+          </div>
+          <div class="dashboard-sales-chart compact-chart" id="dashboardSalesChart" aria-label="Sales chart"></div>
+          <div class="dashboard-top-products" id="dashboardTopProducts"><h3>Top products</h3></div>
+        </aside>
+        </div>
         <footer class="app-footer">
-          Town Mart <span>•</span> Inventory
+          <span class="footer-business-name">Town Mart</span> <span>•</span> Inventory
         </footer>
       </main>
     </div>
@@ -146,8 +164,7 @@
         <span class="confirm-icon" aria-hidden="true">!</span>
         <h2 id="removeConfirmHeading">Remove selected products?</h2>
         <p id="removeConfirmText">
-          This action removes the selected products from this browser's demo
-          inventory.
+          This action removes the selected products from your store inventory.
         </p>
         <div class="dialog-actions">
           <button
@@ -172,12 +189,12 @@
         <div class="dialog-heading">
           <div>
             <p class="eyebrow">STOCK TRANSFER</p>
-            <h2 id="moveToProductsHeading">Move stock to Products</h2>
+            <h2 id="moveToProductsHeading">Move stock to On Display</h2>
           </div>
           <button class="dialog-close" id="closeMoveToProductsButton" type="button" aria-label="Close">×</button>
         </div>
         <p class="stock-product-current" id="moveToProductsAvailable"></p>
-        <p class="form-note">Only the selected units move to Products / checkout. Total stock stays the same.</p>
+        <p class="form-note">Only the selected units move to On Display / checkout. Total stock stays the same.</p>
         <label class="form-field" for="moveToProductsQuantity">Quantity to move<input id="moveToProductsQuantity" type="number" min="1" step="1" value="1" required /></label>
         <p class="form-message" id="moveToProductsError" role="alert"></p>
         <div class="dialog-actions">
@@ -187,6 +204,231 @@
       </form>
     </dialog>
 
-<div class="toast" id="appToast" role="status" aria-live="polite"></div>
+    <dialog class="app-dialog" id="inventoryAddStockDialog" aria-labelledby="inventoryAddStockHeading">
+      <form class="dialog-form" id="inventoryAddStockForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">STOCK MANAGEMENT</p>
+            <h2 id="inventoryAddStockHeading">Add stock</h2>
+          </div>
+          <button class="dialog-close" id="closeInventoryAddStockButton" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="stock-product-current" id="inventoryAddStockCurrent"></p>
+        <p class="form-note">The new delivery is added to Inventory as its own batch. You can move units to On Display separately.</p>
+        <label class="form-field" for="inventoryAddStockQuantity">Quantity to add<input id="inventoryAddStockQuantity" type="number" min="1" step="1" value="1" required /></label>
+        <label class="form-field" for="inventoryAddStockLowStock">Low stock reminder level<input id="inventoryAddStockLowStock" type="number" min="0" max="10000" step="1" value="5" /></label>
+        <label class="form-field" for="inventoryAddStockExpiry" id="inventoryAddStockExpiryField">Expiry date for this batch (optional)<input id="inventoryAddStockExpiry" type="date" /></label>
+        <p class="form-note" id="inventoryAddStockNoExpiryNote" hidden>No expiry date is needed for items categorized under Other.</p>
+        <p class="form-message" id="inventoryAddStockError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="button button-cancel" id="cancelInventoryAddStockButton" type="button">Cancel</button>
+          <button class="button button-primary" id="saveInventoryAddStockButton" type="submit">Add stock</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog
+      class="app-dialog"
+      id="productDialog"
+      aria-labelledby="productDialogHeading"
+    >
+      <form class="dialog-form" id="productForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">STORE INVENTORY</p>
+            <h2 id="productDialogHeading">Add Product</h2>
+          </div>
+          <button
+            class="dialog-close"
+            id="closeProductDialogButton"
+            type="button"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <div class="product-form-layout">
+          <div class="photo-column">
+            <label class="photo-drop" for="productPhotoInput"
+              ><img
+                id="productPhotoPreview"
+                alt="Product photo preview"
+                hidden
+              /><span class="photo-plus" aria-hidden="true">+</span
+              ><span id="productPhotoHint">Add photo</span></label
+            ><input
+              class="visually-hidden"
+              id="productPhotoInput"
+              type="file"
+              accept="image/*"
+              capture="environment"
+            /><button
+              class="button button-soft reset-photo"
+              id="resetProductPhotoButton"
+              type="button"
+            >
+              ↻ Reset photo
+            </button>
+            <div class="defect-option-box">
+              <label class="defect-check-label" for="productDefectCheck">
+                <input
+                  type="checkbox"
+                  id="productDefectCheck"
+                  name="hasDefect"
+                />
+                <span>Broken / Defective product</span>
+              </label>
+              <div class="defect-description-wrap" id="productDefectDescriptionWrap" hidden>
+                <label class="form-field" for="productDefectDescription"
+                  >Defect description<textarea
+                    id="productDefectDescription"
+                    name="defectDescription"
+                    rows="3"
+                    maxlength="200"
+                    placeholder="Describe the defect or damage..."
+                  ></textarea></label
+                >
+              </div>
+            </div>
+          </div>
+          <div class="form-fields">
+            <label class="form-field" for="productNameInput"
+              >Product name<input
+                id="productNameInput"
+                name="name"
+                type="text"
+                list="productItemSuggestions"
+                placeholder="e.g. Fresh Milk"
+                required
+                maxlength="70" /><datalist id="productItemSuggestions"></datalist></label
+            >
+            <div class="item-suggestion-chips" id="productSuggestionChips" hidden></div>
+            <label class="form-field" for="productCategoryInput"
+              >Product category<select
+                id="productCategoryInput"
+                name="category"
+                required
+              >
+                <option value="">Choose category</option>
+                <option>Dairy and Eggs</option>
+                <option>Pasta</option>
+                <option>Beverages</option>
+                <option>Condiments &amp; Sauces</option>
+                <option>Cooking Essentials</option>
+                <option>Cleaning Supplies</option>
+                <option>Baby Products</option>
+                <option>Baking Supplies</option>
+                <option>Health and Wellness</option>
+                <option>Other</option>
+              </select></label
+            ><label class="form-field" for="productSubCategoryInput" id="productSubCategoryField"
+              >Sub-category (optional)<select
+                id="productSubCategoryInput"
+                name="subCategory"
+              >
+                <option value="">Choose sub-category</option>
+              </select></label
+            >
+            <div class="form-pair">
+              <label class="form-field" for="productQuantityInput"
+                >Starting Inventory quantity<input
+                  id="productQuantityInput"
+                  name="quantity"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="0"
+                  required /></label
+              ><label class="form-field" for="productPriceInput"
+                >Price (PHP)<input
+                  id="productPriceInput"
+                  name="price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  required
+              /></label>
+            </div>
+            <div class="form-pair">
+              <label class="form-field" for="productLowStockInput"
+                >Low stock reminder level<input
+                  id="productLowStockInput"
+                  name="lowStockThreshold"
+                  type="number"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  value="5"
+                  required /></label
+              ><label class="form-field" for="productExpiryDateInput" id="productExpiryField"
+                >Expiry date (optional)<input id="productExpiryDateInput" name="expiryDate" type="date" /></label>
+            </div>
+            <p class="form-note" id="productNoExpiryNote" hidden>Automatic no expiry: products categorized under Other do not require an expiry date.</p>
+            <p class="form-note">New stock is placed in Inventory. Move units to On Display when ready for checkout.</p>
+          </div>
+        </div>
+        <p class="form-message" id="productFormMessage" role="status"></p>
+        <div class="dialog-actions">
+          <button class="button button-soft" id="resetProductFormButton" type="button">Reset</button
+          ><button
+            class="button button-cancel"
+            id="cancelProductButton"
+            type="button"
+          >
+            Cancel</button
+          ><button class="button button-primary" type="submit">
+            Add
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog" id="inventoryDeductStockDialog" aria-labelledby="inventoryDeductStockHeading">
+      <form class="dialog-form" id="inventoryDeductStockForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">STOCK ADJUSTMENT</p>
+            <h2 id="inventoryDeductStockHeading">Deduct Stock</h2>
+          </div>
+          <button class="dialog-close" id="closeDeductStockButton" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="form-note">Choose how many units to deduct for each selected product and record why. Deducted stock and the reason are saved in History.</p>
+        <div class="deduct-stock-list" id="deductStockItemsList"></div>
+        <label class="form-field" for="deductStockReasonSelect">Reason for deduction
+          <select id="deductStockReasonSelect" required>
+            <option value="">Choose reason</option>
+            <option value="Damaged / Broken">Damaged / Broken</option>
+            <option value="Expired / Spoiled">Expired / Spoiled</option>
+            <option value="Lost / Missing">Lost / Missing</option>
+            <option value="Personal / Store Use">Personal / Store Use</option>
+            <option value="Returned to Supplier">Returned to Supplier</option>
+            <option value="Inventory Adjustment">Inventory Adjustment</option>
+            <option value="Other">Other</option>
+          </select>
+        </label>
+        <label class="form-field" for="deductStockReasonNote">Additional details (optional, required for Other)
+          <input id="deductStockReasonNote" type="text" maxlength="140" placeholder="e.g. Bottle leaked during delivery" />
+        </label>
+        <div class="defect-option-box">
+          <label class="defect-check-label" for="deductStockDefectCheck">
+            <input type="checkbox" id="deductStockDefectCheck" />
+            <span>Defective / Broken product</span>
+          </label>
+          <div class="defect-description-wrap" id="deductStockDefectDescriptionWrap" hidden>
+            <label class="form-field" for="deductStockDefectDescription">Defect description
+              <textarea id="deductStockDefectDescription" rows="2" maxlength="200" placeholder="Describe the defect or damage..."></textarea>
+            </label>
+          </div>
+        </div>
+        <p class="form-message" id="deductStockError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="button button-cancel" id="cancelDeductStockButton" type="button">Cancel</button>
+          <button class="button button-remove solid-remove" id="confirmDeductStockButton" type="submit">Deduct Stock</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="appToast" role="status" aria-live="polite"></div>
   </body>
 </html>

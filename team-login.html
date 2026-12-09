@@ -9,10 +9,10 @@
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Town Mart | Team Sign In</title>
-    <link rel="stylesheet" href="styles.css" />
-    <script type="module" src="js/firebase.js?v=9"></script>
+    <link rel="stylesheet" href="styles.css?v=townmart-change10-20261209" />
+    <script type="module" src="js/cloudflare-client.js?v=townmart-change10-20261209"></script>
     <script src="js/mock-data.js" defer></script>
-    <script src="js/app.js" defer></script>
+    <script src="js/app.js?v=townmart-change10-20261209" defer></script>
     <script src="js/install-app.js" defer></script>
   </head>
   <body class="login-body" data-login-portal="team">
@@ -32,9 +32,14 @@
         aria-label="Illustration of a cozy shop with coffee, shelves, and friendly characters"
       ></div>
       <div class="login-art-copy">
-        <p class="eyebrow">TOWN MART</p>
-        <h2>Inventory Management System</h2>
-        <p>Everything your store needs, all in one place.</p>
+        <div class="login-art-brand-row">
+          <img class="townmart-login-logo" src="assets/townmart-app-icon-512.png" alt="Town Mart logo" />
+          <div class="login-art-brand-text">
+            <p class="eyebrow">TOWN MART</p>
+            <h2>Inventory Management System</h2>
+          </div>
+        </div>
+        <p class="login-art-subcopy">Everything your store needs, all in one place.</p>
       </div>
       <section class="login-panel" aria-labelledby="loginHeading">
         <div class="brand brand-login">
@@ -54,18 +59,23 @@
             required
           />
           <label for="loginPassword">Password</label>
-          <input
-            id="loginPassword"
-            name="password"
-            type="password"
-            placeholder="Enter your password"
-            autocomplete="current-password"
-            required
-          />
-          <label class="password-toggle"
-            ><input id="loginShowPassword" type="checkbox" /> Show
-            password</label
-          >
+          <div class="password-input-wrap">
+            <input
+              id="loginPassword"
+              name="password"
+              type="password"
+              placeholder="Enter your password"
+              autocomplete="current-password"
+              required
+            />
+            <button class="password-eye" id="loginShowPassword" type="button" aria-label="Show password" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+                <path class="password-eye-slash" d="m4 4 16 16" />
+              </svg>
+            </button>
+          </div>
           <p
             class="form-message login-error"
             id="loginError"
@@ -79,7 +89,7 @@
           >
             <span id="loginSubmitLabel">ADMIN LOGIN</span>
           </button>
-          <a class="forgot-link" id="forgotPasswordLink" href="#loginHeading"
+          <a class="forgot-link" id="forgotPasswordLink" href="#forgotPasswordHeading"
             >Forgot Password?</a
           >
         </form>
@@ -94,6 +104,86 @@
           ><small>© 2026 SleepyDevs. All rights reserved.</small></span
         >
       </footer>
+      <dialog
+        class="app-dialog"
+        id="forgotPasswordDialog"
+        aria-labelledby="forgotPasswordHeading"
+      >
+        <form class="dialog-form" id="forgotPasswordForm">
+          <div class="dialog-heading">
+            <div>
+              <p class="eyebrow">ACCOUNT RECOVERY</p>
+              <h2 id="forgotPasswordHeading">Reset your password</h2>
+            </div>
+            <button
+              class="dialog-close"
+              id="closeForgotPasswordDialog"
+              type="button"
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+          <p class="form-note">Verify your account email address and username to set a new password.</p>
+          <div class="form-fields">
+            <label class="form-field" for="forgotEmailInput"
+              >Account email address<input
+                id="forgotEmailInput"
+                name="email"
+                type="email"
+                placeholder="you@example.com"
+                autocomplete="email"
+                required
+            /></label>
+            <label class="form-field" for="forgotUsernameInput"
+              >Username<input
+                id="forgotUsernameInput"
+                name="username"
+                type="text"
+                placeholder="Enter your username"
+                autocomplete="username"
+                required
+            /></label>
+            <label class="form-field" for="forgotNewPasswordInput"
+              >New password<input
+                id="forgotNewPasswordInput"
+                name="newPassword"
+                type="password"
+                minlength="8"
+                placeholder="At least 8 characters"
+                autocomplete="new-password"
+                required
+            /></label>
+            <label class="form-field" for="forgotConfirmPasswordInput"
+              >Confirm new password<input
+                id="forgotConfirmPasswordInput"
+                name="confirmPassword"
+                type="password"
+                minlength="8"
+                placeholder="Re-enter new password"
+                autocomplete="new-password"
+                required
+            /></label>
+          </div>
+          <p class="form-message" id="forgotPasswordMessage" role="status"></p>
+          <div class="dialog-actions">
+            <button
+              class="button button-cancel"
+              id="cancelForgotPasswordButton"
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              class="button button-primary"
+              id="submitForgotPasswordButton"
+              type="submit"
+            >
+              Reset password
+            </button>
+          </div>
+        </form>
+      </dialog>
       <dialog
         class="app-dialog install-app-dialog"
         id="installAppHelp"

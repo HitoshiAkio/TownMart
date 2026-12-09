@@ -34,12 +34,633 @@
 
   const accountThemeKey = "townMartThemeByAccount";
 
+  const PRODUCT_CATEGORY_CATALOG = {
+    "Dairy and Eggs": {
+      "Milk & Cream": ["Fresh Milk", "Evaporated Milk", "Condensed Milk", "All-Purpose Cream", "Soy Milk"],
+      "Eggs": ["White Eggs (Tray)", "Brown Eggs (Dozen)", "Salted Eggs", "Quail Eggs"],
+      "Cheese & Butter": ["Cheddar Cheese", "Salted Butter", "Margarine", "Cream Cheese", "Yogurt"],
+    },
+    "Pasta": {
+      "Dry Pasta": ["Spaghetti", "Elbow Macaroni", "Penne", "Fusilli", "Fettuccine", "Lasagna Sheets"],
+      "Noodles": ["Instant Noodles", "Pancit Canton", "Rice Vermicelli (Bihon)", "Misua", "Egg Noodles"],
+    },
+    "Beverages": {
+      "Water": ["Mineral Water 500ml", "Mineral Water 1L", "Distilled Water", "Sparkling Water"],
+      "Coffee & Tea": ["Instant Coffee 3-in-1", "Ground Coffee", "Green Tea Bags", "Iced Tea Powder", "Chocolate Drink"],
+      "Juices & Sodas": ["Orange Juice", "Apple Juice", "Cola Soft Drink", "Lemon-Lime Soda", "Energy Drink"],
+    },
+    "Condiments & Sauces": {
+      "Cooking Sauces": ["Soy Sauce", "White Vinegar", "Cane Vinegar", "Fish Sauce (Patis)", "Oyster Sauce", "Worcestershire Sauce"],
+      "Table Condiments": ["Tomato Ketchup", "Banana Ketchup", "Mayonnaise", "Hot Sauce", "Mustard", "Spaghetti Sauce", "Tomato Sauce"],
+    },
+    "Cooking Essentials": {
+      "Oils & Fats": ["Vegetable Cooking Oil", "Canola Oil", "Olive Oil", "Palm Oil", "Sesame Oil"],
+      "Grains & Staples": ["White Rice 5kg", "Brown Rice 2kg", "Iodized Salt", "White Sugar", "Ground Black Pepper", "Garlic Powder", "Bouillon Cubes"],
+    },
+    "Cleaning Supplies": {
+      "Laundry Care": ["Laundry Detergent Powder", "Liquid Detergent", "Fabric Conditioner", "Bleach", "Bar Soap"],
+      "Dishwashing": ["Dishwashing Liquid", "Dishwashing Paste", "Kitchen Sponge", "Scouring Pad"],
+      "Surface & Floor": ["Floor Cleaner", "Disinfectant Spray", "Glass Cleaner", "Toilet Bowl Cleaner", "Trash Bags"],
+    },
+    "Baby Products": {
+      "Diapers & Wipes": ["Baby Diapers (Small)", "Baby Diapers (Medium)", "Baby Diapers (Large)", "Unscented Baby Wipes"],
+      "Baby Food & Formula": ["Infant Milk Formula", "Baby Cereal", "Fruit Puree Pouch"],
+      "Baby Care": ["Baby Powder", "Baby Lotion", "Baby Shampoo", "Baby Wash", "Cotton Balls"],
+    },
+    "Baking Supplies": {
+      "Flours & Mixes": ["All-Purpose Flour", "Cake Flour", "Bread Flour", "Pancake Mix", "Cornstarch"],
+      "Leavening & Flavoring": ["Baking Powder", "Baking Soda", "Active Dry Yeast", "Vanilla Extract", "Cocoa Powder"],
+      "Sweeteners & Add-ins": ["Brown Sugar", "Powdered Sugar", "Chocolate Chips", "Sprinkles", "Condensed Milk"],
+    },
+    "Health and Wellness": {
+      "Vitamins & Supplements": ["Vitamin C Tablets", "Multivitamins", "Electrolyte Powder"],
+      "Personal Hygiene": ["Rubbing Alcohol 70%", "Hand Sanitizer", "Face Masks", "Cotton Buds", "Facial Tissue", "Toothpaste", "Bath Soap"],
+      "First Aid & Relief": ["Adhesive Bandages", "Antiseptic Solution", "Pain Relief Balm", "Gauze Pads"],
+    },
+    "Other": {
+      "General Merchandise": ["AA Batteries", "LED Light Bulb", "Packaging Tape", "Plastic Cups", "Paper Plates", "Miscellaneous Item"],
+    },
+  };
+  const PRODUCT_CATEGORIES = Object.keys(PRODUCT_CATEGORY_CATALOG);
+
+  function isOtherCategory(category) {
+    return String(category || "").trim().toLowerCase() === "other";
+  }
+
+  function showConfirmModal(options) {
+    const opts = options || {};
+    return new Promise(function (resolve) {
+      const dialog = document.createElement("dialog");
+      dialog.className = "app-dialog confirm-dialog townmart-confirm-modal";
+      const content = document.createElement("div");
+      content.className = "confirm-content";
+
+      const icon = document.createElement("span");
+      icon.className = "confirm-icon" + (opts.danger ? " is-danger" : "");
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = opts.danger ? "!" : "?";
+
+      if (opts.eyebrow) {
+        const eyebrow = document.createElement("p");
+        eyebrow.className = "eyebrow";
+        eyebrow.textContent = opts.eyebrow;
+        content.appendChild(eyebrow);
+      }
+
+      const heading = document.createElement("h2");
+      heading.textContent = opts.title || "Confirm action";
+
+      const text = document.createElement("p");
+      text.textContent = opts.message || "Are you sure you want to continue?";
+
+      content.append(icon, heading, text);
+
+      if (Array.isArray(opts.details) && opts.details.length) {
+        const list = document.createElement("div");
+        list.className = "confirm-details-box";
+        opts.details.forEach(function (entry) {
+          const row = document.createElement("div");
+          row.className = "confirm-detail-row";
+          const k = document.createElement("span");
+          k.textContent = entry.label;
+          const v = document.createElement("strong");
+          v.textContent = entry.value;
+          row.append(k, v);
+          list.appendChild(row);
+        });
+        content.appendChild(list);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "dialog-actions";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "button button-cancel";
+      cancelBtn.textContent = opts.cancelLabel || "Cancel";
+
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "button " + (opts.danger ? "button-remove solid-remove" : "button-primary");
+      confirmBtn.textContent = opts.confirmLabel || "Confirm";
+
+      let settled = false;
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        dialog.close();
+        dialog.remove();
+        resolve(result);
+      }
+
+      cancelBtn.addEventListener("click", function () { finish(false); });
+      confirmBtn.addEventListener("click", function () { finish(true); });
+      dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(false); });
+
+      actions.append(cancelBtn, confirmBtn);
+      content.appendChild(actions);
+      dialog.appendChild(content);
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      confirmBtn.focus();
+    });
+  }
+
+  function showProductReviewModal(product, isEdit) {
+    return new Promise(function (resolve) {
+      const dialog = document.createElement("dialog");
+      dialog.className = "app-dialog product-review-dialog";
+      const wrap = document.createElement("div");
+      wrap.className = "dialog-form";
+
+      const heading = document.createElement("div");
+      heading.className = "dialog-heading";
+      const hCopy = document.createElement("div");
+      const eyebrow = document.createElement("p");
+      eyebrow.className = "eyebrow";
+      eyebrow.textContent = isEdit ? "REVIEW CHANGES" : "REVIEW PRODUCT DETAILS";
+      const title = document.createElement("h2");
+      title.textContent = isEdit ? "Confirm product update" : "Confirm new product";
+      hCopy.append(eyebrow, title);
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "dialog-close";
+      closeBtn.setAttribute("aria-label", "Close");
+      closeBtn.textContent = "×";
+      heading.append(hCopy, closeBtn);
+
+      const preview = document.createElement("div");
+      preview.className = "review-product-card";
+      const photoBox = document.createElement("div");
+      photoBox.className = "review-product-photo";
+      if (product.photo) {
+        const img = document.createElement("img");
+        img.src = product.photo;
+        img.alt = product.name;
+        photoBox.appendChild(img);
+      } else {
+        photoBox.textContent = "▱";
+      }
+      const details = document.createElement("div");
+      details.className = "confirm-details-box";
+      const rows = [
+        { label: "Product name", value: product.name },
+        { label: "Category", value: product.category + (product.subCategory ? " · " + product.subCategory : "") },
+        { label: "Price", value: moneyCents(Math.round(Number(product.price || 0) * 100)) },
+        { label: isEdit ? "Inventory quantity" : "Starting Inventory", value: product.quantity + " units" },
+        { label: "Low stock reminder", value: "At or below " + product.lowStockThreshold + " units" },
+        {
+          label: "Expiry date",
+          value: isOtherCategory(product.category)
+            ? "No expiry (Other category)"
+            : (product.expiryDate || "No expiry date set"),
+        },
+      ];
+      if (product.hasDefect) {
+        rows.push({
+          label: "Broken / Defective",
+          value: product.defectDescription ? "Yes — " + product.defectDescription : "Yes (marked defective)",
+        });
+      }
+      rows.forEach(function (entry) {
+        const r = document.createElement("div");
+        r.className = "confirm-detail-row";
+        const k = document.createElement("span");
+        k.textContent = entry.label;
+        const v = document.createElement("strong");
+        v.textContent = entry.value;
+        r.append(k, v);
+        details.appendChild(r);
+      });
+      preview.append(photoBox, details);
+
+      const note = document.createElement("p");
+      note.className = "form-note";
+      note.textContent = isEdit
+        ? "Please review the updated details above before saving."
+        : "Please review the product details above before adding to Inventory.";
+
+      const actions = document.createElement("div");
+      actions.className = "dialog-actions";
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "button button-cancel";
+      backBtn.textContent = "Go back";
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "button button-primary";
+      confirmBtn.textContent = isEdit ? "Confirm & Save" : "Confirm & Add Product";
+
+      let settled = false;
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        dialog.close();
+        dialog.remove();
+        resolve(result);
+      }
+
+      closeBtn.addEventListener("click", function () { finish(false); });
+      backBtn.addEventListener("click", function () { finish(false); });
+      confirmBtn.addEventListener("click", function () { finish(true); });
+      dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(false); });
+
+      actions.append(backBtn, confirmBtn);
+      wrap.append(heading, preview, note, actions);
+      dialog.appendChild(wrap);
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      confirmBtn.focus();
+    });
+  }
+
+  function showCheckoutConfirmModal(lines, totalCents) {
+    return new Promise(function (resolve) {
+      const dialog = document.createElement("dialog");
+      dialog.className = "app-dialog checkout-confirm-dialog";
+      const wrap = document.createElement("div");
+      wrap.className = "dialog-form";
+
+      const heading = document.createElement("div");
+      heading.className = "dialog-heading";
+      const hCopy = document.createElement("div");
+      const eyebrow = document.createElement("p");
+      eyebrow.className = "eyebrow";
+      eyebrow.textContent = "CHECKOUT CONFIRMATION";
+      const title = document.createElement("h2");
+      title.textContent = "Complete this sale?";
+      hCopy.append(eyebrow, title);
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "dialog-close";
+      closeBtn.setAttribute("aria-label", "Close");
+      closeBtn.textContent = "×";
+      heading.append(hCopy, closeBtn);
+
+      const list = document.createElement("div");
+      list.className = "confirm-details-box checkout-confirm-list";
+      let totalUnits = 0;
+      lines.forEach(function (line) {
+        totalUnits += line.quantity;
+        const row = document.createElement("div");
+        row.className = "confirm-detail-row";
+        const k = document.createElement("span");
+        k.textContent = line.name + " × " + line.quantity;
+        const v = document.createElement("strong");
+        v.textContent = moneyCents(line.lineTotalCents);
+        row.append(k, v);
+        list.appendChild(row);
+      });
+
+      const totalBar = document.createElement("div");
+      totalBar.className = "checkout-confirm-total";
+      const totalLabel = document.createElement("span");
+      totalLabel.textContent = "Total (" + totalUnits + (totalUnits === 1 ? " item)" : " items)");
+      const totalVal = document.createElement("strong");
+      totalVal.textContent = moneyCents(totalCents);
+      totalBar.append(totalLabel, totalVal);
+
+      const note = document.createElement("p");
+      note.className = "form-note";
+      note.textContent = "Confirming records the sale in History & Sales Overview and deducts quantities from On Display stock.";
+
+      const actions = document.createElement("div");
+      actions.className = "dialog-actions";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "button button-cancel";
+      cancelBtn.textContent = "Cancel";
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "button button-primary";
+      confirmBtn.textContent = "Confirm Checkout";
+
+      let settled = false;
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        dialog.close();
+        dialog.remove();
+        resolve(result);
+      }
+
+      closeBtn.addEventListener("click", function () { finish(false); });
+      cancelBtn.addEventListener("click", function () { finish(false); });
+      confirmBtn.addEventListener("click", function () { finish(true); });
+      dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(false); });
+
+      actions.append(cancelBtn, confirmBtn);
+      wrap.append(heading, list, totalBar, note, actions);
+      dialog.appendChild(wrap);
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      confirmBtn.focus();
+    });
+  }
+
+  function getAllAvailableCategories() {
+    const business = getActiveBusiness();
+    const set = new Set(PRODUCT_CATEGORIES.filter(function (c) { return c !== "Other"; }));
+    (business?.categories || []).forEach(function (entry) {
+      const name = typeof entry === "string" ? entry.trim() : String(entry?.name || "").trim();
+      if (name && name.toLowerCase() !== "other") set.add(name);
+    });
+    (business?.items || []).forEach(function (item) {
+      const name = String(item?.category || "").trim();
+      if (name && name.toLowerCase() !== "other") set.add(name);
+    });
+    const list = Array.from(set);
+    list.push("Other");
+    return list;
+  }
+
+  function syncCategorySelectOptions() {
+    const categories = getAllAvailableCategories();
+    ["productCategoryInput", "topSellingCategory"].forEach(function (id) {
+      const select = document.getElementById(id);
+      if (!select) return;
+      const currentVal = select.value;
+      const placeholder = select.options[0] ? select.options[0].textContent : "Choose category";
+      select.replaceChildren();
+      const defOpt = document.createElement("option");
+      defOpt.value = "";
+      defOpt.textContent = placeholder;
+      select.appendChild(defOpt);
+      categories.forEach(function (cat) {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        opt.textContent = cat;
+        select.appendChild(opt);
+      });
+      if (currentVal && categories.includes(currentVal)) select.value = currentVal;
+    });
+  }
+
+  function openAddCategoryModal(onAdded) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "app-dialog";
+    const form = document.createElement("form");
+    form.className = "dialog-form";
+    form.innerHTML =
+      '<div class="dialog-heading"><div><p class="eyebrow">STORE CATEGORIES</p><h2>Add Category</h2></div><button class="dialog-close" type="button" aria-label="Close">×</button></div>' +
+      '<p class="form-note">New categories immediately appear across Dashboard, On Display, Checkout, and Add Product.</p>' +
+      '<label class="form-field">Category name<input type="text" name="categoryName" maxlength="40" placeholder="e.g. Frozen Goods, Snacks, Pet Supplies" required /></label>' +
+      '<p class="form-message" role="alert"></p>' +
+      '<div class="dialog-actions"><button class="button button-cancel" type="button">Cancel</button><button class="button button-primary" type="submit">Add Category</button></div>';
+    const closeBtn = form.querySelector(".dialog-close");
+    const cancelBtn = form.querySelector(".button-cancel");
+    const input = form.querySelector('input[name="categoryName"]');
+    const msg = form.querySelector(".form-message");
+    const close = function () { dialog.close(); dialog.remove(); };
+    closeBtn.addEventListener("click", close);
+    cancelBtn.addEventListener("click", close);
+    dialog.addEventListener("cancel", function (e) { e.preventDefault(); close(); });
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      const raw = (input.value || "").trim();
+      if (raw.length < 2) {
+        msg.textContent = "Enter a category name of at least 2 characters.";
+        return;
+      }
+      const existing = getAllAvailableCategories();
+      if (existing.some(function (c) { return c.toLowerCase() === raw.toLowerCase(); })) {
+        msg.textContent = "That category already exists.";
+        return;
+      }
+      const business = getActiveBusiness();
+      if (!Array.isArray(business.categories)) business.categories = [];
+      business.categories.push({ id: makeId(), businessId: business.id, name: raw });
+      persistState();
+      syncCategorySelectOptions();
+      if (typeof window.saveBusinessToFirestore === "function") {
+        window.saveBusinessToFirestore(business).catch(function () {});
+      }
+      appendAction("CATEGORY_ADDED", raw, getCurrentUser());
+      close();
+      notify('Category "' + raw + '" added.');
+      window.dispatchEvent(new Event("townmart:categories-updated"));
+      if (typeof onAdded === "function") onAdded(raw);
+    });
+    dialog.appendChild(form);
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    input.focus();
+  }
+
+  function renderCategoryShortcuts(container, selectedCategoryOrEl, onSelect, items, options) {
+    if (!container) return;
+    const opts = options || {};
+    const allowAddCategory = Boolean(opts.allowAddCategory);
+    const onlyPresentCategories = Boolean(opts.onlyPresentCategories);
+    const isEl = selectedCategoryOrEl && typeof selectedCategoryOrEl === "object" && "value" in selectedCategoryOrEl;
+    const current = isEl ? selectedCategoryOrEl.value : String(selectedCategoryOrEl || "");
+    const counts = new Map();
+    (items || []).forEach(function (item) {
+      if (!item || !item.category) return;
+      counts.set(item.category, (counts.get(item.category) || 0) + 1);
+    });
+    container.replaceChildren();
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "category-shortcut-btn" + (!current ? " active" : "");
+    allBtn.setAttribute("aria-pressed", String(!current));
+    allBtn.textContent = "All";
+    if (items) {
+      const badge = document.createElement("span");
+      badge.className = "category-shortcut-count";
+      badge.textContent = String(items.length);
+      allBtn.appendChild(badge);
+    }
+    allBtn.addEventListener("click", function () {
+      if (isEl) selectedCategoryOrEl.value = "";
+      onSelect("");
+    });
+    container.appendChild(allBtn);
+
+    const orderedCategories = [];
+    const seenCategories = new Set();
+    getAllAvailableCategories().forEach(function (cat) {
+      if (!seenCategories.has(cat)) {
+        seenCategories.add(cat);
+        orderedCategories.push(cat);
+      }
+    });
+    counts.forEach(function (_count, cat) {
+      if (!seenCategories.has(cat)) {
+        seenCategories.add(cat);
+        orderedCategories.push(cat);
+      }
+    });
+
+    orderedCategories.forEach(function (cat) {
+      const count = counts.get(cat) || 0;
+      const active = current === cat;
+      if (onlyPresentCategories) {
+        if (count < 1) return;
+      } else if (items && count < 1 && !active) {
+        return;
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "category-shortcut-btn" + (active ? " active" : "");
+      btn.setAttribute("aria-pressed", String(active));
+      btn.textContent = cat;
+      if (items) {
+        const badge = document.createElement("span");
+        badge.className = "category-shortcut-count";
+        badge.textContent = String(count);
+        btn.appendChild(badge);
+      }
+      btn.addEventListener("click", function () {
+        if (isEl) selectedCategoryOrEl.value = cat;
+        onSelect(cat);
+      });
+      container.appendChild(btn);
+    });
+
+    if (allowAddCategory && ["Admin", "Owner"].includes(getCurrentUser()?.role)) {
+      const addCatBtn = document.createElement("button");
+      addCatBtn.type = "button";
+      addCatBtn.className = "category-shortcut-btn category-add-btn";
+      addCatBtn.textContent = "+ Add Category";
+      addCatBtn.addEventListener("click", function () {
+        openAddCategoryModal(function (newCat) {
+          if (isEl) selectedCategoryOrEl.value = newCat;
+          onSelect(newCat);
+        });
+      });
+      container.appendChild(addCatBtn);
+    }
+  }
+
+  function renderPaginationBar(container, totalItems, currentPage, pageSize, onPageChange) {
+    if (!container) return;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    if (totalItems <= pageSize) {
+      container.hidden = true;
+      container.replaceChildren();
+      return;
+    }
+    container.hidden = false;
+    container.replaceChildren();
+    const safePage = Math.min(Math.max(1, currentPage), totalPages);
+    const startIdx = (safePage - 1) * pageSize + 1;
+    const endIdx = Math.min(totalItems, safePage * pageSize);
+
+    const info = document.createElement("span");
+    info.className = "pagination-info";
+    info.textContent = "Showing " + startIdx + "–" + endIdx + " of " + totalItems;
+
+    const controls = document.createElement("div");
+    controls.className = "pagination-controls";
+
+    const prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "button button-soft pagination-btn";
+    prev.textContent = "‹ Prev";
+    prev.disabled = safePage <= 1;
+    prev.addEventListener("click", function () { onPageChange(safePage - 1); });
+    controls.appendChild(prev);
+
+    for (let p = 1; p <= totalPages; p++) {
+      if (totalPages > 7 && p > 2 && p < totalPages - 1 && Math.abs(p - safePage) > 1) {
+        if (p === 3 || p === totalPages - 2) {
+          const dots = document.createElement("span");
+          dots.className = "pagination-ellipsis";
+          dots.textContent = "…";
+          controls.appendChild(dots);
+        }
+        continue;
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "button pagination-btn" + (p === safePage ? " button-primary is-current" : " button-soft");
+      btn.textContent = String(p);
+      btn.setAttribute("aria-current", p === safePage ? "page" : "false");
+      btn.addEventListener("click", function () { onPageChange(p); });
+      controls.appendChild(btn);
+    }
+
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "button button-soft pagination-btn";
+    next.textContent = "Next ›";
+    next.disabled = safePage >= totalPages;
+    next.addEventListener("click", function () { onPageChange(safePage + 1); });
+    controls.appendChild(next);
+
+    container.append(info, controls);
+  }
+
+  function populateSubCategoriesAndSuggestions(categoryVal, subSelect, datalist, chipsWrap, nameInput, selectedSub) {
+    const subs = PRODUCT_CATEGORY_CATALOG[categoryVal] || null;
+    if (subSelect) {
+      subSelect.replaceChildren();
+      const def = document.createElement("option");
+      def.value = "";
+      def.textContent = subs ? "Choose sub-category" : "Select a category first";
+      subSelect.appendChild(def);
+      if (subs) {
+        Object.keys(subs).forEach(function (subName) {
+          const opt = document.createElement("option");
+          opt.value = subName;
+          opt.textContent = subName;
+          subSelect.appendChild(opt);
+        });
+        if (selectedSub && Object.prototype.hasOwnProperty.call(subs, selectedSub)) {
+          subSelect.value = selectedSub;
+        }
+      }
+    }
+    const activeSub = subSelect ? subSelect.value : "";
+    const suggestions = subs
+      ? (activeSub && subs[activeSub] ? subs[activeSub] : Object.values(subs).flat())
+      : [];
+    if (datalist) {
+      datalist.replaceChildren();
+      suggestions.forEach(function (itemName) {
+        const opt = document.createElement("option");
+        opt.value = itemName;
+        datalist.appendChild(opt);
+      });
+    }
+    if (chipsWrap) {
+      chipsWrap.replaceChildren();
+      const preview = suggestions.slice(0, 6);
+      chipsWrap.hidden = preview.length === 0;
+      preview.forEach(function (itemName) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "suggestion-chip";
+        chip.textContent = itemName;
+        chip.addEventListener("click", function () {
+          if (nameInput) {
+            nameInput.value = itemName;
+            nameInput.focus();
+          }
+        });
+        chipsWrap.appendChild(chip);
+      });
+    }
+  }
+
+  function syncExpiryForCategory(categoryVal, expiryField, expiryInput, noExpiryNote) {
+    const isOther = isOtherCategory(categoryVal);
+    if (expiryField) expiryField.hidden = isOther;
+    if (noExpiryNote) noExpiryNote.hidden = !isOther;
+    if (expiryInput) {
+      expiryInput.required = false;
+      expiryInput.disabled = isOther;
+      if (isOther) expiryInput.value = "";
+    }
+  }
+
   function appearanceScope() {
     if (document.body?.classList.contains("login-body")) return "";
     const user = getCurrentUser();
     if (user) return "account:" + String(user.uid || user.id);
-    const page = location.pathname.toLowerCase();
-    return page.endsWith("/owner.html") || page === "owner.html" || page === "/owner.html"
+    const page = location.pathname.split("/").pop().toLowerCase().replace(/\.html$/, "");
+    return page === "owner"
       ? "team-admin-panel"
       : "";
   }
@@ -60,6 +681,8 @@
   function setAppearance(mode) {
     const selected = mode === "dark" ? "dark" : "light";
     applyAppearance(selected);
+    const themeToggle = document.getElementById("themeModeToggle");
+    if (themeToggle) themeToggle.setAttribute("aria-checked", String(selected === "dark"));
     const scope = appearanceScope();
     if (!scope) return;
     try {
@@ -111,14 +734,7 @@
     (window.INVENTORY_MOCK_DATA.businesses || []).forEach(function (business) {
       businesses[business.id] = {
         ...business,
-        categories: [
-          "Food",
-          "Drinks",
-          "Grocery",
-          "Household",
-          "Personal care",
-          "Other",
-        ].map(function (name) {
+        categories: PRODUCT_CATEGORIES.map(function (name) {
           return {
             id: makeId(),
             businessId: business.id,
@@ -368,7 +984,7 @@
   function getCurrentUser() {
     const authUser = window.auth?.currentUser;
     const session = readSession();
-    if (session?.demoAccount === "adminTM") {
+    if (session?.demoAccount === "adminTM" && !window.townMartD1Ready) {
       return { ...localDemoOwner };
     }
     if (!authUser) return null;
@@ -392,7 +1008,7 @@
 
   const permissions = {
     Admin: ["*"],
-    Owner: ["dashboard.view", "product.add", "product.edit", "product.delete", "product.publish", "checkout.create", "stock.add", "stock.adjust", "request.create", "business.add", "business.rename", "account.create", "account.manage"],
+    Owner: ["dashboard.view", "product.add", "product.edit", "product.delete", "product.publish", "checkout.create", "stock.add", "stock.adjust", "request.create", "business.add", "business.rename", "business.delete", "account.create", "account.manage"],
     Staff: [
       "dashboard.view",
       "product.add",
@@ -500,8 +1116,9 @@
   }
 
   function expiryLabel(item) {
+    if (Number(item.quantity || 0) < 1) return "No expiry (no stock)";
     const batch = batchExpirySummary(item);
-    if (!batch) return "No stock";
+    if (!batch) return "No expiry (no stock)";
     if (!batch.expiryDate) return "Expiry not recorded";
     const days = daysUntilDate(batch.expiryDate);
     return days < 0
@@ -511,26 +1128,128 @@
         : "Next expiry: " + batch.expiryDate + " (in " + days + "d)";
   }
 
-  function stockTrackingElement(item) {
+  function stockTrackingElement(item, options) {
+    const opts = options || {};
+    const allowRemoveExpired = Boolean(opts.allowRemoveExpired);
     const wrap = document.createElement("div");
     wrap.className = "stock-tracking";
+    const headerRow = document.createElement("div");
+    headerRow.className = "stock-tracking-header";
+    const headerCopy = document.createElement("div");
+    headerCopy.className = "stock-tracking-copy";
     const expiry = document.createElement("strong");
     expiry.className = "stock-expiry-label";
     expiry.textContent = expiryLabel(item);
     const age = document.createElement("span");
     const ageDays = stockAgeDays(item);
     age.textContent = ageDays == null ? "Stock age unavailable" : "Stock updated " + ageDays + "d ago";
-    wrap.append(expiry, age);
-    const batches = currentStockBatches(item).filter(function (batch) { return Number(batch.quantity || 0) > 0; });
+    headerCopy.append(expiry, age);
+    headerRow.appendChild(headerCopy);
+
+    const batches = Number(item.quantity || 0) < 1
+      ? []
+      : currentStockBatches(item).filter(function (batch) { return Number(batch.quantity || 0) > 0; });
+    const expiredBatches = batches.filter(function (batch) {
+      return Boolean(batch.expiryDate) && daysUntilDate(batch.expiryDate) < 0;
+    });
+    const expiringBatches = batches.filter(function (batch) {
+      const d = batch.expiryDate ? daysUntilDate(batch.expiryDate) : null;
+      return d != null && d <= 30;
+    });
+    const totalExpiredUnits = expiredBatches.reduce(function (sum, b) { return sum + Number(b.quantity || 0); }, 0);
+
+    if (allowRemoveExpired && expiredBatches.length > 0) {
+      const removeAllBtn = document.createElement("button");
+      removeAllBtn.type = "button";
+      removeAllBtn.className = "button button-danger button-xs remove-expired-all-btn";
+      removeAllBtn.textContent = "Remove All Expired (" + totalExpiredUnits + ")";
+      removeAllBtn.addEventListener("click", async function () {
+        if (removeAllBtn.disabled) return;
+        const confirmFn = typeof showConfirmModal === "function" ? showConfirmModal : (typeof showTownMartConfirm === "function" ? showTownMartConfirm : null);
+        const ok = confirmFn
+          ? await confirmFn({
+              eyebrow: "REMOVE EXPIRED STOCK",
+              title: "Remove expired stock?",
+              message: "This removes " + totalExpiredUnits + " expired unit(s) from " + item.name + ". The product stays in inventory with updated stock and no expiry if no stock remains.",
+              confirmLabel: "Remove Expired",
+              danger: true,
+            })
+          : window.confirm("Remove " + totalExpiredUnits + " expired unit(s) from " + item.name + "?");
+        if (!ok) return;
+        removeAllBtn.disabled = true;
+        removeAllBtn.textContent = "Removing...";
+        const result = await removeExpiredStockBatch(item.id, "", { allowExpiring: false });
+        if (!result.ok) {
+          removeAllBtn.disabled = false;
+          removeAllBtn.textContent = "Remove All Expired (" + totalExpiredUnits + ")";
+          notify(result.error || "Could not remove expired stock.");
+          return;
+        }
+        notify("Removed " + result.removedQuantity + " expired unit(s) from " + item.name + ".");
+        if (typeof opts.onUpdated === "function") opts.onUpdated(result.item, result.removedQuantity);
+      });
+      headerRow.appendChild(removeAllBtn);
+    }
+
+    wrap.appendChild(headerRow);
     if (batches.length) {
       const details = document.createElement("details");
       details.className = "stock-batch-details";
+      if (allowRemoveExpired && expiringBatches.length > 0) details.open = true;
       const summary = document.createElement("summary");
-      summary.textContent = batches.length + (batches.length === 1 ? " stock batch" : " stock batches");
+      summary.textContent = batches.length + (batches.length === 1 ? " stock batch" : " stock batches") +
+        (expiredBatches.length ? " · " + expiredBatches.length + " expired" : expiringBatches.length ? " · " + expiringBatches.length + " nearing expiry" : "");
       const list = document.createElement("ul");
+      list.className = "stock-batch-list";
       batches.forEach(function (batch) {
         const line = document.createElement("li");
-        line.textContent = batch.quantity + " units · " + (batch.expiryDate ? "expires " + batch.expiryDate : "expiry not recorded");
+        const days = batch.expiryDate ? daysUntilDate(batch.expiryDate) : null;
+        const isExpired = days != null && days < 0;
+        const isExpiringSoon = days != null && days >= 0 && days <= 30;
+        line.className = "stock-batch-row" + (isExpired ? " is-expired" : isExpiringSoon ? " is-expiring-soon" : "");
+        const text = document.createElement("span");
+        text.className = "stock-batch-text";
+        text.textContent = batch.quantity + " units · " + (batch.expiryDate
+          ? (isExpired
+              ? "Expired " + batch.expiryDate + " (" + Math.abs(days) + "d ago)"
+              : days === 0
+                ? "Expires today · " + batch.expiryDate
+                : "expires " + batch.expiryDate + (days <= 30 ? " (in " + days + "d)" : ""))
+          : "expiry not recorded");
+        line.appendChild(text);
+        if (allowRemoveExpired && (isExpired || isExpiringSoon)) {
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "button button-danger button-xs remove-expired-batch-btn";
+          removeBtn.textContent = isExpired ? "Remove Expired" : "Remove Batch";
+          removeBtn.setAttribute("aria-label", "Remove batch of " + batch.quantity + " units (" + batch.expiryDate + ")");
+          removeBtn.addEventListener("click", async function () {
+            if (removeBtn.disabled) return;
+            const confirmFn = typeof showConfirmModal === "function" ? showConfirmModal : (typeof showTownMartConfirm === "function" ? showTownMartConfirm : null);
+            const ok = confirmFn
+              ? await confirmFn({
+                  eyebrow: isExpired ? "REMOVE EXPIRED BATCH" : "REMOVE EXPIRING BATCH",
+                  title: isExpired ? "Remove expired batch?" : "Remove expiring batch?",
+                  message: "Remove " + batch.quantity + " unit(s) (" + (isExpired ? "expired " : "expiring ") + batch.expiryDate + ") from " + item.name + "? The product will stay in inventory with updated stock (and no expiry if 0 stock remains).",
+                  confirmLabel: "Remove Batch",
+                  danger: true,
+                })
+              : window.confirm("Remove " + batch.quantity + " unit(s) (" + batch.expiryDate + ") from " + item.name + "?");
+            if (!ok) return;
+            removeBtn.disabled = true;
+            removeBtn.textContent = "Removing...";
+            const result = await removeExpiredStockBatch(item.id, batch.id || "", { allowExpiring: true });
+            if (!result.ok) {
+              removeBtn.disabled = false;
+              removeBtn.textContent = isExpired ? "Remove Expired" : "Remove Batch";
+              notify(result.error || "Could not remove stock batch.");
+              return;
+            }
+            notify("Removed " + result.removedQuantity + " unit(s) from " + item.name + ".");
+            if (typeof opts.onUpdated === "function") opts.onUpdated(result.item, result.removedQuantity);
+          });
+          line.appendChild(removeBtn);
+        }
         list.appendChild(line);
       });
       details.append(summary, list);
@@ -565,7 +1284,7 @@
       !Number.isInteger(quantity) ||
       quantity < 0 ||
       quantity > 100000 ||
-      (quantity > 0 && (!item.expiryDate || daysUntilDate(item.expiryDate) < 0))
+      (quantity > 0 && item.expiryDate && daysUntilDate(item.expiryDate) < 0)
     )
       return {
         ok: false,
@@ -587,10 +1306,21 @@
         return value && String(value).trim().toLowerCase() === barcode.toLowerCase();
       });
     })) return { ok: false, error: "This barcode is already assigned to another product." };
+    const cleanExpiry = isOtherCategory(item.category) ? "" : (item.expiryDate || "");
+    const lowStockLevel = Number.isInteger(Number(item.lowStockThreshold)) && Number(item.lowStockThreshold) >= 0
+      ? Number(item.lowStockThreshold)
+      : Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
+    const hasDefect = Boolean(item.hasDefect);
+    const defectDescription = hasDefect ? String(item.defectDescription || "").trim().slice(0, 200) : "";
     const saved = {
       ...item,
       name: name,
+      store: business.name,
+      subCategory: String(item.subCategory || "").trim(),
+      expiryDate: cleanExpiry,
       barcode: barcode,
+      hasDefect: hasDefect,
+      defectDescription: defectDescription,
       catalogListed: item.catalogListed !== false,
       checkoutQuantity: item.catalogListed === false ? 0 : quantity,
       id: makeId(),
@@ -598,12 +1328,23 @@
       priceCents: Math.round(price * 100),
       createdAt: new Date().toISOString(),
       lastStockUpdateAt: quantity > 0 ? new Date().toISOString() : "",
-      batches: quantity > 0 ? [{ id: makeId(), quantity: quantity, expiryDate: item.expiryDate, receivedAt: new Date().toISOString() }] : [],
-      lowStockThreshold: 5,
+      batches: quantity > 0 ? [{ id: makeId(), quantity: quantity, expiryDate: cleanExpiry, receivedAt: new Date().toISOString() }] : [],
+      lowStockThreshold: lowStockLevel,
     };
-    if (typeof window.saveProductToFirestore === "function") {
+    const createRemote = typeof window.createProductInFirestore === "function"
+      ? window.createProductInFirestore
+      : window.saveProductToFirestore;
+    if (typeof createRemote === "function") {
       try {
-        await window.saveProductToFirestore(business.id, saved);
+        const remoteSaved = await createRemote(business.id, saved);
+        if (remoteSaved && typeof remoteSaved === "object") {
+          Object.assign(saved, remoteSaved, {
+            subCategory: saved.subCategory || remoteSaved.subCategory || "",
+            lowStockThreshold: saved.lowStockThreshold,
+            hasDefect: saved.hasDefect,
+            defectDescription: saved.defectDescription,
+          });
+        }
       } catch (error) {
         return { ok: false, error: error.message || "Could not save this product to shared inventory." };
       }
@@ -622,29 +1363,42 @@
       });
     appendAction(
       "PRODUCT_ADDED",
-      saved.name + " · " + saved.quantity + " units" + (quantity > 0 ? " · expires " + item.expiryDate : ""),
+      saved.name +
+        " · " +
+        saved.quantity +
+        " units" +
+        (quantity > 0 && cleanExpiry ? " · expires " + cleanExpiry : "") +
+        (saved.hasDefect ? " · Defective" + (saved.defectDescription ? ": " + saved.defectDescription : "") : ""),
       user,
     );
     persistState();
     return { ok: true, item: saved };
   }
 
-  async function addStock(itemId, quantity, expiryDate) {
+  async function addStock(itemId, quantity, expiryDate, lowStockThreshold) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "stock.add"))
       return { ok: false, error: "You don't have access to add stock." };
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000)
       return { ok: false, error: "Enter a whole quantity from 1 to 100,000." };
-    if (!expiryDate || daysUntilDate(expiryDate) < 0) return { ok: false, error: "Enter a valid expiry date today or later." };
     const business = getActiveBusiness();
     const item = business.items.find(function (entry) {
       return entry.id === itemId;
     });
     if (!item) return { ok: false, error: "Product could not be found." };
+    const safeExpiry = isOtherCategory(item.category) ? "" : String(expiryDate || "");
+    if (safeExpiry && daysUntilDate(safeExpiry) < 0) return { ok: false, error: "Enter a valid expiry date today or later." };
+    const hasThreshold = lowStockThreshold !== undefined && lowStockThreshold !== "" && Number.isInteger(Number(lowStockThreshold)) && Number(lowStockThreshold) >= 0;
+    const nextThreshold = hasThreshold ? Number(lowStockThreshold) : undefined;
     let sharedItem = null;
     if (typeof window.changeProductStockInFirestore === "function") {
       try {
-        sharedItem = await window.changeProductStockInFirestore(business.id, itemId, quantity, { direction: "IN", expiryDate: expiryDate, batchId: makeId() });
+        sharedItem = await window.changeProductStockInFirestore(business.id, itemId, quantity, {
+          direction: "IN",
+          expiryDate: safeExpiry,
+          batchId: makeId(),
+          ...(nextThreshold !== undefined ? { lowStockThreshold: nextThreshold } : {}),
+        });
       } catch (error) {
         return { ok: false, error: error.message || "Stock update failed. Refresh and try again." };
       }
@@ -652,23 +1406,24 @@
     if (!sharedItem && Number(item.quantity || 0) + quantity > 100000)
       return { ok: false, error: "Stock cannot exceed 100,000 units." };
     item.quantity = sharedItem ? Number(sharedItem.quantity) : Number(item.quantity || 0) + quantity;
+    if (nextThreshold !== undefined) item.lowStockThreshold = nextThreshold;
     if (sharedItem?.batches) { item.batches = sharedItem.batches; item.lastStockUpdateAt = sharedItem.lastStockUpdateAt; }
-    else receiveStockBatch(item, quantity, expiryDate);
+    else receiveStockBatch(item, quantity, safeExpiry);
     recordStockMovement(item.id, quantity, "IN", user);
-    appendAction("STOCK_ADDED", item.name + " · " + quantity + " units", user);
+    appendAction("STOCK_ADDED", item.name + " · " + quantity + " units" + (safeExpiry ? " · expires " + safeExpiry : ""), user);
     persistState();
-    // Keep the browser cache current after a shared Firestore update.
     if (!sharedItem && typeof window.saveProductToFirestore === "function") {
       window.saveProductToFirestore(business.id, item).catch(function (err) {
-        console.warn("Firestore product sync failed:", err);
+        console.warn("Cloudflare product sync failed:", err);
       });
     }
     return { ok: true, item: item };
   }
 
-  async function adjustStock(itemId, quantity, direction, expiryDate) {
+  async function adjustStock(itemId, quantity, direction, expiryDate, lowStockThreshold, reason) {
     const user = getCurrentUser();
     const movement = String(direction || "").toUpperCase();
+    const cleanReason = String(reason || "").trim().slice(0, 160);
     if (!user || !can(user.role, "stock.add"))
       return { ok: false, error: "You don't have access to change stock." };
     if ((movement !== "IN" && movement !== "OUT") || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000)
@@ -676,12 +1431,21 @@
     const business = getActiveBusiness();
     const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
     if (!item) return { ok: false, error: "Product could not be found." };
-    if (movement === "IN" && (!expiryDate || daysUntilDate(expiryDate) < 0)) return { ok: false, error: "Enter a valid expiry date today or later." };
+    const safeExpiry = movement === "IN" && !isOtherCategory(item.category) ? String(expiryDate || "") : "";
+    if (movement === "IN" && safeExpiry && daysUntilDate(safeExpiry) < 0) return { ok: false, error: "Enter a valid expiry date today or later." };
+    const hasThreshold = movement === "IN" && lowStockThreshold !== undefined && lowStockThreshold !== "" && Number.isInteger(Number(lowStockThreshold)) && Number(lowStockThreshold) >= 0;
+    const nextThreshold = hasThreshold ? Number(lowStockThreshold) : undefined;
     const delta = movement === "OUT" ? -quantity : quantity;
     let sharedItem = null;
     if (typeof window.changeProductStockInFirestore === "function") {
       try {
-        sharedItem = await window.changeProductStockInFirestore(business.id, itemId, delta, { direction: movement, expiryDate: expiryDate || "", batchId: makeId() });
+        sharedItem = await window.changeProductStockInFirestore(business.id, itemId, delta, {
+          direction: movement,
+          expiryDate: safeExpiry,
+          batchId: makeId(),
+          ...(nextThreshold !== undefined ? { lowStockThreshold: nextThreshold } : {}),
+          ...(cleanReason ? { reason: cleanReason } : {}),
+        });
       } catch (error) {
         return { ok: false, error: error.message || "Stock update failed. Refresh and try again." };
       }
@@ -693,22 +1457,93 @@
       return { ok: false, error: "Stock cannot exceed 100,000 units." };
     const currentCheckoutQuantity = checkoutAvailableQuantity(item);
     item.quantity = nextQuantity;
+    if (nextThreshold !== undefined) item.lowStockThreshold = nextThreshold;
     if (sharedItem?.batches) { item.batches = sharedItem.batches; item.lastStockUpdateAt = sharedItem.lastStockUpdateAt; }
-    else if (movement === "IN") receiveStockBatch(item, quantity, expiryDate);
+    else if (movement === "IN") receiveStockBatch(item, quantity, safeExpiry);
     else consumeStockBatches(item, quantity);
     item.checkoutQuantity = sharedItem && sharedItem.checkoutQuantity != null
       ? Number(sharedItem.checkoutQuantity)
       : Math.min(nextQuantity, currentCheckoutQuantity);
+    if (item.quantity < 1) {
+      item.batches = [];
+      item.expiryDate = "";
+    } else {
+      const nextBatch = batchExpirySummary(item);
+      item.expiryDate = nextBatch && nextBatch.expiryDate ? nextBatch.expiryDate : "";
+    }
     if (item.checkoutQuantity < 1) item.catalogListed = false;
     recordStockMovement(item.id, quantity, movement, user);
-    appendAction(movement === "OUT" ? "STOCK_DEDUCTED" : "STOCK_ADDED", item.name + " · " + quantity + " units" + (movement === "IN" ? " · expires " + expiryDate : ""), user);
+    appendAction(movement === "OUT" ? "STOCK_DEDUCTED" : "STOCK_ADDED", item.name + " · " + quantity + " units" + (movement === "IN" && safeExpiry ? " · expires " + safeExpiry : "") + (cleanReason ? " · Reason: " + cleanReason : ""), user);
     persistState();
     if (!sharedItem && typeof window.saveProductToFirestore === "function") {
       window.saveProductToFirestore(business.id, item).catch(function (err) {
-        console.warn("Firestore product sync failed:", err);
+        console.warn("Cloudflare product sync failed:", err);
       });
     }
     return { ok: true, item: item };
+  }
+
+  async function removeExpiredStockBatch(itemId, batchId, options) {
+    const opts = options || {};
+    const allowExpiring = Boolean(opts.allowExpiring);
+    const user = getCurrentUser();
+    if (!user || !can(user.role, "stock.add"))
+      return { ok: false, error: "You don't have access to remove expired stock." };
+    const business = getActiveBusiness();
+    const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
+    if (!item) return { ok: false, error: "Product could not be found." };
+    const today = localDateString();
+    const batches = currentStockBatches(item).filter(function (b) { return Number(b.quantity || 0) > 0; });
+    const targets = batches.filter(function (b) {
+      if (batchId) {
+        if (String(b.id) !== String(batchId)) return false;
+        return allowExpiring ? true : Boolean(b.expiryDate && daysUntilDate(b.expiryDate) < 0);
+      }
+      return Boolean(b.expiryDate && daysUntilDate(b.expiryDate) < 0);
+    });
+    if (!targets.length) return { ok: false, error: "No matching stock batches found to remove." };
+    const removedLocal = targets.reduce(function (sum, b) { return sum + Number(b.quantity || 0); }, 0);
+    let sharedItem = null;
+    let removedQuantity = removedLocal;
+    if (typeof window.removeExpiredStockBatchInFirestore === "function") {
+      try {
+        const res = await window.removeExpiredStockBatchInFirestore(business.id, itemId, batchId || "", today, {
+          allowExpiring: allowExpiring,
+          quantity: removedLocal,
+        });
+        sharedItem = res?.product || null;
+        if (res?.removedQuantity != null) removedQuantity = Number(res.removedQuantity);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not remove expired stock. Refresh and try again." };
+      }
+    }
+    if (sharedItem) {
+      item.quantity = Number(sharedItem.quantity || 0);
+      item.checkoutQuantity = Number(sharedItem.checkoutQuantity ?? Math.min(item.quantity, checkoutAvailableQuantity(item)));
+      item.batches = (sharedItem.batches || []).filter(function (b) { return Number(b.quantity || 0) > 0; });
+      item.lastStockUpdateAt = sharedItem.lastStockUpdateAt || new Date().toISOString();
+    } else {
+      const targetIds = new Set(targets.map(function (b) { return String(b.id); }));
+      item.batches = batches.filter(function (b) { return !targetIds.has(String(b.id)); });
+      item.quantity = Math.max(0, Number(item.quantity || 0) - removedLocal);
+      item.checkoutQuantity = Math.min(item.quantity, checkoutAvailableQuantity(item));
+      item.lastStockUpdateAt = new Date().toISOString();
+    }
+    item.quantity = Math.max(0, Number(item.quantity || 0));
+    if (item.quantity < 1) {
+      item.batches = [];
+      item.expiryDate = "";
+    } else {
+      const nextBatch = batchExpirySummary(item);
+      item.expiryDate = nextBatch && nextBatch.expiryDate ? nextBatch.expiryDate : "";
+    }
+    if (item.checkoutQuantity < 1) item.catalogListed = false;
+    recordStockMovement(item.id, removedQuantity, "OUT", user);
+    appendAction("EXPIRED_STOCK_REMOVED", item.name + " · " + removedQuantity + " expired/expiring unit(s) removed", user);
+    persistState();
+    window.dispatchEvent(new Event("townmart:products-updated"));
+    window.dispatchEvent(new Event("townmart:business-data-updated"));
+    return { ok: true, item: item, removedQuantity: removedQuantity };
   }
 
   async function editItem(itemId, updates) {
@@ -739,9 +1574,24 @@
         return value && String(value).trim().toLowerCase() === barcode.toLowerCase();
       });
     })) return { ok: false, error: "This barcode is already assigned to another product." };
+    const nextCategory = updates.category || item.category;
+    const nextExpiry = isOtherCategory(nextCategory) ? "" : (updates.expiryDate !== undefined ? updates.expiryDate : item.expiryDate);
+    const nextLowStock = updates.lowStockThreshold !== undefined && Number.isInteger(Number(updates.lowStockThreshold)) && Number(updates.lowStockThreshold) >= 0
+      ? Number(updates.lowStockThreshold)
+      : Number(item.lowStockThreshold ?? 5);
+    const nextHasDefect = updates.hasDefect !== undefined ? Boolean(updates.hasDefect) : Boolean(item.hasDefect);
+    const nextDefectDescription = nextHasDefect
+      ? String(updates.defectDescription !== undefined ? updates.defectDescription : (item.defectDescription || "")).trim().slice(0, 200)
+      : "";
     const updated = Object.assign({}, item, updates, {
       name: name,
+      store: business.name,
+      subCategory: updates.subCategory !== undefined ? String(updates.subCategory || "").trim() : (item.subCategory || ""),
+      expiryDate: nextExpiry,
+      lowStockThreshold: nextLowStock,
       barcode: barcode,
+      hasDefect: nextHasDefect,
+      defectDescription: nextDefectDescription,
       price: price,
       priceCents: Math.round(price * 100),
       businessId: business.id,
@@ -1008,7 +1858,7 @@
     return { ok: true, sale: committedSale };
   }
 
-  async function createBusiness(name, accent, ownerUid, ownerAccount) {
+  async function createBusiness(name, accent, ownerUid, ownerAccount, photo) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.add"))
       return { ok: false, error: "You don't have access to add businesses." };
@@ -1033,6 +1883,7 @@
       name: cleanName,
       createdAt: new Date().toISOString(),
       accent: accent || "",
+      photo: photo || "",
       categories: [],
       items: [],
       sales: [],
@@ -1078,7 +1929,7 @@
     return { ok: true, business: business };
   }
 
-  async function renameBusiness(businessId, name) {
+  async function renameBusiness(businessId, name, photo, accent) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.rename"))
       return {
@@ -1098,16 +1949,58 @@
       })
     )
       return { ok: false, error: "That business name is already in use." };
-    const updated = { ...business, name: cleanName };
+    const updated = { ...business, name: cleanName, photo: photo == null ? (business.photo || "") : photo, accent: accent || business.accent || "" };
     if (typeof window.saveBusinessToFirestore === "function") {
       try {
         await window.saveBusinessToFirestore(updated);
       } catch (error) {
-        return { ok: false, error: error.message || "Could not sync the business name to staff accounts." };
+        return { ok: false, error: error.message || "Could not save this business profile." };
       }
     }
     business.name = cleanName;
+    business.photo = updated.photo;
+    business.accent = updated.accent;
+    (business.items || []).forEach(function (item) {
+      item.store = cleanName;
+    });
     appendAction("BUSINESS_RENAMED", cleanName, user, businessId);
+    persistState();
+    return { ok: true, business: business };
+  }
+
+  async function deleteBusiness(businessId) {
+    const user = getCurrentUser();
+    if (!user || !can(user.role, "business.delete"))
+      return { ok: false, error: "You don't have access to delete businesses." };
+    const state = getState();
+    const business = state.businesses[businessId];
+    if (!business) return { ok: false, error: "Business not found." };
+    if (user.role !== "Admin" && !(user.businessIds || []).includes(businessId))
+      return { ok: false, error: "You do not have access to this business." };
+    if (user.role !== "Admin" && (user.businessIds || []).length <= 1)
+      return { ok: false, error: "You must keep at least one business assigned to your account." };
+    if (typeof window.deleteBusinessFromFirestore !== "function")
+      return { ok: false, error: "Cloudflare is unavailable. Reconnect before deleting this business." };
+    try {
+      await window.deleteBusinessFromFirestore(businessId);
+    } catch (error) {
+      return { ok: false, error: error.message || "Could not delete this business." };
+    }
+    delete state.businesses[businessId];
+    state.users.forEach(function (account) {
+      account.businessIds = (account.businessIds || []).filter(function (id) { return id !== businessId; });
+      if (account.role !== "Admin" && !account.businessIds.length) account.active = false;
+    });
+    if (activeBusinessId() === businessId) {
+      const permitted = user.role === "Admin"
+        ? Object.keys(state.businesses)
+        : (user.businessIds || []).filter(function (id) { return id !== businessId && state.businesses[id]; });
+      memoryBusinessId = permitted[0] || Object.keys(state.businesses)[0] || "";
+      try {
+        if (memoryBusinessId) localStorage.setItem("inventoryActiveBusiness", memoryBusinessId);
+        else localStorage.removeItem("inventoryActiveBusiness");
+      } catch (error) { persistTabFallback(); }
+    }
     persistState();
     return { ok: true, business: business };
   }
@@ -1127,6 +2020,32 @@
    * and profiles are persisted centrally, never as browser-only accounts.
    */
   async function provisionAuthAccount(profile) {
+    if (window.townMartD1Ready && localStorage.getItem("townMartD1Session") && !sessionStorage.getItem("inventoryOwnerApiToken")) {
+      try {
+        const created = await window.createAuthAccount(profile);
+        return { ok: true, uid: created.uid || created.id || "" };
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not save this account to Cloudflare D1." };
+      }
+    }
+    const ownerConfig = window.INVENTORY_OWNER_CONFIG || {};
+    const ownerToken = sessionStorage.getItem("inventoryOwnerApiToken") || "";
+    if (ownerConfig.apiBaseUrl && ownerToken) {
+      const route = profile.role === "Owner" ? "/api/owner/business-owners" : "/api/owner/admins";
+      const response = await fetch(String(ownerConfig.apiBaseUrl).replace(/\/$/, "") + route, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + ownerToken },
+        body: JSON.stringify({
+          username: profile.username, name: profile.name, email: profile.email,
+          password: profile.password, businessIds: profile.businessIds || [],
+          businessName: profile.businessName || "",
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) return { ok: false, error: result.error || "Could not save this account to Cloudflare D1." };
+      const created = result.account || result.admin;
+      return { ok: true, uid: created?.id || created?.uid || "", business: result.business || null };
+    }
     if (typeof window.createAuthAccount !== "function") {
       return { ok: false, error: "Firebase did not load, so a shared account cannot be created. Check the connection and reload." };
     }
@@ -1287,6 +2206,7 @@
       ownerUids: Array.from(new Set((account.businessIds || []).map(function (id) { return state.businesses[id]?.ownerUid || (user.role === "Owner" && (user.businessIds || []).includes(id) ? user.uid : ""); }).filter(Boolean))),
       name: account.name.trim(),
       id: makeId(),
+      createdAt: new Date().toISOString(),
       role: ["Manager", "Owner"].includes(account.role) ? account.role : "Staff",
       active: true,
     };
@@ -1328,7 +2248,7 @@
     return { ok: true, account: account };
   }
 
-  function resetStaffPassword(accountId, password) {
+  async function resetStaffPassword(accountId, password) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "account.manage"))
       return { ok: false, error: "You don't have access to reset passwords." };
@@ -1340,6 +2260,10 @@
     if (!account) return { ok: false, error: "Staff account could not be found." };
     if (user.role === "Owner" && (!(account.businessIds || []).length || !(account.businessIds || []).every(function (id) { return (user.businessIds || []).includes(id); })))
       return { ok: false, error: "You can only reset passwords for staff assigned to your own businesses." };
+    if (window.townMartD1Ready && account.uid && typeof window.resetAuthAccountPassword === "function") {
+      try { await window.resetAuthAccountPassword(account.uid, password); }
+      catch (error) { return { ok: false, error: error.message || "Could not reset this password." }; }
+    }
     account.password = password;
     appendAction("PASSWORD_RESET", account.username, user);
     persistState();
@@ -1371,6 +2295,19 @@
   function lockOwnerConsole() {
     memoryOwnerUnlocked = 0;
     try { sessionStorage.removeItem(ownerUnlockKey); } catch (error) { /* use the in-memory fallback */ }
+  }
+
+  async function requestOwnerApi(path, method, body) {
+    const config = window.INVENTORY_OWNER_CONFIG || {};
+    const token = sessionStorage.getItem("inventoryOwnerApiToken") || "";
+    const response = await fetch(String(config.apiBaseUrl || "").replace(/\/$/, "") + path, {
+      method: method || "GET",
+      headers: { authorization: "Bearer " + token, ...(body ? { "content-type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Cloudflare account request failed.");
+    return result;
   }
 
   function ownerActor() {
@@ -1453,9 +2390,14 @@
       return { ok: false, error: "Sign in with a Team Admin account to use the Team Panel." };
     const account = findAdminAccount(accountId);
     const remoteAccount = account || { id: accountId, uid: accountId, role: "Admin" };
+    const ownerApiConfig = window.INVENTORY_OWNER_CONFIG || {};
+    const ownerApiToken = sessionStorage.getItem("inventoryOwnerApiToken") || "";
     if (!active) {
       let activeCount = getState().users.filter(function (entry) { return entry.role === "Admin" && entry.active !== false; }).length;
-      if (window.auth?.currentUser && typeof window.listAdminAccounts === "function") {
+      if (ownerApiConfig.apiBaseUrl && ownerApiToken) {
+        try { activeCount = (await requestOwnerApi("/api/owner/admins")).admins.filter(function (entry) { return entry.active !== false; }).length; }
+        catch (error) { return { ok: false, error: "Could not verify the active Team Admin count." }; }
+      } else if (window.auth?.currentUser && typeof window.listAdminAccounts === "function") {
         try { activeCount = (await window.listAdminAccounts()).filter(function (entry) { return entry.active !== false; }).length; }
         catch (error) { return { ok: false, error: "Could not verify the active Team Admin count." }; }
       }
@@ -1464,6 +2406,12 @@
           ok: false,
           error: "At least one active admin account is required.",
         };
+    }
+    if (ownerApiConfig.apiBaseUrl && ownerApiToken) {
+      try {
+        const result = await requestOwnerApi("/api/owner/admins/" + encodeURIComponent(accountId), "PATCH", { active: Boolean(active) });
+        return { ok: true, account: result.admin || { id: accountId, active: Boolean(active) } };
+      } catch (error) { return { ok: false, error: error.message || "Could not update this Team Admin." }; }
     }
     if (!account && typeof window.updateAuthAccountProfile === "function") {
       try { await window.updateAuthAccountProfile(remoteAccount.uid, { active: Boolean(active) }); }
@@ -1550,12 +2498,14 @@
     if (key === keys.preferences) return business.preferences || fallback;
     if (key === keys.accounts) {
       const currentUser = getCurrentUser();
+      const activeId = activeBusinessId();
       return state.users.filter(function (account) {
         if (!["Staff", "Manager"].includes(account.role)) return false;
+        const assigned = account.businessIds || [];
+        if (!assigned.includes(activeId)) return false;
         if (currentUser?.role === "Admin") return true;
         const owned = currentUser?.businessIds || [];
-        return owned.length > 0 && (account.businessIds || []).length > 0 &&
-          (account.businessIds || []).every(function (id) { return owned.includes(id); });
+        return owned.includes(activeId);
       });
     }
     if (key === "townMartSales") return business.sales || fallback;
@@ -1620,6 +2570,16 @@
     }, 2600);
   }
 
+  function notifyBrowser(title, body) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const options = { body: body, icon: "assets/townmart-app-icon-192.png", badge: "assets/townmart-app-icon-192.png", tag: "townmart-alert" };
+    if ("serviceWorker" in navigator) navigator.serviceWorker.ready.then(function (registration) {
+      if (registration.showNotification) registration.showNotification(title, options);
+      else new Notification(title, options);
+    }).catch(function () { new Notification(title, options); });
+    else new Notification(title, options);
+  }
+
   function appendAction(action, details, user, businessId) {
     const actor = user || getCurrentUser() || ownerActor();
     if (!actor) return;
@@ -1648,6 +2608,18 @@
   }
 
   function initOwner() {
+    const ownerShell = document.querySelector(".owner-shell");
+    if (ownerShell && !ownerShell.querySelector(".team-credit")) {
+      const credit = document.createElement("footer");
+      credit.className = "team-credit";
+      const logo = document.createElement("img");
+      logo.src = "assets/sleepydevs-coding-cat-logo.png";
+      logo.alt = "";
+      const label = document.createElement("span");
+      label.textContent = "© 2026 SleepyDevs";
+      credit.append(logo, label);
+      ownerShell.appendChild(credit);
+    }
     const ownerTheme = document.getElementById("ownerThemeModeInput");
     if (ownerTheme) {
       ownerTheme.value = document.documentElement.dataset.theme || "light";
@@ -1661,6 +2633,17 @@
     const gateError = document.getElementById("ownerGateError");
     const unlockButton = document.getElementById("ownerUnlockButton");
     const config = window.INVENTORY_OWNER_CONFIG || {};
+    async function ownerApi(path, method, body) {
+      const token = sessionStorage.getItem("inventoryOwnerApiToken") || "";
+      const response = await fetch(String(config.apiBaseUrl || "").replace(/\/$/, "") + path, {
+        method: method || "GET",
+        headers: { authorization: "Bearer " + token, ...(body ? { "content-type": "application/json" } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Cloudflare account request failed.");
+      return result;
+    }
     const adminForm = document.getElementById("ownerAdminForm");
     const adminError = document.getElementById("ownerAdminError");
     const saveButton = document.getElementById("ownerSaveAdminButton");
@@ -1757,7 +2740,16 @@
 
     async function renderOwnerAdmins() {
       const admins = getState().users.filter(function (entry) { return entry.role === "Admin"; });
-      if (window.auth?.currentUser && typeof window.listManagedAccounts === "function") {
+      if (config.apiBaseUrl && sessionStorage.getItem("inventoryOwnerApiToken")) {
+        try {
+          const remote = await ownerApi("/api/owner/admins");
+          remote.admins.forEach(function (entry) {
+            entry.uid = entry.uid || entry.id;
+            const local = admins.find(function (item) { return item.uid === entry.uid || item.id === entry.id; });
+            if (local) Object.assign(local, entry); else admins.push(entry);
+          });
+        } catch (error) { adminError.textContent = error.message || "Could not load Team Admin accounts from D1."; adminError.hidden = false; }
+      } else if (window.auth?.currentUser && typeof window.listManagedAccounts === "function") {
         try {
           const remote = await window.listManagedAccounts();
           remote.filter(function (entry) { return entry.role === "Admin"; }).forEach(function (entry) {
@@ -1811,6 +2803,20 @@
         resetButton.className = "button button-soft";
         resetButton.textContent = account.uid ? "Send reset email" : "Reset password";
         resetButton.addEventListener("click", function () {
+          if (config.apiBaseUrl && sessionStorage.getItem("inventoryOwnerApiToken")) {
+            const nextPassword = window.prompt("Enter a new Team Admin password (at least 8 characters):");
+            if (nextPassword === null) return;
+            if (nextPassword.length < 8) { adminError.textContent = "Password must be at least 8 characters."; adminError.hidden = false; return; }
+            const confirmPassword = window.prompt("Re-enter the new password to confirm:");
+            if (confirmPassword === null) return;
+            if (confirmPassword !== nextPassword) { adminError.textContent = "Passwords do not match."; adminError.hidden = false; return; }
+            resetButton.disabled = true;
+            ownerApi("/api/owner/admins/" + encodeURIComponent(account.id) + "/password-reset", "POST", { password: nextPassword })
+              .then(function () { adminError.hidden = true; showSuccess("Admin password reset."); })
+              .catch(function (error) { adminError.textContent = error.message || "Could not reset the admin password."; adminError.hidden = false; })
+              .finally(function () { resetButton.disabled = false; });
+            return;
+          }
           if (account.uid && typeof window.sendAccountPasswordReset === "function") {
             resetButton.disabled = true;
             window.sendAccountPasswordReset(account.email).then(function () {
@@ -1849,7 +2855,21 @@
       const notice = document.getElementById("teamAccountNotice");
       if (!list || !empty) return;
       let accounts = getState().users.slice();
-      if (window.auth?.currentUser && typeof window.listManagedAccounts === "function" && (!managedAccountsLoaded || forceRefresh)) {
+      const ownerApiReady = Boolean(config.apiBaseUrl && sessionStorage.getItem("inventoryOwnerApiToken"));
+      if (ownerApiReady && (!managedAccountsLoaded || forceRefresh)) {
+        try {
+          const remote = await ownerApi("/api/owner/accounts");
+          const businessesResult = await ownerApi("/api/owner/businesses");
+          businessesResult.businesses.forEach(function (business) {
+            getState().businesses[business.id] = { ...(getState().businesses[business.id] || {}), ...business };
+          });
+          managedAccountsCache = (remote.accounts || []).map(function (entry) { return { ...entry, uid: entry.id, lastActiveAt: entry.lastActiveAt || null }; });
+          managedAccountsLoaded = true;
+          if (notice) notice.textContent = "Shared account register loaded from Cloudflare D1.";
+        } catch (error) {
+          if (notice) notice.textContent = "Cloudflare account list could not be loaded: " + (error.message || "check the connection");
+        }
+      } else if (window.auth?.currentUser && typeof window.listManagedAccounts === "function" && (!managedAccountsLoaded || forceRefresh)) {
         try {
           const remote = await window.listManagedAccounts();
           managedAccountsCache = remote;
@@ -1867,7 +2887,7 @@
           if (notice) notice.textContent = "Cloud account list could not be loaded: " + (error.message || "check Firestore access");
         }
       } else if (notice && managedAccountsLoaded) {
-        notice.textContent = "Shared account register loaded from Firebase.";
+        notice.textContent = ownerApiReady ? "Shared account register loaded from Cloudflare D1." : "Shared account register loaded from Firebase.";
       } else if (notice) {
         notice.textContent = "Showing accounts saved on this device. Sign in with a Firebase Team Admin account to load the shared account register.";
       }
@@ -1948,6 +2968,21 @@
           resetButton.className = "button button-soft";
           resetButton.textContent = account.uid ? "Send reset email" : "Set new password";
           resetButton.addEventListener("click", async function () {
+            if (config.apiBaseUrl && sessionStorage.getItem("inventoryOwnerApiToken")) {
+              const nextPassword = window.prompt("Enter a new password for " + (account.name || account.username || "this business owner") + " (at least 8 characters):");
+              if (nextPassword === null) return;
+              if (nextPassword.length < 8) { if (notice) notice.textContent = "Passwords must be at least 8 characters."; return; }
+              const confirmPassword = window.prompt("Re-enter the new password to confirm:");
+              if (confirmPassword === null) return;
+              if (confirmPassword !== nextPassword) { if (notice) notice.textContent = "Passwords do not match."; return; }
+              resetButton.disabled = true;
+              try {
+                await ownerApi("/api/owner/accounts/" + encodeURIComponent(account.id) + "/password-reset", "POST", { password: nextPassword });
+                showSuccess("Password updated for " + (account.name || account.username || "the business owner") + ".");
+              } catch (error) { if (notice) notice.textContent = error.message || "Could not update the password."; }
+              finally { resetButton.disabled = false; }
+              return;
+            }
             if (account.uid) {
               if (!window.confirm("Send a password reset email to " + (account.email || "this business owner") + "?")) return;
               resetButton.disabled = true;
@@ -2033,6 +3068,7 @@
           email: email,
           password: password,
           role: "Owner",
+          businessName: businessName,
           active: true,
           createdAt: new Date().toISOString(),
           businessIds: [],
@@ -2042,8 +3078,15 @@
         if (!provisioned.ok) throw new Error(provisioned.error);
         account.uid = provisioned.uid || "";
         delete account.password;
-        const businessId = businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + makeId().slice(0, 6);
-        const business = {
+        const businessId = provisioned.business?.id || (businessName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + makeId().slice(0, 6));
+        const business = provisioned.business ? {
+          ...provisioned.business,
+          items: provisioned.business.items || [],
+          sales: provisioned.business.sales || [],
+          stockMovements: provisioned.business.stockMovements || [],
+          history: provisioned.business.history || [],
+          requests: provisioned.business.requests || [],
+        } : {
           id: businessId,
           name: businessName,
           createdAt: new Date().toISOString(),
@@ -2057,7 +3100,7 @@
           preferences: { compactCards: false, lowStockThreshold: 5 },
           ownerUid: account.uid,
         };
-        if (account.uid && window.auth?.currentUser) {
+        if (!provisioned.business && account.uid && window.auth?.currentUser) {
           await window.saveBusinessToFirestore(business);
           await window.updateAuthAccountProfile(account.uid, { businessIds: [businessId] });
         }
@@ -2178,10 +3221,10 @@
         : isOwner ? "Business owner sign in" : "Team Admin sign in";
       document.querySelector(".login-intro").textContent = isStaff
         ? "Sign in with the email and password assigned by your administrator."
-        : isOwner ? "Sign in to manage your business and its stores. Demo: adminTM@gmail.com / adminadmin123." : "Sign in to manage the Town Mart workspace.";
+        : isOwner ? "Sign in to manage your business and stores." : "Sign in to manage the Town Mart workspace.";
       const identifierLabel = document.querySelector('label[for="loginEmail"]');
-      if (identifierLabel) identifierLabel.textContent = isOwner ? "Email address or demo username" : "Email address";
-      username.placeholder = isOwner ? "Enter email or adminTM" : "Enter your account email";
+      if (identifierLabel) identifierLabel.textContent = "Email address";
+      username.placeholder = "Enter your account email";
       submitLabel.textContent = role === "Admin" ? "TEAM ADMIN LOGIN" : isStaff ? "STAFF LOGIN" : "BUSINESS OWNER LOGIN";
       error.hidden = true;
     }
@@ -2189,9 +3232,67 @@
     staffMode?.addEventListener("click", function () { setLoginRole("Staff"); });
     document.getElementById("ownerLoginModeButton")?.addEventListener("click", function () { setLoginRole("Owner"); });
     setLoginRole(loginRole);
-    show.addEventListener("change", function () {
-      password.type = show.checked ? "text" : "password";
+    show.addEventListener("click", function () {
+      const visible = password.type === "password";
+      password.type = visible ? "text" : "password";
+      show.setAttribute("aria-pressed", String(visible));
+      show.setAttribute("aria-label", visible ? "Hide password" : "Show password");
     });
+
+    const forgotLink = document.getElementById("forgotPasswordLink");
+    const forgotDialog = document.getElementById("forgotPasswordDialog");
+    const forgotForm = document.getElementById("forgotPasswordForm");
+    const forgotMsg = document.getElementById("forgotPasswordMessage");
+    const forgotSubmit = document.getElementById("submitForgotPasswordButton");
+    if (forgotLink && forgotDialog && forgotForm) {
+      forgotLink.addEventListener("click", function (event) {
+        event.preventDefault();
+        forgotForm.reset();
+        if (forgotMsg) forgotMsg.textContent = "";
+        const emailField = document.getElementById("forgotEmailInput");
+        if (emailField && username.value.includes("@")) emailField.value = username.value.trim();
+        forgotDialog.showModal();
+      });
+      document.getElementById("closeForgotPasswordDialog")?.addEventListener("click", function () { forgotDialog.close(); });
+      document.getElementById("cancelForgotPasswordButton")?.addEventListener("click", function () { forgotDialog.close(); });
+      forgotForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        if (forgotMsg) forgotMsg.textContent = "";
+        const emailVal = (document.getElementById("forgotEmailInput")?.value || "").trim();
+        const userVal = (document.getElementById("forgotUsernameInput")?.value || "").trim();
+        const nextPass = document.getElementById("forgotNewPasswordInput")?.value || "";
+        const confirmPass = document.getElementById("forgotConfirmPasswordInput")?.value || "";
+        if (!emailVal || !userVal) {
+          if (forgotMsg) forgotMsg.textContent = "Enter both your account email address and username.";
+          return;
+        }
+        if (nextPass.length < 8) {
+          if (forgotMsg) forgotMsg.textContent = "New password must be at least 8 characters.";
+          return;
+        }
+        if (nextPass !== confirmPass) {
+          if (forgotMsg) forgotMsg.textContent = "Passwords do not match.";
+          return;
+        }
+        if (forgotSubmit) forgotSubmit.disabled = true;
+        try {
+          if (typeof window.sendAccountPasswordReset !== "function") {
+            throw new Error("Password reset service is unavailable. Reload and try again.");
+          }
+          await window.sendAccountPasswordReset(emailVal, userVal, nextPass);
+          if (forgotMsg) forgotMsg.textContent = "Password updated! You can now sign in with your new password.";
+          username.value = emailVal;
+          password.value = "";
+          window.setTimeout(function () {
+            forgotDialog.close();
+          }, 1200);
+        } catch (resetError) {
+          if (forgotMsg) forgotMsg.textContent = resetError.message || "Could not reset password. Check your email and username.";
+        } finally {
+          if (forgotSubmit) forgotSubmit.disabled = false;
+        }
+      });
+    }
     const sessionUser = getCurrentUser();
     if (sessionUser) {
       location.replace(
@@ -2206,6 +3307,7 @@
       submitLabel.textContent = "SIGNING IN...";
       error.hidden = true;
       if (
+        !window.townMartD1Ready &&
         loginRole === "Owner" &&
         ["admintm", "admintm@gmail.com"].includes(username.value.trim().toLowerCase()) &&
         password.value === "adminadmin123"
@@ -2230,7 +3332,8 @@
         window.signInWithEmailAndPassword(
           window.auth,
           username.value.trim(),
-          password.value
+          password.value,
+          loginRole
         )
           .then(function (firebaseUser) {
             return loadRemoteAccount(firebaseUser).then(openSession);
@@ -2245,24 +3348,24 @@
               showLoginError(
                 "Signed in, but the account profile could not be loaded" +
                   detail +
-                  ". Check the Firebase Firestore rules and try again."
+              ". Check your Cloudflare D1 connection and try again."
               );
               return;
             }
             const code = signInError && signInError.code;
             if (code === "auth/unauthorized-domain") {
-              showLoginError("This domain is not authorized for Firebase sign-in. Add it under Firebase Console → Authentication → Settings → Authorized domains.");
+              showLoginError("This site could not reach Cloudflare sign-in. Check your connection and try again.");
             } else if (code === "auth/network-request-failed") {
-              showLoginError("Could not reach Firebase. Check your connection and try again.");
+              showLoginError("Could not reach Cloudflare sign-in. Check your connection and try again.");
             } else if (code === "auth/operation-not-allowed") {
-              showLoginError("Email and password sign-in is disabled. Enable Email/Password in Firebase Authentication settings.");
+              showLoginError("Sign-in is not available right now. Contact a Town Mart Team Admin.");
             } else {
-              showLoginError("Email or password is incorrect, or the account has not been set up in Firebase. Contact a Town Mart Team Admin if you need help.");
+              showLoginError("Email/username or password is incorrect, or this account has not been created in Town Mart. Check the spelling and try again.");
             }
           });
         return;
       }
-      showLoginError("Firebase Authentication is unavailable. Reload the page or contact a Town Mart Team Admin.");
+      showLoginError("Cloudflare sign-in could not start. Reload the page and try again.");
     });
 
     // Pulls the Firestore profile for a Firebase user that this device has
@@ -2299,6 +3402,7 @@
             if (existingBusiness) {
               if (remoteBusiness.name) existingBusiness.name = remoteBusiness.name;
               if (remoteBusiness.accent !== undefined) existingBusiness.accent = remoteBusiness.accent;
+              if (remoteBusiness.photo !== undefined) existingBusiness.photo = remoteBusiness.photo;
               if (remoteBusiness.ownerUid !== undefined) existingBusiness.ownerUid = remoteBusiness.ownerUid;
               existingBusiness.categories = remoteBusiness.categories || [];
               existingBusiness.items = [];
@@ -2317,6 +3421,7 @@
               name: remoteBusiness.name || readableName,
               createdAt: remoteBusiness.createdAt || new Date().toISOString(),
               accent: remoteBusiness.accent || "",
+              photo: remoteBusiness.photo || "",
               ownerUid: remoteBusiness.ownerUid || "",
               categories: [],
               items: [],
@@ -2426,22 +3531,22 @@
   }
 
   function protectRoute() {
-    const page = location.pathname.split("/").pop().toLowerCase();
+    const page = location.pathname.split("/").pop().toLowerCase().replace(/\.html$/, "");
     const user = getCurrentUser();
-    if (page === "" || page === "index.html") return user;
+    if (page === "" || page === "index") return user;
     if (!user) {
       location.replace("index.html");
       return null;
     }
     const staffOnlyPages = [
-      "staffdashboard.html",
-      "staffrequest.html",
-      "staffsettings.html",
+      "staffdashboard",
+      "staffrequest",
+      "staffsettings",
     ];
     const adminOnlyPages = [
-      "admin-panel.html",
-      "history.html",
-      "dashboard.html",
+      "admin-panel",
+      "history",
+      "dashboard",
     ];
     if (!(["Admin", "Owner"].includes(user.role)) && adminOnlyPages.includes(page)) {
       try {
@@ -2460,7 +3565,7 @@
       location.replace("dashboard.html");
       return null;
     }
-    if (page === "owner.html" && user.role !== "Admin") {
+    if (page === "owner" && user.role !== "Admin") {
       location.replace("admin-panel.html");
       return null;
     }
@@ -2476,7 +3581,217 @@
     return user;
   }
 
+  function syncBusinessBranding() {
+    const activeBusiness = getActiveBusiness();
+    const bizName = activeBusiness?.name || "Town Mart";
+    const accent = activeBusiness?.accent || "#e77c1f";
+    document.documentElement.style.setProperty("--brand-accent", accent);
+    document
+      .querySelectorAll(".brand > span:last-child:not(.profile-business-copy), .admin-mobile-brand .brand-name, .footer-business-name")
+      .forEach(function (node) {
+        node.textContent = bizName;
+      });
+    document.querySelectorAll(".brand-seal").forEach(function (node) {
+      node.style.backgroundColor = accent;
+    });
+    document.querySelectorAll("#headerBusinessName").forEach(function (node) {
+      node.textContent = bizName;
+    });
+    if (document.title.includes("|")) {
+      const suffix = document.title.split("|").slice(1).join("|").trim();
+      document.title = bizName + " | " + suffix;
+    }
+  }
+
+  function buildWorkspaceSwitcher(user) {
+    const businessIds = user.businessIds || ["townmart"];
+    const businesses = Object.values(getState().businesses || {}).filter(function (business) {
+      return user.role === "Admin" || businessIds.includes(business.id);
+    });
+    const activeId = activeBusinessId();
+    const activeBiz = getActiveBusiness();
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "workspace-switcher";
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "workspace-switcher-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-label", "Switch store workspace");
+
+    const dot = document.createElement("span");
+    dot.className = "workspace-switcher-dot";
+    dot.style.backgroundColor = activeBiz.accent || "#e77c1f";
+    if (activeBiz.photo) {
+      const img = document.createElement("img");
+      img.src = activeBiz.photo;
+      img.alt = "";
+      dot.appendChild(img);
+    } else {
+      dot.textContent = initials(activeBiz.name);
+    }
+
+    const label = document.createElement("span");
+    label.className = "workspace-switcher-label";
+    label.textContent = activeBiz.name;
+
+    const chevron = document.createElement("span");
+    chevron.className = "workspace-switcher-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5L10 12.5L15 7.5"/></svg>';
+
+    trigger.append(dot, label, chevron);
+
+    const menu = document.createElement("div");
+    menu.className = "workspace-switcher-menu";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", "Store workspaces");
+    menu.hidden = true;
+
+    const menuHead = document.createElement("div");
+    menuHead.className = "workspace-switcher-menu-head";
+    menuHead.textContent = "STORE WORKSPACES";
+    menu.appendChild(menuHead);
+
+    businesses.forEach(function (business) {
+      const isCurrent = business.id === activeId;
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "workspace-switcher-option" + (isCurrent ? " is-active" : "");
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(isCurrent));
+
+      const optDot = document.createElement("span");
+      optDot.className = "workspace-option-avatar";
+      optDot.style.backgroundColor = business.accent || "#e77c1f";
+      if (business.photo) {
+        const img = document.createElement("img");
+        img.src = business.photo;
+        img.alt = "";
+        optDot.appendChild(img);
+      } else {
+        optDot.textContent = initials(business.name);
+      }
+
+      const optCopy = document.createElement("span");
+      optCopy.className = "workspace-option-copy";
+      const optName = document.createElement("strong");
+      optName.textContent = business.name;
+      const optMeta = document.createElement("small");
+      const itemCount = Array.isArray(business.items) ? business.items.length : 0;
+      optMeta.textContent = isCurrent
+        ? "Current workspace · " + itemCount + (itemCount === 1 ? " item" : " items")
+        : itemCount + (itemCount === 1 ? " item" : " items");
+      optCopy.append(optName, optMeta);
+
+      const check = document.createElement("span");
+      check.className = "workspace-option-check";
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = isCurrent ? "✓" : "";
+
+      option.append(optDot, optCopy, check);
+      option.addEventListener("click", async function () {
+        closeMenu();
+        if (business.id === activeBusinessId()) return;
+        if (window.inventoryCartCount > 0) {
+          const ok = await showConfirmModal({
+            eyebrow: "SWITCH WORKSPACE",
+            title: "Switch to " + business.name + "?",
+            message: "Switching workspaces clears the current checkout cart. Continue?",
+            confirmLabel: "Switch workspace",
+          });
+          if (!ok) return;
+        }
+        memoryBusinessId = business.id;
+        try {
+          localStorage.setItem("inventoryActiveBusiness", business.id);
+        } catch (error) {
+          /* in-memory fallback */
+        }
+        try {
+          localStorage.setItem("inventorySwitchToast", "Switched to " + business.name);
+        } catch (error) {
+          memoryToast = "Switched to " + business.name;
+        }
+        persistTabFallback();
+        const frame = document.querySelector(".app-frame, .admin-shell");
+        if (frame) frame.classList.add("page-leaving");
+        window.setTimeout(function () { location.reload(); }, 150);
+      });
+      menu.appendChild(option);
+    });
+
+    function closeMenu() {
+      menu.hidden = true;
+      wrapper.classList.remove("is-open");
+      trigger.setAttribute("aria-expanded", "false");
+    }
+
+    function openMenu() {
+      menu.hidden = false;
+      wrapper.classList.add("is-open");
+      trigger.setAttribute("aria-expanded", "true");
+    }
+
+    trigger.addEventListener("click", function (event) {
+      event.stopPropagation();
+      if (menu.hidden) openMenu();
+      else closeMenu();
+    });
+
+    document.addEventListener("click", function (event) {
+      if (!wrapper.contains(event.target)) closeMenu();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !menu.hidden) {
+        closeMenu();
+        trigger.focus();
+      }
+    });
+
+    wrapper.append(trigger, menu);
+    return wrapper;
+  }
+
+  function initSmoothPageTransitions() {
+    if (window.__townMartTransitionsBound) return;
+    window.__townMartTransitionsBound = true;
+    window.addEventListener("pageshow", function () {
+      document.querySelectorAll(".page-leaving").forEach(function (el) {
+        el.classList.remove("page-leaving");
+      });
+    });
+    document.addEventListener("click", function (event) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest("a[href]");
+      if (!link) return;
+      if (link.target && link.target !== "_self") return;
+      if (link.hasAttribute("download")) return;
+      const rawHref = link.getAttribute("href") || "";
+      if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("mailto:") || rawHref.startsWith("javascript:")) return;
+      let targetUrl;
+      try {
+        targetUrl = new URL(link.href, location.href);
+      } catch (e) {
+        return;
+      }
+      if (targetUrl.origin !== location.origin) return;
+      if (targetUrl.pathname === location.pathname && targetUrl.search === location.search) return;
+      const frame = document.querySelector(".app-frame, .admin-shell");
+      if (!frame) return;
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      event.preventDefault();
+      frame.classList.add("page-leaving");
+      window.setTimeout(function () {
+        location.href = targetUrl.href;
+      }, 150);
+    });
+  }
+
   function addAppChrome(user) {
+    initSmoothPageTransitions();
     const roleLabel = document.querySelector(".admin-profile-summary small");
     if (roleLabel) roleLabel.textContent = user.role === "Owner" ? "Business owner" : user.role === "Admin" ? "Town Mart team Admin" : user.role;
     const teamLink = document.getElementById("teamPanelLink");
@@ -2491,87 +3806,62 @@
       document.querySelector(".app-header"),
       document.querySelector(".admin-topbar"),
     ].filter(Boolean);
-    const activeBusiness = getActiveBusiness();
-    document
-      .querySelectorAll(".brand span:last-child")
-      .forEach(function (node) {
-        node.textContent = activeBusiness.name;
+    syncBusinessBranding();
+    async function performAccountLogout(user) {
+      const ok = await showConfirmModal({
+        eyebrow: "SIGN OUT",
+        title: "Log out of your account?",
+        message: "You will be returned to the sign-in screen.",
+        confirmLabel: "Log out",
       });
-    document.querySelectorAll(".brand-seal").forEach(function (node) {
-      node.style.backgroundColor = activeBusiness.accent || "";
-    });
+      if (!ok) return;
+      appendAction("LOGOUT", "Signed out", user);
+      try { await window.signOutCurrentAccount?.(); }
+      catch (error) { console.error("Could not sign out:", error); }
+      try {
+        localStorage.removeItem(sessionKey);
+      } catch (error) {
+        /* in-memory session cleared below */
+      }
+      memorySession = null;
+      persistState();
+      location.replace("index.html");
+    }
+
     headers.forEach(function (header) {
       if (header.querySelector(".app-context-controls")) return;
       const controls = document.createElement("div");
       controls.className = "app-context-controls";
       const businessIds = user.businessIds || ["townmart"];
       if (["Admin", "Owner"].includes(user.role) || businessIds.length > 1) {
-        const select = document.createElement("select");
-        select.className = "business-switcher";
-        select.setAttribute("aria-label", "Active business");
-        getState().businesses &&
-          Object.values(getState().businesses)
-            .filter(function (business) {
-              return user.role === "Admin" || businessIds.includes(business.id);
-            })
-            .forEach(function (business) {
-              const option = document.createElement("option");
-              option.value = business.id;
-              option.textContent = business.name + " ▼";
-              select.appendChild(option);
-            });
-        select.value = activeBusinessId();
-        select.addEventListener("change", function () {
-          if (
-            window.inventoryCartCount > 0 &&
-            !window.confirm(
-              "Switching businesses clears the current checkout. Continue?",
-            )
-          ) {
-            select.value = activeBusinessId();
-            return;
-          }
-          memoryBusinessId = select.value;
-          try {
-            localStorage.setItem("inventoryActiveBusiness", select.value);
-          } catch (error) {
-            /* active business uses default in memory */
-          }
-          try {
-            localStorage.setItem(
-              "inventorySwitchToast",
-              "Switched to " +
-                select.options[select.selectedIndex].text.replace(" ▼", ""),
-            );
-          } catch (error) {
-            memoryToast = "Switched to " + select.options[select.selectedIndex].text.replace(" ▼", "");
-          }
-          persistTabFallback();
-          location.reload();
-        });
-        controls.appendChild(select);
+        controls.appendChild(buildWorkspaceSwitcher(user));
       }
-      const logout = document.createElement("button");
-      logout.type = "button";
-      logout.className = "button button-soft logout-button";
-      logout.textContent = "Log out";
-      logout.addEventListener("click", async function () {
-        appendAction("LOGOUT", "Signed out", user);
-        try { await window.signOutCurrentAccount?.(); }
-        catch (error) { console.error("Could not sign out of Firebase:", error); }
-        try {
-          localStorage.removeItem(sessionKey);
-        } catch (error) {
-          /* in-memory session cleared below */
-        }
-        memorySession = null;
-        persistState();
-        location.replace("index.html");
-      });
-      controls.appendChild(logout);
-      header.appendChild(controls);
+      const ownerSidebar = document.querySelector(".admin-sidebar .admin-nav");
+      if (ownerSidebar && ["Admin", "Owner"].includes(user.role) && !ownerSidebar.querySelector(".logout-nav-button")) {
+        const logout = document.createElement("button");
+        logout.type = "button";
+        logout.className = "admin-nav-button logout-nav-button";
+        logout.innerHTML = "<span aria-hidden=\"true\">↪</span>Log out";
+        logout.addEventListener("click", function () { performAccountLogout(user); });
+        ownerSidebar.appendChild(logout);
+      }
+      if (controls.childElementCount > 0) header.appendChild(controls);
     });
-    const shell = document.querySelector(".app-frame, .admin-shell");
+    const staffLogoutBtn = document.getElementById("staffSettingsLogoutButton");
+    if (staffLogoutBtn && !staffLogoutBtn.dataset.boundLogout) {
+      staffLogoutBtn.dataset.boundLogout = "1";
+      staffLogoutBtn.addEventListener("click", function () { performAccountLogout(user); });
+    }
+    const checkoutStaffName = document.getElementById("checkoutStaffProfileName");
+    const checkoutStaffBiz = document.getElementById("checkoutStaffBusinessName");
+    const checkoutStaffAvatar = document.getElementById("checkoutStaffHeaderAvatar");
+    if (checkoutStaffName) checkoutStaffName.textContent = user.name || user.username || "Staff";
+    if (checkoutStaffBiz) checkoutStaffBiz.textContent = getActiveBusiness()?.name || "Town Mart";
+    if (checkoutStaffAvatar) {
+      const initial = (user.name || user.username || "S").trim().charAt(0).toUpperCase() || "S";
+      checkoutStaffAvatar.textContent = initial;
+    }
+    const shell = document.querySelector(".app-frame, .admin-shell, .owner-shell");
     if (shell && !shell.querySelector(".team-credit")) {
       const credit = document.createElement("footer");
       credit.className = "team-credit";
@@ -2589,6 +3879,11 @@
         .forEach(function (link) {
           link.hidden = true;
         });
+      document
+        .querySelectorAll('a[href="dashboard.html"]')
+        .forEach(function (link) {
+          link.href = "StaffDashboard.html";
+        });
       document.querySelectorAll(".profile-link").forEach(function (link) {
         link.href = "StaffSettings.html";
         link.setAttribute("aria-label", "Open staff profile settings");
@@ -2596,6 +3891,8 @@
     }
     const staffRequestLink = document.getElementById("productsStaffRequestNavLink");
     if (staffRequestLink) staffRequestLink.hidden = ["Admin", "Owner"].includes(user.role);
+    const staffSettingsLink = document.getElementById("productsStaffSettingsNavLink");
+    if (staffSettingsLink) staffSettingsLink.hidden = ["Admin", "Owner"].includes(user.role);
     let toast = "";
     try {
       toast = sessionStorage.getItem("inventoryRouteToast") || "";
@@ -2654,11 +3951,40 @@
   function currentAccountProfile() {
     const user = getCurrentUser();
     if (!user) return Object.assign({}, defaultProfile, read(keys.profile, {}));
+    const localProfile = readLocalAccountProfile(user);
     return {
-      name: user.name || defaultProfile.name,
+      name: localProfile.name || user.name || defaultProfile.name,
       email: user.email || "",
-      photo: user.photo || "",
+      photo: Object.prototype.hasOwnProperty.call(localProfile, "photo")
+        ? localProfile.photo
+        : user.photo || "",
     };
+  }
+
+  function localAccountProfileKey(user) {
+    const accountId = user && (user.uid || user.id || user.email || user.username);
+    return accountId ? String(accountId).trim().toLowerCase() : "";
+  }
+
+  function readLocalAccountProfile(user) {
+    const accountId = localAccountProfileKey(user);
+    if (!accountId) return {};
+    try {
+      const profiles = JSON.parse(localStorage.getItem("townMartProfileOverrides") || "{}");
+      return profiles && typeof profiles === "object" && profiles[accountId]
+        ? profiles[accountId]
+        : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function saveLocalAccountProfile(user, profile) {
+    const accountId = localAccountProfileKey(user);
+    if (!accountId) throw new Error("Could not identify this account for local profile storage.");
+    const profiles = JSON.parse(localStorage.getItem("townMartProfileOverrides") || "{}");
+    profiles[accountId] = { name: profile.name, photo: profile.photo };
+    localStorage.setItem("townMartProfileOverrides", JSON.stringify(profiles));
   }
 
   function updateSharedProfile() {
@@ -2668,6 +3994,398 @@
     setAvatar(document.getElementById("panelSidebarAvatar"), profile);
     const name = document.getElementById("panelSidebarName");
     if (name) name.textContent = profile.name || defaultProfile.name;
+    const headerName = document.getElementById("headerProfileName");
+    const headerBusiness = document.getElementById("headerBusinessName");
+    if (headerName) headerName.textContent = profile.name || defaultProfile.name;
+    if (headerBusiness) headerBusiness.textContent = getActiveBusiness().name || "Town Mart";
+  }
+
+  function initDashboardInsights() {
+    const chart = document.getElementById("dashboardSalesChart");
+    const periodTabs = document.getElementById("dashboardSalesPeriodTabs");
+    const hasSales = Boolean(chart && periodTabs);
+    const hasExpiry = Boolean(document.getElementById("expiryPriorityCard"));
+    if (!hasSales && !hasExpiry) return;
+    const manilaDay = function (date) {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(date));
+    };
+    const manilaHour = function (date) {
+      return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", hour12: false }).format(new Date(date)));
+    };
+    let activeDashboardPeriod = periodTabs?.querySelector(".dashboard-period-btn.active")?.dataset.dashboardPeriod || "week";
+
+    function renderSales() {
+      if (!hasSales) return;
+      const now = new Date();
+      const todayKey = manilaDay(now);
+      const startDate = new Date(todayKey + "T00:00:00");
+      const endDate = new Date(todayKey + "T00:00:00");
+      if (activeDashboardPeriod === "week") {
+        startDate.setDate(startDate.getDate() - 6);
+      } else if (activeDashboardPeriod === "month") {
+        startDate.setDate(startDate.getDate() - 29);
+      }
+      const startKey = localDateString(startDate);
+      const endKey = localDateString(endDate);
+      const periodMeta = {
+        day: { rangeLabel: "Today's sales", topHeading: "Top products · Day" },
+        week: { rangeLabel: "Weekly sales (Last 7 days)", topHeading: "Top products · Weekly" },
+        month: { rangeLabel: "Monthly sales (Last 30 days)", topHeading: "Top products · Monthly" },
+      }[activeDashboardPeriod] || { rangeLabel: "Weekly sales (Last 7 days)", topHeading: "Top products · Weekly" };
+
+      const rangeLabelEl = document.getElementById("dashboardSalesRangeLabel");
+      if (rangeLabelEl) rangeLabelEl.textContent = periodMeta.rangeLabel;
+
+      const allSales = read(keys.sales, []);
+      const sales = allSales.filter(function (sale) {
+        const ts = sale.timestamp || sale.date || sale.createdAt || sale.soldAt;
+        if (!ts) return false;
+        const parsed = new Date(ts);
+        if (Number.isNaN(parsed.getTime())) return false;
+        const day = manilaDay(parsed);
+        return day >= startKey && day <= endKey;
+      });
+      const total = sales.reduce(function (sum, sale) {
+        return sum + Number(sale.totalCents || Math.round(Number(sale.total || 0) * 100));
+      }, 0);
+      const totalEl = document.getElementById("dashboardSalesTotal");
+      if (totalEl) totalEl.textContent = moneyCents(total);
+      const ordersEl = document.getElementById("dashboardSalesOrders");
+      if (ordersEl) ordersEl.textContent = sales.length + (sales.length === 1 ? " order" : " orders");
+
+      const topProducts = new Map();
+      sales.forEach(function (sale) {
+        (sale.items || []).forEach(function (line) {
+          const key = line.itemId || line.nameSnapshot || "Product";
+          const current = topProducts.get(key) || { name: line.nameSnapshot || line.name || "Product", quantity: 0, sales: 0 };
+          current.quantity += Number(line.qty || line.quantity || 0);
+          current.sales += Number(line.subtotalCents || line.lineTotalCents || Math.round(Number(line.subtotal || 0) * 100));
+          topProducts.set(key, current);
+        });
+      });
+      const topList = document.getElementById("dashboardTopProducts");
+      if (topList) {
+        topList.replaceChildren();
+        const heading = document.createElement("h3");
+        heading.textContent = periodMeta.topHeading;
+        topList.appendChild(heading);
+        const ranking = Array.from(topProducts.values())
+          .sort(function (a, b) { return b.quantity - a.quantity || b.sales - a.sales; })
+          .slice(0, 5);
+        ranking.forEach(function (product, index) {
+          const row = document.createElement("div"); row.className = "dashboard-top-product";
+          const rank = document.createElement("span"); rank.textContent = String(index + 1).padStart(2, "0");
+          const name = document.createElement("strong"); name.textContent = product.name;
+          const meta = document.createElement("small"); meta.textContent = product.quantity + " sold · " + moneyCents(product.sales);
+          row.append(rank, name, meta); topList.appendChild(row);
+        });
+        if (!ranking.length) {
+          const empty = document.createElement("p");
+          empty.textContent = "No product sales recorded for this period yet.";
+          topList.appendChild(empty);
+        }
+      }
+
+      let bars = [];
+      if (activeDashboardPeriod === "day") {
+        const blocks = [
+          { label: "12a–4a", min: 0, max: 3 },
+          { label: "4a–8a", min: 4, max: 7 },
+          { label: "8a–12p", min: 8, max: 11 },
+          { label: "12p–4p", min: 12, max: 15 },
+          { label: "4p–8p", min: 16, max: 19 },
+          { label: "8p–12a", min: 20, max: 23 },
+        ];
+        bars = blocks.map(function (b) {
+          const value = sales.filter(function (sale) {
+            const h = manilaHour(sale.timestamp || sale.date || sale.createdAt || sale.soldAt);
+            return h >= b.min && h <= b.max;
+          }).reduce(function (sum, sale) {
+            return sum + Number(sale.totalCents || Math.round(Number(sale.total || 0) * 100));
+          }, 0);
+          return { label: b.label, value };
+        });
+      } else if (activeDashboardPeriod === "week") {
+        bars = Array.from({ length: 7 }, function (_, index) {
+          const date = new Date(startDate); date.setDate(startDate.getDate() + index);
+          const key = localDateString(date);
+          const value = sales.filter(function (sale) {
+            return manilaDay(sale.timestamp || sale.date || sale.createdAt || sale.soldAt) === key;
+          }).reduce(function (sum, sale) {
+            return sum + Number(sale.totalCents || Math.round(Number(sale.total || 0) * 100));
+          }, 0);
+          const weekday = new Intl.DateTimeFormat("en", { weekday: "short" }).format(date);
+          const dateLabel = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(date);
+          return { label: weekday, sublabel: dateLabel, fullLabel: weekday + ", " + dateLabel, value };
+        });
+      } else {
+        // Monthly: 6 clean 5-day buckets covering the last 30 days
+        bars = Array.from({ length: 6 }, function (_, idx) {
+          const bStart = new Date(startDate); bStart.setDate(startDate.getDate() + idx * 5);
+          const bEnd = new Date(bStart); bEnd.setDate(bStart.getDate() + 4);
+          const sKey = localDateString(bStart);
+          const eKey = localDateString(bEnd);
+          const value = sales.filter(function (sale) {
+            const d = manilaDay(sale.timestamp || sale.date || sale.createdAt || sale.soldAt);
+            return d >= sKey && d <= eKey;
+          }).reduce(function (sum, sale) {
+            return sum + Number(sale.totalCents || Math.round(Number(sale.total || 0) * 100));
+          }, 0);
+          return { label: new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(bStart), value };
+        });
+      }
+
+      const max = Math.max(1, ...bars.map(function (bar) { return bar.value; }));
+      chart.replaceChildren();
+      bars.forEach(function (entry) {
+        const item = document.createElement("div"); item.className = "dashboard-sales-bar-item";
+        const bar = document.createElement("span"); bar.className = "dashboard-sales-bar";
+        bar.style.height = entry.value > 0 ? Math.max(12, (entry.value / max) * 100) + "%" : "4%";
+        bar.title = (entry.fullLabel || entry.label) + " · " + moneyCents(entry.value);
+        const label = document.createElement("small");
+        if (entry.sublabel) {
+          label.className = "bar-label-stacked";
+          const w = document.createElement("b"); w.textContent = entry.label;
+          const d = document.createElement("span"); d.textContent = entry.sublabel;
+          label.append(w, d);
+        } else {
+          label.textContent = entry.label;
+        }
+        item.append(bar, label); chart.appendChild(item);
+      });
+    }
+    function renderRequests() {
+      const pending = read("townMartRequests", []).filter(function (request) { return request.status === "pending"; });
+      const count = document.getElementById("dashboardRequestCount");
+      const summary = document.getElementById("dashboardRequestSummary");
+      if (count) count.textContent = String(pending.length);
+      if (summary) summary.textContent = pending.length ? pending[0].name + " · " + (pending[0].type || "Request") + (pending.length > 1 ? " · +" + (pending.length - 1) + " more" : "") : "No pending requests";
+      const requestCard = document.getElementById("dashboardRequestCard");
+      if (requestCard && !["Admin", "Owner"].includes(getCurrentUser()?.role)) requestCard.hidden = true;
+    }
+    function expiryRows() {
+      return read(keys.inventory, []).flatMap(function (product) {
+        return currentStockBatches(product).filter(function (batch) {
+          return Number(batch.quantity || 0) > 0 && batch.expiryDate && Number.isFinite(daysUntilDate(batch.expiryDate)) && daysUntilDate(batch.expiryDate) <= 30;
+        }).map(function (batch) { return { product, batch, days: daysUntilDate(batch.expiryDate) }; });
+      }).sort(function (a, b) { return a.days - b.days; });
+    }
+    function renderExpiry() {
+      const allProducts = read(keys.inventory, []);
+      const savedThreshold = Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
+      const rows = expiryRows();
+      const runningOutItems = allProducts.filter(function (product) {
+        const qty = Number(product.quantity || 0);
+        const limit = Number(product.lowStockThreshold ?? savedThreshold);
+        return qty > 0 && qty <= limit;
+      });
+      const outOfStockItems = allProducts.filter(function (product) {
+        return Number(product.quantity || 0) < 1;
+      });
+
+      const ackKey = "townMartStockWatchAck_" + activeBusinessId();
+      function loadAck() {
+        try { return JSON.parse(localStorage.getItem(ackKey) || "{}"); } catch { return {}; }
+      }
+      function saveAck(data) {
+        try { localStorage.setItem(ackKey, JSON.stringify(data)); } catch { /* ignore */ }
+      }
+      const ack = loadAck();
+      const expirySig = rows.map(function (r) { return r.product.id + ":" + r.batch.expiryDate; }).sort().join("|");
+      const runningOutSig = runningOutItems.map(function (p) { return p.id; }).sort().join("|");
+      const outSig = outOfStockItems.map(function (p) { return p.id; }).sort().join("|");
+
+      const card = document.getElementById("expiryPriorityCard");
+      const title = document.getElementById("expiryPriorityTitle");
+      const summary = document.getElementById("expiryPrioritySummary");
+      const expiryCountEl = document.getElementById("expiryAlertCount");
+      if (expiryCountEl) {
+        const dismissed = rows.length > 0 && ack.expiry === expirySig;
+        expiryCountEl.textContent = String(rows.length);
+        expiryCountEl.classList.toggle("is-dismissed", dismissed);
+      }
+      if (card && title && summary) {
+        const top = rows[0];
+        const level = !top ? "clear" : top.days < 0 ? "expired" : top.days <= 3 ? "urgent" : top.days <= 7 ? "soon" : top.days <= 14 ? "watch" : "upcoming";
+        card.dataset.priority = level;
+        title.textContent = "Nearing Expiry";
+        summary.textContent = !top
+          ? "All stock in date"
+          : top.product.name + " · " + (top.days < 0 ? Math.abs(top.days) + "d overdue" : top.days === 0 ? "due today" : top.days + "d left");
+        card.onclick = function () {
+          if (rows.length > 0) {
+            const nextAck = loadAck();
+            nextAck.expiry = expirySig;
+            saveAck(nextAck);
+            expiryCountEl?.classList.add("is-dismissed");
+          }
+          const dialog = document.createElement("dialog"); dialog.className = "app-dialog expiry-priority-dialog";
+          const heading = document.createElement("h2"); heading.textContent = "Products Nearing Expiry (" + rows.length + ")";
+          const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Ordered from expired to furthest expiry date within 30 days. Items remain listed until resolved.";
+          const list = document.createElement("div"); list.className = "expiry-priority-list";
+          const canRemoveExpired = ["Admin", "Owner", "Staff"].includes(getCurrentUser()?.role) || can(getCurrentUser()?.role, "stock.add");
+          rows.forEach(function (row) {
+            const item = document.createElement("article"); item.className = "expiry-priority-row"; item.dataset.priority = row.days < 0 ? "expired" : row.days <= 3 ? "urgent" : row.days <= 7 ? "soon" : row.days <= 14 ? "watch" : "upcoming";
+            const name = document.createElement("strong"); name.textContent = row.product.name;
+            const meta = document.createElement("span"); meta.textContent = row.days < 0 ? "Expired " + Math.abs(row.days) + " day(s) ago" : row.days === 0 ? "Expires today" : "Expires in " + row.days + " day(s)";
+            const qty = document.createElement("small"); qty.textContent = row.batch.quantity + " units · " + row.batch.expiryDate;
+            item.append(name, meta, qty);
+            if (canRemoveExpired) {
+              const isExpired = row.days < 0;
+              const removeBtn = document.createElement("button");
+              removeBtn.type = "button";
+              removeBtn.className = "button button-danger button-xs remove-expired-batch-btn";
+              removeBtn.textContent = isExpired ? "Remove Expired" : "Remove Batch";
+              removeBtn.addEventListener("click", async function () {
+                if (removeBtn.disabled) return;
+                const confirmFn = typeof showConfirmModal === "function" ? showConfirmModal : (typeof showTownMartConfirm === "function" ? showTownMartConfirm : null);
+                const ok = confirmFn
+                  ? await confirmFn({
+                      eyebrow: isExpired ? "REMOVE EXPIRED STOCK" : "REMOVE EXPIRING BATCH",
+                      title: isExpired ? "Remove expired batch?" : "Remove expiring batch?",
+                      message: "Remove " + row.batch.quantity + " unit(s) of " + row.product.name + " (" + (isExpired ? "expired " : "expiring ") + row.batch.expiryDate + ")? The product will remain in inventory with updated stock and no expiry if no stock remains.",
+                      confirmLabel: isExpired ? "Remove Expired" : "Remove Batch",
+                      danger: true,
+                    })
+                  : window.confirm("Remove " + row.batch.quantity + " unit(s) of " + row.product.name + "?");
+                if (!ok) return;
+                removeBtn.disabled = true;
+                removeBtn.textContent = "Removing...";
+                const res = await removeExpiredStockBatch(row.product.id, row.batch.id || "", { allowExpiring: true });
+                if (!res.ok) {
+                  removeBtn.disabled = false;
+                  removeBtn.textContent = isExpired ? "Remove Expired" : "Remove Batch";
+                  notify(res.error || "Could not remove stock batch.");
+                  return;
+                }
+                item.remove();
+                const remaining = list.querySelectorAll(".expiry-priority-row").length;
+                heading.textContent = "Products Nearing Expiry (" + remaining + ")";
+                if (remaining === 0) {
+                  const note = document.createElement("p");
+                  note.textContent = "No active batches are expiring in the next 30 days.";
+                  list.appendChild(note);
+                }
+                notify("Removed " + res.removedQuantity + " unit(s) from " + row.product.name + ".");
+              });
+              item.appendChild(removeBtn);
+            }
+            list.appendChild(item);
+          });
+          if (!rows.length) { const note = document.createElement("p"); note.textContent = "No active batches are expiring in the next 30 days."; list.appendChild(note); }
+          const close = document.createElement("button"); close.className = "button button-primary"; close.type = "button"; close.textContent = "Close"; close.addEventListener("click", function () { dialog.close(); });
+          dialog.append(heading, intro, list, close); document.body.appendChild(dialog); dialog.addEventListener("close", function () { dialog.remove(); }); dialog.showModal();
+        };
+      }
+
+      const runningOutCard = document.getElementById("runningOutAlertCard");
+      const runningOutCountEl = document.getElementById("runningOutAlertCount");
+      const runningOutSummaryEl = document.getElementById("runningOutSummary");
+      if (runningOutCountEl) {
+        const dismissed = runningOutItems.length > 0 && ack.runningOut === runningOutSig;
+        runningOutCountEl.textContent = String(runningOutItems.length);
+        runningOutCountEl.classList.toggle("is-dismissed", dismissed);
+      }
+      if (runningOutSummaryEl) {
+        runningOutSummaryEl.textContent = runningOutItems.length
+          ? runningOutItems[0].name + " (" + runningOutItems[0].quantity + " left)"
+          : "No low-stock items";
+      }
+      if (runningOutCard) {
+        runningOutCard.dataset.priority = runningOutItems.length ? "soon" : "clear";
+        runningOutCard.onclick = function () {
+          if (runningOutItems.length > 0) {
+            const nextAck = loadAck();
+            nextAck.runningOut = runningOutSig;
+            saveAck(nextAck);
+            runningOutCountEl?.classList.add("is-dismissed");
+          }
+          const dialog = document.createElement("dialog"); dialog.className = "app-dialog expiry-priority-dialog";
+          const heading = document.createElement("h2"); heading.textContent = "Running Out Products (" + runningOutItems.length + ")";
+          const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Products at or below their low stock reminder level. Items stay listed until restocked.";
+          const list = document.createElement("div"); list.className = "expiry-priority-list";
+          runningOutItems.forEach(function (product) {
+            const item = document.createElement("article"); item.className = "expiry-priority-row"; item.dataset.priority = "soon";
+            const name = document.createElement("strong"); name.textContent = product.name;
+            const meta = document.createElement("span"); meta.textContent = product.category || "Uncategorized";
+            const qty = document.createElement("small"); qty.textContent = product.quantity + " left (reminder ≤ " + Number(product.lowStockThreshold ?? savedThreshold) + ")";
+            item.append(name, meta, qty); list.appendChild(item);
+          });
+          if (!runningOutItems.length) { const note = document.createElement("p"); note.textContent = "No products are running low right now."; list.appendChild(note); }
+          const close = document.createElement("button"); close.className = "button button-primary"; close.type = "button"; close.textContent = "Close"; close.addEventListener("click", function () { dialog.close(); });
+          dialog.append(heading, intro, list, close); document.body.appendChild(dialog); dialog.addEventListener("close", function () { dialog.remove(); }); dialog.showModal();
+        };
+      }
+
+      const outCard = document.getElementById("outOfStockAlertCard");
+      const outCountEl = document.getElementById("outOfStockAlertCount");
+      const outSummaryEl = document.getElementById("outOfStockSummary");
+      if (outCountEl) {
+        const dismissed = outOfStockItems.length > 0 && ack.outOfStock === outSig;
+        outCountEl.textContent = String(outOfStockItems.length);
+        outCountEl.classList.toggle("is-dismissed", dismissed);
+      }
+      if (outSummaryEl) {
+        outSummaryEl.textContent = outOfStockItems.length
+          ? outOfStockItems[0].name + (outOfStockItems.length > 1 ? " +" + (outOfStockItems.length - 1) + " more" : "")
+          : "All items in stock";
+      }
+      if (outCard) {
+        outCard.dataset.priority = outOfStockItems.length ? "expired" : "clear";
+        outCard.onclick = function () {
+          if (outOfStockItems.length > 0) {
+            const nextAck = loadAck();
+            nextAck.outOfStock = outSig;
+            saveAck(nextAck);
+            outCountEl?.classList.add("is-dismissed");
+          }
+          const dialog = document.createElement("dialog"); dialog.className = "app-dialog expiry-priority-dialog";
+          const heading = document.createElement("h2"); heading.textContent = "Out of Stock Products (" + outOfStockItems.length + ")";
+          const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Products with zero remaining units. Items stay listed until restocked.";
+          const list = document.createElement("div"); list.className = "expiry-priority-list";
+          outOfStockItems.forEach(function (product) {
+            const item = document.createElement("article"); item.className = "expiry-priority-row"; item.dataset.priority = "expired";
+            const name = document.createElement("strong"); name.textContent = product.name;
+            const meta = document.createElement("span"); meta.textContent = product.category || "Uncategorized";
+            const qty = document.createElement("small"); qty.textContent = "OUT OF STOCK (0 units)";
+            item.append(name, meta, qty); list.appendChild(item);
+          });
+          if (!outOfStockItems.length) { const note = document.createElement("p"); note.textContent = "Every tracked product currently has stock."; list.appendChild(note); }
+          const close = document.createElement("button"); close.className = "button button-primary"; close.type = "button"; close.textContent = "Close"; close.addEventListener("click", function () { dialog.close(); });
+          dialog.append(heading, intro, list, close); document.body.appendChild(dialog); dialog.addEventListener("close", function () { dialog.remove(); }); dialog.showModal();
+        };
+      }
+    }
+    if (hasSales) {
+      periodTabs.querySelectorAll(".dashboard-period-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeDashboardPeriod = btn.dataset.dashboardPeriod || "week";
+          periodTabs.querySelectorAll(".dashboard-period-btn").forEach(function (other) {
+            const isAct = other === btn;
+            other.classList.toggle("active", isAct);
+            other.setAttribute("aria-pressed", String(isAct));
+          });
+          renderSales();
+        });
+      });
+      ["dashboardPerformanceTrigger", "dashboardSalesSummaryTrigger"].forEach(function (triggerId) {
+        const el = document.getElementById(triggerId);
+        if (el) {
+          el.style.cursor = "pointer";
+          el.addEventListener("click", function () { location.href = "admin-panel.html#reportsView"; });
+        }
+      });
+    }
+    window.addEventListener("townmart:business-data-updated", function () { renderSales(); renderRequests(); renderExpiry(); });
+    window.addEventListener("townmart:products-updated", renderExpiry);
+    if (hasSales && typeof window.subscribeRequestsFromFirestore === "function") {
+      window.subscribeRequestsFromFirestore(activeBusinessId(), function (requests) {
+        const business = getState().businesses[activeBusinessId()];
+        if (business) { business.requests = requests; persistState(); }
+        renderRequests();
+      }, function (error) { console.warn("Dashboard requests could not be refreshed:", error); });
+    }
+    renderSales(); renderRequests(); renderExpiry();
   }
 
   function initInventory() {
@@ -2678,102 +4396,45 @@
     let selectMode = false;
     let moveToProductsItemId = "";
     let movingToProducts = false;
+    let stockProductId = "";
+    let addingStock = false;
     const empty = document.getElementById("emptyInventory");
     const count = document.getElementById("productCountBadge");
-    const units = document.getElementById("stockUnitCount");
     const search = document.getElementById("inventorySearchInput");
-    const category = document.getElementById("categoryFilterSelect");
+    const categoryShortcuts = document.getElementById("dashboardCategoryShortcuts");
+    const paginationBar = document.getElementById("inventoryPagination");
+    let selectedCategoryFilter = "";
+    let currentPage = 1;
+    const PAGE_SIZE = 12;
     const selectButton = document.getElementById("multiSelectButton");
+    const deductButton = document.getElementById("deductStockSelectedButton");
+    const selectedDeductCount = document.getElementById("selectedDeductCount");
+    const deductDialog = document.getElementById("inventoryDeductStockDialog");
+    const deductForm = document.getElementById("inventoryDeductStockForm");
     const removeButton = document.getElementById("removeProductButton");
     const selectedCount = document.getElementById("selectedProductCount");
     const removeDialog = document.getElementById("removeConfirmDialog");
-    const expiryReminderButton = document.getElementById("enableExpiryReminders");
     const moveToProductsDialog = document.getElementById("moveToProductsDialog");
     const moveToProductsForm = document.getElementById("moveToProductsForm");
+    const inventoryAddStockDialog = document.getElementById("inventoryAddStockDialog");
+    const inventoryAddStockForm = document.getElementById("inventoryAddStockForm");
     function updateSelectionControls() {
       selectedCount.textContent = String(selected.size);
       removeButton.disabled = selected.size === 0;
+      if (selectedDeductCount) selectedDeductCount.textContent = String(selected.size);
+      if (deductButton) deductButton.disabled = selected.size === 0;
     }
 
     function render() {
       products = read(keys.inventory, []);
-      const totalUnits = products.reduce(function (sum, item) {
-        return sum + Number(item.quantity || 0);
-      }, 0);
-      const stockBars = Array.from(document.querySelectorAll(".stat-bars i"));
-      const plottedProducts = products.slice(0, stockBars.length);
-      const maxStock = plottedProducts.reduce(function (max, item) {
-        return Math.max(max, Number(item.quantity || 0));
-      }, 0);
-      stockBars.forEach(function (bar, index) {
-        const quantity = plottedProducts[index]
-          ? Number(plottedProducts[index].quantity || 0)
-          : 0;
-        bar.style.height =
-          maxStock > 0 && quantity > 0
-            ? Math.max(6, Math.round((quantity / maxStock) * 57)) + "px"
-            : "0px";
-        bar.setAttribute("aria-label", quantity + " units in stock");
-      });
       count.textContent = String(products.length);
-      units.textContent = String(totalUnits);
-      const dueBatches = products.flatMap(function (item) {
-        return currentStockBatches(item).filter(function (batch) {
-          const days = daysUntilDate(batch.expiryDate);
-          return Number(batch.quantity || 0) > 0 && batch.expiryDate && Number.isFinite(days) && days <= 30;
-        }).map(function (batch) { return { item: item, batch: batch, days: daysUntilDate(batch.expiryDate) }; });
-      }).sort(function (a, b) { return a.days - b.days; });
-      const expiryChecks = products.flatMap(function (item) {
-        return currentStockBatches(item).filter(function (batch) {
-          return Number(batch.quantity || 0) > 0 && (!batch.expiryDate || !Number.isFinite(daysUntilDate(batch.expiryDate)));
-        }).map(function (batch) { return { item: item, batch: batch }; });
-      });
-      const noticeTitle = document.getElementById("inventoryNoticeTitle");
-      const noticeText = document.getElementById("inventoryNoticeText");
-      const noticeIcon = document.querySelector(
-        "#inventoryNotice .placeholder-icon",
-      );
-      if (dueBatches.length || expiryChecks.length) {
-        const expiringLines = dueBatches.slice(0, 3).map(function (entry) {
-          if (entry.days < 0) return entry.item.name + " · expired " + entry.batch.expiryDate + " · " + entry.batch.quantity + " units";
-          if (entry.days === 0) return entry.item.name + " · expires today · " + entry.batch.quantity + " units";
-          return entry.item.name + " · " + entry.batch.expiryDate + " (" + entry.days + "d) · " + entry.batch.quantity + " units";
-        });
-        const checkLines = Array.from(new Set(expiryChecks.map(function (entry) { return entry.item.name; }))).slice(0, 3);
-        const sections = [];
-        if (dueBatches.length) sections.push("Near expiry: " + expiringLines.join("; ") + (dueBatches.length > 3 ? "; +" + (dueBatches.length - 3) + " more batch(es)" : ""));
-        if (expiryChecks.length) sections.push("Check expiry: " + checkLines.join(", ") + (checkLines.length < new Set(expiryChecks.map(function (entry) { return entry.item.name; })).size ? "; more products" : ""));
-        noticeTitle.textContent = dueBatches.length ? "Products nearing expiry" : "Products to check for expiry";
-        noticeText.textContent = sections.join("\n");
-        noticeIcon.textContent = "!";
-        noticeIcon.classList.add("warning");
-      } else {
-        noticeTitle.textContent = "Expiry watch is clear";
-        noticeText.textContent = "No active stock is nearing expiry or missing an expiry date.";
-        noticeIcon.textContent = "✓";
-        noticeIcon.classList.remove("warning");
-      }
-      if (window.Notification?.permission === "granted" && dueBatches.length) {
-        let seen = {};
-        try { seen = JSON.parse(window.localStorage.getItem("townMartExpiryNotified:" + activeBusinessId()) || "{}"); } catch (error) { seen = {}; }
-        const unseen = dueBatches.filter(function (item) {
-          const stage = item.days < 0 ? "expired" : item.days <= 7 ? "7d" : item.days <= 21 ? "21d" : "30d";
-          const notificationKey = item.batch.id + ":" + stage;
-          if (seen[notificationKey]) return false;
-          seen[notificationKey] = true;
-          return true;
-        });
-        if (unseen.length) {
-          const lines = unseen.slice(0, 3).map(function (item) {
-            return item.item.name + " · " + item.batch.quantity + " units · " + (item.days < 0 ? "expired" : "expires " + item.batch.expiryDate);
-          });
-          if (unseen.length > 3) lines.push("and " + (unseen.length - 3) + " more batch(es)");
-          new Notification(unseen.some(function (item) { return item.days < 0; }) ? "Town Mart · Expired stock" : "Town Mart · Expiry reminder", { body: lines.join("\n") });
-          try { window.localStorage.setItem("townMartExpiryNotified:" + activeBusinessId(), JSON.stringify(seen)); } catch (error) { /* In-app reminder remains available. */ }
-        }
-      }
+      renderCategoryShortcuts(categoryShortcuts, selectedCategoryFilter, function (cat) {
+        selectedCategoryFilter = cat;
+        currentPage = 1;
+        render();
+      }, products, { allowAddCategory: true });
       const query = (search.value || "").trim().toLowerCase();
-      const selectedCategory = category.value;
+      const selectedCategory = selectedCategoryFilter;
       const visible = products.filter(function (item) {
         return (
           (!query ||
@@ -2783,6 +4444,9 @@
           (!selectedCategory || item.category === selectedCategory)
         );
       });
+      const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const pagedVisible = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
       empty.hidden = products.length > 0;
       grid.replaceChildren();
       grid.hidden = visible.length === 0;
@@ -2801,7 +4465,7 @@
         empty.querySelector("#emptyAddProductButton").hidden = false;
       }
 
-      visible.forEach(function (product) {
+      pagedVisible.forEach(function (product) {
         const card = document.createElement("article");
         card.className =
           "product-card" + (selected.has(product.id) ? " selected" : "");
@@ -2853,9 +4517,9 @@
         allocationBadge.className = "product-allocation-badge";
         allocationBadge.setAttribute(
           "aria-label",
-          productsQuantity + " units in Products; " + inventoryQuantity + " units in Inventory",
+          productsQuantity + " units in On Display; " + inventoryQuantity + " units in Inventory",
         );
-        [["Products", productsQuantity], ["Inventory", inventoryQuantity]].forEach(function (entry) {
+        [["On Display", productsQuantity], ["Inventory", inventoryQuantity]].forEach(function (entry) {
           const line = document.createElement("span");
           line.className = "product-allocation-line";
           const label = document.createElement("span");
@@ -2879,6 +4543,15 @@
           allocation.appendChild(row);
         });
         detail.append(categoryText, allocationBadge, allocation, stockTrackingElement(product));
+        if (product.hasDefect) {
+          const defectBadge = document.createElement("span");
+          defectBadge.className = "product-defect-badge";
+          defectBadge.textContent = product.defectDescription
+            ? "⚠ Defective: " + product.defectDescription
+            : "⚠ Defective";
+          defectBadge.title = product.defectDescription || "Marked as broken/defective";
+          detail.appendChild(defectBadge);
+        }
         const price = document.createElement("p");
         price.className = "product-price";
         price.textContent = moneyCents(
@@ -2886,23 +4559,103 @@
             ? product.priceCents
             : Math.round(Number(product.price || 0) * 100),
         );
-        card.append(top, imageFrame, name, detail, price);
+        const stockSummary = document.createElement("span");
+        const totalStock = Number(product.quantity || 0);
+        const noStock = totalStock < 1;
+        stockSummary.className = "product-stock-summary" + (noStock ? " is-no-stock-hidden" : "");
+        stockSummary.textContent = noStock ? "OUT OF STOCK" : totalStock + " in stock";
+        card.classList.toggle("out-of-stock", noStock);
+        if (noStock) {
+          const overlay = document.createElement("span");
+          overlay.className = "card-out-of-stock-overlay";
+          overlay.textContent = "OUT OF STOCK";
+          card.appendChild(overlay);
+        }
+        card.append(top, imageFrame, name, price, stockSummary, detail);
+        card.setAttribute("tabindex", "0");
+        card.setAttribute("role", "button");
+        card.setAttribute("aria-label", product.name + ", " + stockSummary.textContent + ". Open product details.");
+        const openProductDetails = function (event) {
+          if (event.target.closest("button, label, input, select")) return;
+          const canRemoveExpired = ["Admin", "Owner", "Staff"].includes(getCurrentUser()?.role) || can(getCurrentUser()?.role, "stock.add");
+          const dialog = document.createElement("dialog"); dialog.className = "app-dialog product-detail-dialog";
+          const renderDetailDialog = function (currentProduct) {
+            dialog.innerHTML = "";
+            const heading = document.createElement("div"); heading.className = "product-detail-dialog-heading";
+            const title = document.createElement("h2"); title.textContent = currentProduct.name;
+            const close = document.createElement("button"); close.className = "dialog-close"; close.type = "button"; close.setAttribute("aria-label", "Close product details"); close.textContent = "×"; close.addEventListener("click", function () { dialog.close(); });
+            heading.append(title, close);
+            const photo = imageFrame.cloneNode(true); photo.classList.add("product-detail-large-photo");
+            const priceDetail = document.createElement("p"); priceDetail.className = "product-price"; priceDetail.textContent = moneyCents(Number.isInteger(currentProduct.priceCents) ? currentProduct.priceCents : Math.round(Number(currentProduct.price || 0) * 100));
+            const curTotal = Number(currentProduct.quantity || 0);
+            const curDisplay = checkoutAvailableQuantity(currentProduct);
+            const curInv = Math.max(0, curTotal - curDisplay);
+            const stock = document.createElement("p"); stock.className = "product-detail-stock"; stock.textContent = curTotal < 1 ? "OUT OF STOCK" : curTotal + " in stock";
+            const information = document.createElement("div"); information.className = "product-detail";
+            const cat = document.createElement("span"); cat.textContent = currentProduct.category;
+            const alloc = document.createElement("div"); alloc.className = "product-allocation-badge";
+            const onDispLine = document.createElement("span"); onDispLine.className = "product-allocation-line"; onDispLine.innerHTML = "On Display <strong>" + curDisplay + "</strong>";
+            const invLine = document.createElement("span"); invLine.className = "product-allocation-line"; invLine.innerHTML = "Inventory <strong>" + curInv + "</strong>";
+            alloc.append(onDispLine, invLine);
+            const totalRow = document.createElement("div"); totalRow.className = "stock-allocation-row"; totalRow.innerHTML = "<span>Total stock</span><strong>" + curTotal + "</strong>";
+            const tracking = stockTrackingElement(currentProduct, {
+              allowRemoveExpired: canRemoveExpired,
+              onUpdated: function (updatedItem) {
+                renderDetailDialog(updatedItem);
+                render();
+              },
+            });
+            information.append(cat, alloc, totalRow, tracking);
+            dialog.append(heading, photo, priceDetail, stock, information);
+          };
+          renderDetailDialog(product);
+          document.body.appendChild(dialog); dialog.addEventListener("close", function () { dialog.remove(); }); dialog.showModal();
+        };
+        card.addEventListener("click", openProductDetails);
+        card.addEventListener("keydown", function (event) { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProductDetails(event); } });
         if (["Admin", "Owner"].includes(getCurrentUser()?.role)) {
           const transferControls = document.createElement("div");
-          transferControls.className = "inventory-transfer-controls";
-          const catalogStatus = document.createElement("span");
-          catalogStatus.className = "inventory-catalog-status";
-          catalogStatus.textContent = productsQuantity > 0 ? "In Products" : "Inventory only";
+          transferControls.className = "inventory-transfer-controls stacked-card-actions";
+          const addStockButton = document.createElement("button");
+          addStockButton.type = "button";
+          addStockButton.className = "button button-primary button-sm with-icon card-action-btn inventory-add-stock-button";
+          addStockButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add Stock</span>';
+          addStockButton.setAttribute("aria-label", "Add stock to " + product.name);
+          addStockButton.disabled = Number(product.quantity || 0) >= 100000;
+          addStockButton.addEventListener("click", function () {
+            stockProductId = product.id;
+            const currentQuantity = Number(product.quantity || 0);
+            const maximum = Math.max(0, 100000 - currentQuantity);
+            document.getElementById("inventoryAddStockHeading").textContent = "Add stock · " + product.name;
+            document.getElementById("inventoryAddStockCurrent").textContent = "Current total stock: " + currentQuantity + " units. New units stay in Inventory until moved to On Display.";
+            const quantityInput = document.getElementById("inventoryAddStockQuantity");
+            quantityInput.max = String(maximum);
+            quantityInput.value = maximum > 0 ? "1" : "0";
+            const lowStockInput = document.getElementById("inventoryAddStockLowStock");
+            if (lowStockInput) lowStockInput.value = String(product.lowStockThreshold ?? Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
+            const expiryInput = document.getElementById("inventoryAddStockExpiry");
+            expiryInput.min = localDateString();
+            expiryInput.value = "";
+            syncExpiryForCategory(
+              product.category,
+              document.getElementById("inventoryAddStockExpiryField"),
+              expiryInput,
+              document.getElementById("inventoryAddStockNoExpiryNote"),
+            );
+            document.getElementById("inventoryAddStockError").textContent = "";
+            document.getElementById("saveInventoryAddStockButton").disabled = maximum < 1;
+            inventoryAddStockDialog.showModal();
+          });
           const catalogButton = document.createElement("button");
           catalogButton.type = "button";
-          catalogButton.className = "button inventory-catalog-action";
-          catalogButton.textContent = "+";
-          catalogButton.title = "Choose how many units to move from Inventory to Products";
-          catalogButton.setAttribute("aria-label", "Choose quantity to move from Inventory to Products for " + product.name);
+          catalogButton.className = "button button-soft button-sm with-icon card-action-btn inventory-catalog-action";
+          catalogButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg><span>Add to Display</span>';
+          catalogButton.title = "Choose how many units to add to On Display";
+          catalogButton.setAttribute("aria-label", "Add stock to Display for " + product.name);
           catalogButton.disabled = inventoryQuantity < 1;
           catalogButton.addEventListener("click", function () {
             moveToProductsItemId = product.id;
-            document.getElementById("moveToProductsHeading").textContent = "Move " + product.name + " to Products";
+            document.getElementById("moveToProductsHeading").textContent = "Move " + product.name + " to On Display";
             document.getElementById("moveToProductsAvailable").textContent = inventoryQuantity + " units available in Inventory. Choose how many to move.";
             document.getElementById("moveToProductsQuantity").max = String(inventoryQuantity);
             document.getElementById("moveToProductsQuantity").value = "1";
@@ -2910,7 +4663,7 @@
             document.getElementById("confirmMoveToProductsButton").disabled = inventoryQuantity < 1;
             moveToProductsDialog.showModal();
           });
-          transferControls.append(catalogStatus, catalogButton);
+          transferControls.append(addStockButton, catalogButton);
           card.appendChild(transferControls);
         }
         grid.appendChild(card);
@@ -2921,6 +4674,11 @@
         "compact-grid",
         Boolean(read(keys.preferences, {}).compactCards),
       );
+      renderPaginationBar(paginationBar, visible.length, currentPage, PAGE_SIZE, function (nextPage) {
+        currentPage = nextPage;
+        render();
+        grid.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
       updateSelectionControls();
     }
 
@@ -2931,6 +4689,174 @@
       if (!selectMode) selected.clear();
       render();
     });
+    let deductingStock = false;
+    const deductDefectCheck = document.getElementById("deductStockDefectCheck");
+    const deductDefectWrap = document.getElementById("deductStockDefectDescriptionWrap");
+    const deductDefectDesc = document.getElementById("deductStockDefectDescription");
+    function syncDeductDefectUi() {
+      const checked = Boolean(deductDefectCheck && deductDefectCheck.checked);
+      if (deductDefectWrap) deductDefectWrap.hidden = !checked;
+      if (!checked && deductDefectDesc) deductDefectDesc.value = "";
+      if (checked) {
+        const reasonEl = document.getElementById("deductStockReasonSelect");
+        if (reasonEl && !reasonEl.value) reasonEl.value = "Damaged / Broken";
+      }
+    }
+    deductDefectCheck?.addEventListener("change", syncDeductDefectUi);
+    function closeDeductStockDialog() {
+      if (!deductDialog) return;
+      deductDialog.close();
+      deductForm?.reset();
+      syncDeductDefectUi();
+      const err = document.getElementById("deductStockError");
+      if (err) err.textContent = "";
+    }
+    document.getElementById("closeDeductStockButton")?.addEventListener("click", closeDeductStockDialog);
+    document.getElementById("cancelDeductStockButton")?.addEventListener("click", closeDeductStockDialog);
+    deductButton?.addEventListener("click", function () {
+      if (!selected.size || !deductDialog) return;
+      const list = document.getElementById("deductStockItemsList");
+      const err = document.getElementById("deductStockError");
+      if (err) err.textContent = "";
+      deductForm?.reset();
+      syncDeductDefectUi();
+      if (!list) return;
+      list.replaceChildren();
+      const chosen = products.filter(function (item) { return selected.has(item.id); });
+      let anyDeductible = false;
+      chosen.forEach(function (item) {
+        const available = Number(item.quantity || 0);
+        const row = document.createElement("div");
+        row.className = "deduct-stock-item" + (available < 1 ? " is-empty" : "");
+        const head = document.createElement("div");
+        head.className = "deduct-stock-item-head";
+        const nameEl = document.createElement("strong");
+        nameEl.textContent = item.name;
+        const availEl = document.createElement("small");
+        availEl.textContent = available > 0 ? available + " in stock" : "No stock available";
+        head.append(nameEl, availEl);
+        row.appendChild(head);
+        if (available > 0) {
+          anyDeductible = true;
+          const input = document.createElement("input");
+          input.type = "number";
+          input.className = "deduct-stock-qty-input";
+          input.dataset.itemId = item.id;
+          input.dataset.itemName = item.name;
+          input.min = "1";
+          input.max = String(available);
+          input.step = "1";
+          input.value = "1";
+          input.required = true;
+          input.setAttribute("aria-label", "Quantity to deduct for " + item.name);
+          const bar = document.createElement("div");
+          bar.className = "qty-quick-bar";
+          [-5, -1, 1, 5, 10].forEach(function (delta) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "qty-quick-btn" + (delta < 0 ? " is-deduct" : "");
+            btn.textContent = (delta > 0 ? "+" : "") + delta;
+            btn.addEventListener("click", function () {
+              const cur = Number(input.value) || 1;
+              const next = Math.min(available, Math.max(1, Math.round(cur + delta)));
+              input.value = String(next);
+            });
+            bar.appendChild(btn);
+          });
+          row.append(input, bar);
+        }
+        list.appendChild(row);
+      });
+      const submitBtn = document.getElementById("confirmDeductStockButton");
+      if (submitBtn) submitBtn.disabled = !anyDeductible;
+      if (!anyDeductible && err) err.textContent = "None of the selected products have stock available to deduct.";
+      deductDialog.showModal();
+    });
+    deductForm?.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (deductingStock) return;
+      const err = document.getElementById("deductStockError");
+      if (err) err.textContent = "";
+      const reasonSel = document.getElementById("deductStockReasonSelect")?.value || "";
+      const noteVal = (document.getElementById("deductStockReasonNote")?.value || "").trim();
+      const isDefect = Boolean(deductDefectCheck && deductDefectCheck.checked);
+      const defectDesc = isDefect && deductDefectDesc ? deductDefectDesc.value.trim() : "";
+      const effectiveReason = reasonSel || (isDefect ? "Damaged / Broken" : "");
+      if (!effectiveReason) {
+        if (err) err.textContent = "Please choose a reason for deducting stock.";
+        return;
+      }
+      if (effectiveReason === "Other" && !noteVal && !defectDesc) {
+        if (err) err.textContent = "Please enter details when Reason is Other.";
+        return;
+      }
+      const reasonParts = [];
+      if (effectiveReason === "Other") {
+        if (noteVal) reasonParts.push(noteVal);
+      } else {
+        reasonParts.push(effectiveReason);
+        if (noteVal) reasonParts.push(noteVal);
+      }
+      if (isDefect) {
+        reasonParts.push(defectDesc ? "Defect: " + defectDesc : "Defective / Broken");
+      }
+      const fullReason = reasonParts.join(" — ");
+      const inputs = Array.from(document.querySelectorAll("#deductStockItemsList .deduct-stock-qty-input"));
+      if (!inputs.length) {
+        if (err) err.textContent = "No deductible items selected.";
+        return;
+      }
+      const plan = [];
+      for (let i = 0; i < inputs.length; i++) {
+        const inp = inputs[i];
+        const qty = Number(inp.value);
+        const max = Number(inp.max || 0);
+        if (!Number.isInteger(qty) || qty < 1 || qty > max) {
+          if (err) err.textContent = "Enter a whole quantity from 1 to " + max + " for " + inp.dataset.itemName + ".";
+          return;
+        }
+        plan.push({ id: inp.dataset.itemId, name: inp.dataset.itemName, qty: qty });
+      }
+      const totalUnits = plan.reduce(function (sum, p) { return sum + p.qty; }, 0);
+      const ok = await showConfirmModal({
+        eyebrow: "CONFIRM STOCK DEDUCTION",
+        title: "Deduct " + totalUnits + (totalUnits === 1 ? " unit?" : " units?"),
+        message: "Reason: " + fullReason + ". Products stay in inventory with updated stock and the deduction will be recorded in History.",
+        details: plan.map(function (p) { return { label: p.name, value: "−" + p.qty + " units" }; }),
+        confirmLabel: "Confirm Deduction",
+        danger: true,
+      });
+      if (!ok) return;
+      deductingStock = true;
+      const submitBtn = document.getElementById("confirmDeductStockButton");
+      if (submitBtn) submitBtn.disabled = true;
+      let failed = "";
+      for (let i = 0; i < plan.length; i++) {
+        const res = await adjustStock(plan[i].id, plan[i].qty, "OUT", "", undefined, fullReason);
+        if (!res.ok) {
+          failed = res.error || ("Could not deduct stock for " + plan[i].name + ".");
+          break;
+        }
+      }
+      deductingStock = false;
+      if (submitBtn) submitBtn.disabled = false;
+      if (failed) {
+        if (err) err.textContent = failed;
+        notify(failed);
+        render();
+        return;
+      }
+      selected.clear();
+      selectMode = false;
+      selectButton.setAttribute("aria-pressed", "false");
+      selectButton.textContent = "Select items";
+      closeDeductStockDialog();
+      render();
+      window.dispatchEvent(new Event("townmart:products-updated"));
+      window.dispatchEvent(new Event("townmart:business-data-updated"));
+      notify("Deducted " + totalUnits + (totalUnits === 1 ? " unit" : " units") + " (" + fullReason + ").");
+    });
+
     removeButton.addEventListener("click", function () {
       if (!selected.size) return;
       const chosen = products.filter(function (item) {
@@ -2999,7 +4925,7 @@
         }
         closeMoveToProductsDialog();
         render();
-        notify(quantity + " units moved from Inventory to Products.");
+        notify(quantity + " units moved from Inventory to On Display.");
       } catch (transferError) {
         error.textContent = transferError.message || "Could not move stock. Please try again.";
       } finally {
@@ -3007,8 +4933,76 @@
         submit.disabled = false;
       }
     });
-    search.addEventListener("input", render);
-    category.addEventListener("change", render);
+    function closeInventoryAddStockDialog() {
+      inventoryAddStockDialog.close();
+      inventoryAddStockForm.reset();
+      stockProductId = "";
+    }
+    document.getElementById("closeInventoryAddStockButton").addEventListener("click", closeInventoryAddStockDialog);
+    document.getElementById("cancelInventoryAddStockButton").addEventListener("click", closeInventoryAddStockDialog);
+    inventoryAddStockForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (addingStock) return;
+      const quantity = Number(document.getElementById("inventoryAddStockQuantity").value);
+      const product = products.find(function (item) { return item.id === stockProductId; });
+      const expiryDate = product && isOtherCategory(product.category) ? "" : document.getElementById("inventoryAddStockExpiry").value;
+      const lowStockVal = document.getElementById("inventoryAddStockLowStock")?.value;
+      const maximum = product ? Math.max(0, 100000 - Number(product.quantity || 0)) : 0;
+      const error = document.getElementById("inventoryAddStockError");
+      if (!product || !Number.isInteger(quantity) || quantity < 1 || quantity > maximum) {
+        error.textContent = "Enter a whole quantity from 1 to " + maximum + ".";
+        return;
+      }
+      if (expiryDate && daysUntilDate(expiryDate) < 0) {
+        error.textContent = "Choose an expiry date today or later, or leave it blank.";
+        return;
+      }
+      const ok = await showConfirmModal({
+        eyebrow: "REVIEW STOCK DELIVERY",
+        title: "Confirm stock addition",
+        message: "Review the details below before adding this batch to inventory.",
+        confirmLabel: "Confirm & Add Stock",
+        details: [
+          { label: "Product", value: product.name },
+          { label: "Quantity to add", value: "+" + quantity + " units" },
+          { label: "New total stock", value: (Number(product.quantity || 0) + quantity) + " units" },
+          { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (product.lowStockThreshold ?? 5)) + " units" },
+          { label: "Expiry date", value: isOtherCategory(product.category) ? "No expiry (Other category)" : (expiryDate || "No expiry date set") },
+        ],
+      });
+      if (!ok) return;
+      addingStock = true;
+      const submit = document.getElementById("saveInventoryAddStockButton");
+      submit.disabled = true;
+      try {
+        const result = await addStock(stockProductId, quantity, expiryDate, lowStockVal);
+        if (!result.ok) {
+          error.textContent = result.error;
+          return;
+        }
+        closeInventoryAddStockDialog();
+        render();
+        window.dispatchEvent(new Event("townmart:products-updated"));
+        notify("Added " + quantity + " units of " + result.item.name + ".");
+      } finally {
+        addingStock = false;
+        submit.disabled = false;
+      }
+    });
+    search.addEventListener("input", function () { currentPage = 1; render(); });
+    window.addEventListener("townmart:categories-updated", render);
+    window.addEventListener("townmart:products-updated", render);
+    window.addEventListener("townmart:business-data-updated", render);
+    const dashboardProductController = initSharedProductDialog(function () {
+      render();
+      window.dispatchEvent(new Event("townmart:products-updated"));
+    });
+    document.getElementById("openDashboardAddProductButton")?.addEventListener("click", function () {
+      dashboardProductController?.openForAdd();
+    });
+    document.getElementById("emptyAddProductButton")?.addEventListener("click", function () {
+      dashboardProductController?.openForAdd();
+    });
     window.addEventListener("storage", function (event) {
       if (event.key === stateKey)
         render();
@@ -3022,48 +5016,51 @@
     const grid = document.getElementById("staffProductGrid");
     if (!grid) return;
     const search = document.getElementById("staffInventorySearchInput");
-    const category = document.getElementById("staffCategoryFilterSelect");
+    const categoryShortcuts = document.getElementById("staffCategoryShortcuts");
+    const paginationBar = document.getElementById("staffInventoryPagination");
+    let selectedCategoryFilter = "";
+    let currentPage = 1;
+    const PAGE_SIZE = 12;
     const empty = document.getElementById("staffEmptyInventory");
-    const dialog = document.getElementById("staffProductDialog");
-    const form = document.getElementById("staffProductForm");
-    const saveButton = document.getElementById("saveStaffProductButton");
+    const countBadge = document.getElementById("staffProductCountBadge");
     const stockDialog = document.getElementById("staffStockMovementDialog");
     const stockForm = document.getElementById("staffStockMovementForm");
     let stockProductId = "";
     let stockDirection = "OUT";
-    let savingProduct = false;
     stockDialog.querySelectorAll("[data-close-stock-movement]").forEach(function (button) {
       button.addEventListener("click", function () { stockDialog.close(); });
     });
     function render() {
-      const products = getItems(activeBusinessId());
+      const products = getItems(activeBusinessId()).filter(function (item) {
+        return !item.businessId || item.businessId === activeBusinessId();
+      });
+      if (countBadge) countBadge.textContent = String(products.length);
+      renderCategoryShortcuts(categoryShortcuts, selectedCategoryFilter, function (cat) {
+        selectedCategoryFilter = cat;
+        currentPage = 1;
+        render();
+      }, products, { allowAddCategory: true });
       const query = search.value.trim().toLowerCase();
       const visible = products.filter(function (item) {
         return (
           (!query ||
-            (item.name + " " + item.category).toLowerCase().includes(query)) &&
-          (!category.value || item.category === category.value)
+            (item.name + " " + item.category + " " + (item.subCategory || ""))
+              .toLowerCase()
+              .includes(query)) &&
+          (!selectedCategoryFilter || item.category === selectedCategoryFilter)
         );
       });
+      const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const pagedVisible = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
       grid.replaceChildren();
       empty.hidden = products.length > 0;
       grid.hidden = visible.length === 0;
-      document.getElementById("staffUnitsTotal").textContent = String(
-        products.reduce(function (sum, item) {
-          return sum + Number(item.quantity || 0);
-        }, 0),
-      );
-      document.getElementById("staffStockNoticeTitle").textContent =
-        products.length
-          ? products.length + " products in inventory"
-          : "Stock overview";
-      document.getElementById("staffStockNoticeText").textContent =
-        products.length
-          ? "Low stock items are marked on their cards."
-          : "Inventory will appear here when products are added.";
-      visible.forEach(function (item) {
+      pagedVisible.forEach(function (item) {
+        const totalQty = Number(item.quantity || 0);
+        const noStock = totalQty < 1;
         const card = document.createElement("article");
-        card.className = "staff-product-card";
+        card.className = "product-card staff-product-card" + (noStock ? " out-of-stock" : "");
         const top = document.createElement("div");
         top.className = "product-card-top staff-product-card-top";
         const code = document.createElement("span");
@@ -3088,12 +5085,12 @@
         detail.className = "product-detail staff-product-detail";
         const categoryText = document.createElement("span");
         categoryText.className = "staff-product-category";
-        categoryText.textContent = item.category + " · " + item.store;
+        categoryText.textContent = item.category + (item.subCategory ? " · " + item.subCategory : "");
         const productsQuantity = checkoutAvailableQuantity(item);
-        const inventoryQuantity = Math.max(0, Number(item.quantity || 0) - productsQuantity);
+        const inventoryQuantity = Math.max(0, totalQty - productsQuantity);
         const allocations = document.createElement("span");
         allocations.className = "product-allocation-badge";
-        [["Products", productsQuantity], ["Inventory", inventoryQuantity]].forEach(function (entry) {
+        [["On Display", productsQuantity], ["Inventory", inventoryQuantity]].forEach(function (entry) {
           const line = document.createElement("span");
           line.className = "product-allocation-line";
           const label = document.createElement("span");
@@ -3110,7 +5107,7 @@
         const totalLabel = document.createElement("span");
         totalLabel.textContent = "Total stock";
         const totalCount = document.createElement("strong");
-        totalCount.textContent = String(Number(item.quantity || 0));
+        totalCount.textContent = String(totalQty);
         totalRow.append(totalLabel, totalCount);
         totalStock.appendChild(totalRow);
         detail.append(categoryText, allocations, totalStock, stockTrackingElement(item));
@@ -3119,133 +5116,191 @@
         price.textContent = moneyCents(
           item.priceCents ?? Math.round(Number(item.price || 0) * 100),
         );
-        const actions = document.createElement("div");
-        actions.className = "staff-product-actions";
-        if (item.catalogListed === false) {
-          const publish = document.createElement("button");
-          publish.type = "button";
-          publish.className = "button button-soft staff-publish-product";
-          publish.textContent = "Add to Products";
-          publish.addEventListener("click", async function () {
-            publish.disabled = true;
-            const result = await publishProductToCatalog(item.id);
-            if (!result.ok) {
-              publish.disabled = false;
-              notify(result.error);
-              return;
-            }
-            render();
-            notify(item.name + " is now available at checkout.");
-          });
-          actions.appendChild(publish);
+        const stockSummary = document.createElement("span");
+        stockSummary.className = "product-stock-summary" + (noStock ? " is-no-stock-hidden" : "");
+        stockSummary.textContent = noStock ? "OUT OF STOCK" : totalQty + " in stock";
+        if (noStock) {
+          const overlay = document.createElement("span");
+          overlay.className = "card-out-of-stock-overlay";
+          overlay.textContent = "OUT OF STOCK";
+          card.appendChild(overlay);
         }
-        ["OUT", "IN"].forEach(function (direction) {
-          const movementButton = document.createElement("button");
-          movementButton.type = "button";
-          movementButton.className = direction === "OUT" ? "button button-remove staff-stock-action" : "button button-soft staff-stock-action";
-          movementButton.textContent = direction === "OUT" ? "Remove stock" : "Add stock batch";
-          movementButton.disabled = direction === "OUT"
-            ? Number(item.quantity || 0) < 1
-            : Number(item.quantity || 0) >= 100000;
-          movementButton.addEventListener("click", function () {
-            stockProductId = item.id;
-            stockDirection = direction;
-            document.getElementById("staffStockMovementHeading").textContent = direction === "OUT" ? "Remove stock" : "Add stock batch";
-            document.getElementById("staffStockMovementProduct").textContent = item.name;
-            document.getElementById("staffStockMovementAvailable").textContent = "Current stock: " + Number(item.quantity || 0) + " units";
-            document.getElementById("staffStockMovementQuantity").max = direction === "OUT" ? String(Number(item.quantity || 0)) : String(100000 - Number(item.quantity || 0));
-            document.getElementById("staffStockMovementQuantity").value = "1";
-            document.getElementById("staffStockExpiryField").hidden = direction !== "IN";
-            document.getElementById("staffStockExpiryDate").required = direction === "IN";
-            document.getElementById("staffStockExpiryDate").min = localDateString();
-            document.getElementById("staffStockExpiryDate").value = "";
-            document.getElementById("staffStockMovementError").textContent = "";
-            document.getElementById("saveStaffStockMovementButton").textContent = direction === "OUT" ? "Confirm removal" : "Save stock batch";
-            stockDialog.showModal();
-          });
-          actions.appendChild(movementButton);
+        const actions = document.createElement("div");
+        actions.className = "inventory-transfer-controls stacked-card-actions staff-product-actions";
+        const addStockBtn = document.createElement("button");
+        addStockBtn.type = "button";
+        addStockBtn.className = "button button-primary button-sm with-icon card-action-btn staff-stock-action";
+        addStockBtn.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add Stock</span>';
+        addStockBtn.disabled = totalQty >= 100000;
+        addStockBtn.addEventListener("click", function () {
+          stockProductId = item.id;
+          stockDirection = "IN";
+          document.getElementById("staffStockMovementHeading").textContent = "Add stock · " + item.name;
+          document.getElementById("staffStockMovementProduct").textContent = item.name;
+          document.getElementById("staffStockMovementAvailable").textContent = "Current stock: " + totalQty + " units";
+          document.getElementById("staffStockMovementQuantity").max = String(Math.max(1, 100000 - totalQty));
+          document.getElementById("staffStockMovementQuantity").value = "1";
+          const lowStockInput = document.getElementById("staffStockLowStock");
+          if (lowStockInput) lowStockInput.value = String(item.lowStockThreshold ?? Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
+          const expiryInput = document.getElementById("staffStockExpiryDate");
+          expiryInput.required = false;
+          expiryInput.min = localDateString();
+          expiryInput.value = "";
+          syncExpiryForCategory(
+            item.category,
+            document.getElementById("staffStockExpiryField"),
+            expiryInput,
+            document.getElementById("staffStockNoExpiryNote"),
+          );
+          document.getElementById("staffStockMovementError").textContent = "";
+          document.getElementById("saveStaffStockMovementButton").textContent = "Save stock batch";
+          stockDialog.showModal();
         });
-        card.append(top, photoFrame, name, detail, price, actions);
+        const moveBtn = document.createElement("button");
+        moveBtn.type = "button";
+        moveBtn.className = "button button-soft button-sm with-icon card-action-btn staff-publish-product";
+        moveBtn.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg><span>Add to Display</span>';
+        moveBtn.disabled = inventoryQuantity < 1;
+        moveBtn.addEventListener("click", function () {
+          const moveDialog = document.getElementById("moveToProductsDialog");
+          if (!moveDialog) return;
+          moveDialog.dataset.itemId = item.id;
+          document.getElementById("moveToProductsHeading").textContent = "Move " + item.name + " to On Display";
+          document.getElementById("moveToProductsAvailable").textContent = inventoryQuantity + " units available in Inventory. Choose how many to move.";
+          document.getElementById("moveToProductsQuantity").max = String(inventoryQuantity);
+          document.getElementById("moveToProductsQuantity").value = "1";
+          document.getElementById("moveToProductsError").textContent = "";
+          document.getElementById("confirmMoveToProductsButton").disabled = inventoryQuantity < 1;
+          moveDialog.showModal();
+        });
+        actions.append(addStockBtn, moveBtn);
+        card.append(top, photoFrame, name, price, stockSummary, detail, actions);
+        card.setAttribute("tabindex", "0");
+        card.setAttribute("role", "button");
+        card.setAttribute("aria-label", item.name + ", " + stockSummary.textContent + ". Open product details.");
+        const openProductDetails = function (event) {
+          if (event.target.closest("button, label, input, select")) return;
+          const canRemoveExpired = ["Admin", "Owner", "Staff"].includes(getCurrentUser()?.role) || can(getCurrentUser()?.role, "stock.add");
+          const dialog = document.createElement("dialog");
+          dialog.className = "app-dialog product-detail-dialog";
+          const renderDetailDialog = function (currentItem) {
+            dialog.innerHTML = "";
+            const heading = document.createElement("div");
+            heading.className = "product-detail-dialog-heading";
+            const title = document.createElement("h2");
+            title.textContent = currentItem.name;
+            const close = document.createElement("button");
+            close.className = "dialog-close";
+            close.type = "button";
+            close.setAttribute("aria-label", "Close product details");
+            close.textContent = "×";
+            close.addEventListener("click", function () { dialog.close(); });
+            heading.append(title, close);
+            const photo = photoFrame.cloneNode(true);
+            photo.classList.add("product-detail-large-photo");
+            const priceDetail = document.createElement("p");
+            priceDetail.className = "product-price";
+            priceDetail.textContent = moneyCents(Number.isInteger(currentItem.priceCents) ? currentItem.priceCents : Math.round(Number(currentItem.price || 0) * 100));
+            const curTotal = Number(currentItem.quantity || 0);
+            const curDisplay = checkoutAvailableQuantity(currentItem);
+            const curInv = Math.max(0, curTotal - curDisplay);
+            const stock = document.createElement("p");
+            stock.className = "product-detail-stock";
+            stock.textContent = curTotal < 1 ? "OUT OF STOCK" : curTotal + " in stock";
+            const information = document.createElement("div");
+            information.className = "product-detail";
+            const cat = document.createElement("span");
+            cat.textContent = currentItem.category;
+            const alloc = document.createElement("div");
+            alloc.className = "product-allocation-badge";
+            const onDispLine = document.createElement("span");
+            onDispLine.className = "product-allocation-line";
+            onDispLine.innerHTML = "On Display <strong>" + curDisplay + "</strong>";
+            const invLine = document.createElement("span");
+            invLine.className = "product-allocation-line";
+            invLine.innerHTML = "Inventory <strong>" + curInv + "</strong>";
+            alloc.append(onDispLine, invLine);
+            const totalRow = document.createElement("div");
+            totalRow.className = "stock-allocation-row";
+            totalRow.innerHTML = "<span>Total stock</span><strong>" + curTotal + "</strong>";
+            const tracking = stockTrackingElement(currentItem, {
+              allowRemoveExpired: canRemoveExpired,
+              onUpdated: function (updatedItem) {
+                renderDetailDialog(updatedItem);
+                render();
+              },
+            });
+            information.append(cat, alloc, totalRow, tracking);
+            dialog.append(heading, photo, priceDetail, stock, information);
+          };
+          renderDetailDialog(item);
+          document.body.appendChild(dialog);
+          dialog.addEventListener("close", function () { dialog.remove(); });
+          dialog.showModal();
+        };
+        card.addEventListener("click", openProductDetails);
+        card.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openProductDetails(event);
+          }
+        });
         grid.appendChild(card);
       });
       if (products.length && !visible.length) {
         empty.hidden = false;
         empty.querySelector("h2").textContent = "No matching products";
-        empty.querySelector("p").textContent =
-          "Try another search or category.";
+        empty.querySelector("p").textContent = "Try another search or category.";
+        const addBtn = document.getElementById("staffEmptyAddProductButton");
+        if (addBtn) addBtn.hidden = true;
+      } else if (!products.length) {
+        empty.querySelector("h2").textContent = "No products yet";
+        empty.querySelector("p").textContent = "Add a product to inventory to get started.";
+        const addBtn = document.getElementById("staffEmptyAddProductButton");
+        if (addBtn) addBtn.hidden = false;
       }
+      grid.classList.toggle("compact-grid", Boolean(read(keys.preferences, {}).compactCards));
+      renderPaginationBar(paginationBar, visible.length, currentPage, PAGE_SIZE, function (nextPage) {
+        currentPage = nextPage;
+        render();
+        grid.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     }
-    document
-      .getElementById("openStaffProductButton")
-      .addEventListener("click", function () {
-        form.reset();
-        document.getElementById("staffProductExpiryDate").min = localDateString();
-        document.getElementById("staffProductError").textContent = "";
-        dialog.showModal();
-      });
-    document
-      .getElementById("cancelStaffProductButton")
-      .addEventListener("click", function () {
-        dialog.close();
-      });
-    document
-      .getElementById("closeStaffProductButton")
-      .addEventListener("click", function () {
-        dialog.close();
-      });
-    form.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      if (savingProduct) return;
-      savingProduct = true;
-      saveButton.disabled = true;
-      const name = document.getElementById("staffProductName").value.trim();
-      const price = Number(document.getElementById("staffProductPrice").value);
-      const stock = Number(document.getElementById("staffProductStock").value);
-      const expiryDate = document.getElementById("staffProductExpiryDate").value;
-      const error = document.getElementById("staffProductError");
-      if (
-        !name ||
-        name.length > 70 ||
-        !Number.isFinite(price) ||
-        price < 0 ||
-        price > 1000000 ||
-        !Number.isInteger(stock) ||
-        stock < 0 ||
-        stock > 100000
-      ) {
-        error.textContent =
-          "Enter a product name, a valid price, and whole stock from 0 to 100,000.";
-        savingProduct = false;
-        saveButton.disabled = false;
-        return;
-      }
-      if (stock > 0 && (!expiryDate || daysUntilDate(expiryDate) < 0)) {
-        error.textContent = "Choose an expiry date today or later for the starting stock.";
-        savingProduct = false;
-        saveButton.disabled = false;
-        return;
-      }
-      const result = await addItem({
-        name: name,
-        category: document.getElementById("staffProductCategory").value,
-        price: price,
-        quantity: stock,
-        expiryDate: expiryDate,
-        store: getActiveBusiness().name,
-        emoji: document.getElementById("staffProductEmoji").value.trim(),
-      });
-      if (!result.ok) {
-        error.textContent = result.error;
-        savingProduct = false;
-        saveButton.disabled = false;
-        return;
-      }
-      dialog.close();
+
+    const staffProductController = initSharedProductDialog(function () {
       render();
-      notify("Product added.");
-      savingProduct = false;
-      saveButton.disabled = false;
+      window.dispatchEvent(new Event("townmart:products-updated"));
     });
+    document.getElementById("openStaffProductButton")?.addEventListener("click", function () {
+      staffProductController?.openForAdd();
+    });
+    document.getElementById("staffEmptyAddProductButton")?.addEventListener("click", function () {
+      staffProductController?.openForAdd();
+    });
+
+    const staffMoveDialog = document.getElementById("moveToProductsDialog");
+    const staffMoveForm = document.getElementById("moveToProductsForm");
+    if (staffMoveDialog && staffMoveForm) {
+      const closeStaffMove = function () { staffMoveDialog.close(); staffMoveForm.reset(); };
+      document.getElementById("closeMoveToProductsButton")?.addEventListener("click", closeStaffMove);
+      document.getElementById("cancelMoveToProductsButton")?.addEventListener("click", closeStaffMove);
+      staffMoveForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const itemId = staffMoveDialog.dataset.itemId || "";
+        const qty = Number(document.getElementById("moveToProductsQuantity").value);
+        const err = document.getElementById("moveToProductsError");
+        const btn = document.getElementById("confirmMoveToProductsButton");
+        btn.disabled = true;
+        const result = await moveInventoryStockToProducts(itemId, qty);
+        btn.disabled = false;
+        if (!result.ok) { err.textContent = result.error; return; }
+        closeStaffMove();
+        render();
+        window.dispatchEvent(new Event("townmart:products-updated"));
+        notify(qty + " units moved to On Display.");
+      });
+    }
+
     stockForm.addEventListener("submit", async function (event) {
       event.preventDefault();
       const quantity = Number(document.getElementById("staffStockMovementQuantity").value);
@@ -3256,17 +5311,41 @@
         error.textContent = stockDirection === "OUT" ? "Enter a whole quantity up to the available total stock." : "Enter a whole quantity that keeps stock at or below 100,000.";
         return;
       }
+      const expiryVal = stockDirection === "IN" && !isOtherCategory(current.category)
+        ? document.getElementById("staffStockExpiryDate").value
+        : "";
+      const lowStockVal = stockDirection === "IN" ? document.getElementById("staffStockLowStock")?.value : undefined;
+      if (stockDirection === "IN") {
+        const ok = await showConfirmModal({
+          eyebrow: "REVIEW STOCK DELIVERY",
+          title: "Confirm stock addition",
+          message: "Review the details below before adding this batch to inventory.",
+          confirmLabel: "Confirm & Add Stock",
+          details: [
+            { label: "Product", value: current.name },
+            { label: "Quantity to add", value: "+" + quantity + " units" },
+            { label: "New total stock", value: (Number(current.quantity || 0) + quantity) + " units" },
+            { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (current.lowStockThreshold ?? 5)) + " units" },
+            { label: "Expiry date", value: isOtherCategory(current.category) ? "No expiry (Other category)" : (expiryVal || "No expiry date set") },
+          ],
+        });
+        if (!ok) return;
+      }
       submit.disabled = true;
-      const result = await adjustStock(stockProductId, quantity, stockDirection, document.getElementById("staffStockExpiryDate").value);
+      const result = await adjustStock(stockProductId, quantity, stockDirection, expiryVal, lowStockVal);
       submit.disabled = false;
       if (!result.ok) { error.textContent = result.error; return; }
       stockDialog.close();
       render();
-      notify((stockDirection === "OUT" ? "Removed " : "Returned ") + quantity + " units of " + result.item.name + ".");
+      window.dispatchEvent(new Event("townmart:products-updated"));
+      notify((stockDirection === "OUT" ? "Removed " : "Added ") + quantity + " units of " + result.item.name + ".");
     });
-    search.addEventListener("input", render);
-    category.addEventListener("change", render);
+    search.addEventListener("input", function () { currentPage = 1; render(); });
+    window.addEventListener("townmart:categories-updated", render);
     window.addEventListener("townmart:products-updated", render);
+    window.addEventListener("townmart:business-data-updated", render);
+    window.addEventListener("townmart:products-updated", render);
+    updateSharedProfile();
     render();
   }
 
@@ -3282,12 +5361,14 @@
     let requestSaving = false;
     function clearRequestPhoto() {
       requestPhoto = "";
-      photoInput.value = "";
-      photoPreview.hidden = true;
-      photoPreview.removeAttribute("src");
-      photoLabel.classList.remove("has-photo");
+      if (photoInput) photoInput.value = "";
+      if (photoPreview) {
+        photoPreview.hidden = true;
+        photoPreview.removeAttribute("src");
+      }
+      photoLabel?.classList.remove("has-photo");
     }
-    photoInput.addEventListener("change", function () {
+    photoInput?.addEventListener("change", function () {
       const file = photoInput.files && photoInput.files[0];
       if (!file) return;
       if (!file.type.startsWith("image/") || file.size > 8000000) {
@@ -3395,10 +5476,14 @@
     if (!list) return;
     const empty = document.getElementById("emptyHistory");
     const from = document.getElementById("historyDateFrom");
+    const to = document.getElementById("historyDateTo");
     const actionFilter = document.getElementById("historyTypeSelect");
     const userFilter = document.getElementById("historyUserFilter");
     const search = document.getElementById("historySearchInput");
     const more = document.getElementById("historyLoadMore");
+    const downloadButton = document.getElementById("historyDownloadButton");
+    let filteredRows = [];
+    let salesForExport = [];
     let limit = 25;
     const dayInManila = function (value) {
       return new Intl.DateTimeFormat("en-CA", {
@@ -3411,6 +5496,7 @@
     function render() {
       const history = read(keys.history, []);
       const sales = read(keys.sales, []);
+      salesForExport = sales;
       const checkoutRows = sales.map(function (sale) {
         const entry = history.find(function (item) {
           return item.saleId === sale.id;
@@ -3497,13 +5583,15 @@
         const user = entry.userName || entry.actor || "Admin";
         const details = entry.details || entry.name || "Inventory updated";
         return (
-          (!from.value || date === from.value) &&
+          (!from.value || date >= from.value) &&
+          (!to.value || date <= to.value) &&
           (!actionFilter.value || action === actionFilter.value) &&
           (!userFilter.value || user === userFilter.value) &&
           (!query ||
             (action + " " + user + " " + details).toLowerCase().includes(query))
         );
       });
+      filteredRows = filtered;
       const visible = filtered.slice(0, limit);
       list.replaceChildren();
       visible.forEach(function (entry) {
@@ -3553,7 +5641,38 @@
         : "Actions for this business will appear here.";
       more.hidden = filtered.length <= limit;
     }
-    [from, actionFilter, userFilter].forEach(function (control) {
+    downloadButton.addEventListener("click", function () {
+      const rows = filteredRows.flatMap(function (entry) {
+        const action = entry.action || (entry.type === "added" ? "STOCK_ADDED" : entry.type || "Activity");
+        const sale = action === "CHECKOUT" && entry.saleId
+          ? salesForExport.find(function (item) { return item.id === entry.saleId; })
+          : action === "CHECKOUT"
+            ? salesForExport.find(function (item) { return item.timestamp === (entry.timestamp || entry.date); })
+            : null;
+        const common = [action, entry.userName || entry.actor || "Admin", entry.role || "Admin", formatDateManila(entry.timestamp || entry.date)];
+        if (sale?.items?.length) return sale.items.map(function (item) {
+          const qty = Number(item.qty || item.quantity || 0);
+          const unit = Number(item.unitPriceCents ?? item.priceCents ?? Math.round(Number(item.unitPrice ?? item.price ?? 0) * 100));
+          const subtotal = Number(item.subtotalCents ?? item.lineTotalCents ?? unit * qty);
+          return [common[0], item.nameSnapshot || item.name || item.item?.name || "Product", qty, moneyCents(unit), moneyCents(subtotal), moneyCents(sale.totalCents || 0), common[1], common[2], common[3]];
+        });
+        return [[action, entry.details || entry.name || "Inventory updated", "", "", "", "", common[1], common[2], common[3]]];
+      });
+      const quote = function (value) { return '"' + String(value ?? "").replaceAll('"', '""') + '"'; };
+      const csv = [["Action", "Details / Product", "Quantity", "Unit Price", "Line Total", "Sale Total", "User", "Role", "Date"], ...rows]
+        .map(function (row) { return row.map(quote).join(","); }).join("\r\n");
+      const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "town-mart-history.csv";
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    });
+    [from, to, actionFilter, userFilter].forEach(function (control) {
       control.addEventListener("change", function () {
         limit = 25;
         render();
@@ -3667,71 +5786,344 @@
     });
   }
 
-  function initProducts() {
-    const rows = document.getElementById("productTableRows");
-    if (!rows) return;
-    const search = document.getElementById("productSearchInput");
-    const category = document.getElementById("productCategoryFilter");
-    const status = document.getElementById("productStatusFilter");
-    const empty = document.getElementById("productPageEmpty");
+  function initSharedProductDialog(onSaved) {
     const productDialog = document.getElementById("productDialog");
     const productForm = document.getElementById("productForm");
+    if (!productDialog || !productForm) return null;
     const productPhotoInput = document.getElementById("productPhotoInput");
     const productPhotoPreview = document.getElementById("productPhotoPreview");
     const productPhotoHint = document.getElementById("productPhotoHint");
     const productFormMessage = document.getElementById("productFormMessage");
+    const categoryInput = document.getElementById("productCategoryInput");
+    const subCategoryInput = document.getElementById("productSubCategoryInput");
+    const nameInput = document.getElementById("productNameInput");
+    const suggestionsDatalist = document.getElementById("productItemSuggestions");
+    const suggestionChips = document.getElementById("productSuggestionChips");
+    const lowStockInput = document.getElementById("productLowStockInput");
+    const expiryField = document.getElementById("productExpiryField");
+    const expiryInput = document.getElementById("productExpiryDateInput");
+    const noExpiryNote = document.getElementById("productNoExpiryNote");
+    const defectCheck = document.getElementById("productDefectCheck");
+    const defectWrap = document.getElementById("productDefectDescriptionWrap");
+    const defectDescInput = document.getElementById("productDefectDescription");
+
+    let photoData = "";
+    let editingProductId = "";
+    let productSaving = false;
+
+    function syncDefectUi() {
+      const checked = Boolean(defectCheck && defectCheck.checked);
+      if (defectWrap) defectWrap.hidden = !checked;
+      if (!checked && defectDescInput) defectDescInput.value = "";
+    }
+    defectCheck?.addEventListener("change", syncDefectUi);
+
+    function resetPhoto() {
+      photoData = "";
+      if (productPhotoInput) productPhotoInput.value = "";
+      if (productPhotoPreview) {
+        productPhotoPreview.removeAttribute("src");
+        productPhotoPreview.hidden = true;
+      }
+      if (productPhotoHint) productPhotoHint.hidden = false;
+    }
+
+    function refreshCategoryHelpers(selectedSub) {
+      const cat = categoryInput ? categoryInput.value : "";
+      populateSubCategoriesAndSuggestions(
+        cat,
+        subCategoryInput,
+        suggestionsDatalist,
+        suggestionChips,
+        nameInput,
+        selectedSub,
+      );
+      syncExpiryForCategory(cat, expiryField, expiryInput, noExpiryNote);
+    }
+
+    categoryInput?.addEventListener("change", function () {
+      refreshCategoryHelpers("");
+    });
+    subCategoryInput?.addEventListener("change", function () {
+      refreshCategoryHelpers(subCategoryInput.value);
+    });
+
+    function openForAdd() {
+      editingProductId = "";
+      productForm.reset();
+      resetPhoto();
+      if (defectCheck) defectCheck.checked = false;
+      if (defectDescInput) defectDescInput.value = "";
+      syncDefectUi();
+      if (lowStockInput) {
+        lowStockInput.value = String(Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
+      }
+      if (expiryInput) {
+        expiryInput.min = localDateString();
+        expiryInput.required = false;
+      }
+      refreshCategoryHelpers("");
+      if (productFormMessage) productFormMessage.textContent = "";
+      const heading = document.getElementById("productDialogHeading");
+      if (heading) heading.textContent = "Add Product";
+      const submitBtn = productForm.querySelector('[type="submit"]');
+      if (submitBtn) submitBtn.textContent = "Add";
+      productDialog.showModal();
+      nameInput?.focus();
+    }
+
+    function openForEdit(product) {
+      editingProductId = product.id;
+      productForm.reset();
+      resetPhoto();
+      if (nameInput) nameInput.value = product.name || "";
+      if (categoryInput) {
+        const exists = Array.from(categoryInput.options).some(function (o) {
+          return o.value === product.category || o.textContent === product.category;
+        });
+        if (!exists && product.category) {
+          const opt = document.createElement("option");
+          opt.value = product.category;
+          opt.textContent = product.category;
+          categoryInput.appendChild(opt);
+        }
+        categoryInput.value = product.category || "";
+      }
+      refreshCategoryHelpers(product.subCategory || "");
+      const qtyInput = document.getElementById("productQuantityInput");
+      if (qtyInput) qtyInput.value = String(product.quantity || 0);
+      const priceInput = document.getElementById("productPriceInput");
+      if (priceInput) {
+        priceInput.value = String(
+          product.price != null ? product.price : Number(product.priceCents || 0) / 100,
+        );
+      }
+      if (lowStockInput) {
+        lowStockInput.value = String(
+          Number(product.lowStockThreshold ?? read(keys.preferences, {}).lowStockThreshold ?? 5),
+        );
+      }
+      if (expiryInput) {
+        expiryInput.value = isOtherCategory(product.category) ? "" : (product.expiryDate || "");
+      }
+      if (defectCheck) defectCheck.checked = Boolean(product.hasDefect);
+      if (defectDescInput) defectDescInput.value = product.hasDefect ? (product.defectDescription || "") : "";
+      syncDefectUi();
+      photoData = product.photo || "";
+      if (photoData && productPhotoPreview && productPhotoHint) {
+        productPhotoPreview.src = photoData;
+        productPhotoPreview.hidden = false;
+        productPhotoHint.hidden = true;
+      }
+      const heading = document.getElementById("productDialogHeading");
+      if (heading) heading.textContent = "Edit Product";
+      const submitBtn = productForm.querySelector('[type="submit"]');
+      if (submitBtn) submitBtn.textContent = "Save";
+      if (productFormMessage) productFormMessage.textContent = "";
+      productDialog.showModal();
+    }
+
+    document.getElementById("cancelProductButton")?.addEventListener("click", function () {
+      productDialog.close();
+    });
+    document.getElementById("closeProductDialogButton")?.addEventListener("click", function () {
+      productDialog.close();
+    });
+    document.getElementById("resetProductPhotoButton")?.addEventListener("click", async function () {
+      if (!photoData) return;
+      const ok = await showConfirmModal({
+        eyebrow: "RESET PHOTO",
+        title: "Remove product photo?",
+        message: "This clears the selected photo from the form.",
+        confirmLabel: "Reset photo",
+      });
+      if (ok) resetPhoto();
+    });
+    document.getElementById("resetProductFormButton")?.addEventListener("click", async function () {
+      const ok = await showConfirmModal({
+        eyebrow: "RESET FORM",
+        title: "Reset all product fields?",
+        message: "All entered product information in this form will be cleared.",
+        confirmLabel: "Reset form",
+      });
+      if (!ok) return;
+      productForm.reset();
+      resetPhoto();
+      syncDefectUi();
+      if (lowStockInput) {
+        lowStockInput.value = String(Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
+      }
+      refreshCategoryHelpers("");
+      if (productFormMessage) productFormMessage.textContent = "";
+    });
+
+    productPhotoInput?.addEventListener("change", function () {
+      const file = productPhotoInput.files && productPhotoInput.files[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        if (productFormMessage) productFormMessage.textContent = "Choose an image file.";
+        resetPhoto();
+        return;
+      }
+      if (file.size > 1200000) {
+        if (productFormMessage) productFormMessage.textContent = "Choose a photo smaller than 1.2 MB.";
+        resetPhoto();
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        adjustPhoto(String(reader.result || ""))
+          .then(function (adjusted) {
+            return adjusted ? compressImage(adjusted, 800, 0.7) : null;
+          })
+          .then(function (compressed) {
+            if (!compressed) return;
+            photoData = compressed;
+            if (productPhotoPreview) {
+              productPhotoPreview.src = photoData;
+              productPhotoPreview.hidden = false;
+            }
+            if (productPhotoHint) productPhotoHint.hidden = true;
+            if (productFormMessage) productFormMessage.textContent = "";
+          });
+      };
+      reader.readAsDataURL(file);
+    });
+
+    productForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (productSaving) return;
+      productSaving = true;
+      const submitButton = productForm.querySelector('[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
+      const categoryVal = categoryInput ? categoryInput.value : "";
+      const lowStockVal = lowStockInput ? Number(lowStockInput.value) : 5;
+      const product = {
+        name: nameInput ? nameInput.value.trim() : "",
+        category: categoryVal,
+        subCategory: subCategoryInput ? subCategoryInput.value : "",
+        store: getActiveBusiness().name,
+        quantity: Number(document.getElementById("productQuantityInput").value),
+        expiryDate: isOtherCategory(categoryVal) ? "" : (expiryInput ? expiryInput.value : ""),
+        lowStockThreshold: Number.isInteger(lowStockVal) && lowStockVal >= 0 ? lowStockVal : 5,
+        price: Number(document.getElementById("productPriceInput").value),
+        photo: photoData,
+        hasDefect: Boolean(defectCheck && defectCheck.checked),
+        defectDescription: (defectCheck && defectCheck.checked && defectDescInput) ? defectDescInput.value.trim() : "",
+        catalogListed: editingProductId
+          ? Boolean(read(keys.inventory, []).find(function (item) { return item.id === editingProductId; })?.catalogListed !== false)
+          : false,
+      };
+      if (
+        !product.name ||
+        !product.category ||
+        !Number.isInteger(product.quantity) ||
+        product.quantity < 0 ||
+        !Number.isFinite(product.price) ||
+        product.price < 0
+      ) {
+        productSaving = false;
+        if (submitButton) submitButton.disabled = false;
+        return;
+      }
+      if (product.quantity > 100000 || product.price > 1000000) {
+        if (productFormMessage) {
+          productFormMessage.textContent =
+            "Use whole stock from 0 to 100,000 and a price from 0 to 1,000,000.";
+        }
+        productSaving = false;
+        if (submitButton) submitButton.disabled = false;
+        return;
+      }
+      const wasEditing = Boolean(editingProductId);
+      if (!wasEditing && product.quantity > 0 && product.expiryDate && daysUntilDate(product.expiryDate) < 0) {
+        if (productFormMessage) {
+          productFormMessage.textContent = "Choose an expiry date today or later, or leave it blank.";
+        }
+        productSaving = false;
+        if (submitButton) submitButton.disabled = false;
+        return;
+      }
+      const confirmed = await showProductReviewModal(product, wasEditing);
+      if (!confirmed) {
+        productSaving = false;
+        if (submitButton) submitButton.disabled = false;
+        return;
+      }
+      if (productFormMessage) {
+        productFormMessage.textContent = wasEditing ? "Saving changes..." : "Adding product to system...";
+      }
+      const result = await (wasEditing
+        ? editItem(editingProductId, product)
+        : addItem(product));
+      if (!result.ok) {
+        if (productFormMessage) productFormMessage.textContent = result.error;
+        notify(result.error || "Could not save product.");
+        productSaving = false;
+        if (submitButton) submitButton.disabled = false;
+        return;
+      }
+      productDialog.close();
+      editingProductId = "";
+      productSaving = false;
+      if (submitButton) submitButton.disabled = false;
+      if (productFormMessage) productFormMessage.textContent = "";
+      if (typeof onSaved === "function") onSaved(wasEditing, result.item);
+      notify(wasEditing ? "Product updated." : "Product added to Inventory. Move units to On Display when ready for checkout.");
+    });
+
+    return { openForAdd: openForAdd, openForEdit: openForEdit };
+  }
+
+  function initProducts() {
+    const grid = document.getElementById("productCardGrid");
+    if (!grid) return;
+    const search = document.getElementById("productSearchInput");
+    const status = document.getElementById("productStatusFilter");
+    const empty = document.getElementById("productPageEmpty");
+    const shortcuts = document.getElementById("productCategoryShortcuts");
+    const paginationBar = document.getElementById("productsPagination");
+    let selectedCategoryFilter = "";
+    let currentPage = 1;
+    const PAGE_SIZE = 12;
+    const countBadge = document.getElementById("onDisplayCountBadge");
     const addStockDialog = document.getElementById("addStockDialog");
     const addStockForm = document.getElementById("addStockForm");
     const moveToInventoryDialog = document.getElementById("moveToInventoryDialog");
     const moveToInventoryForm = document.getElementById("moveToInventoryForm");
-    const productStoreSelect = document.getElementById("productStoreInput");
-    if (productStoreSelect) {
-      productStoreSelect.replaceChildren();
-      const storeOption = document.createElement("option");
-      storeOption.value = getActiveBusiness().name;
-      storeOption.textContent = getActiveBusiness().name;
-      productStoreSelect.appendChild(storeOption);
-    }
-    let photoData = "";
     let stockProductId = "";
     let stockDirection = "IN";
     let moveProductId = "";
-    let editingProductId = "";
-    let productSaving = false;
     const selectedProducts = new Set();
-    const removeProductsDialog = document.getElementById(
-      "removeProductsConfirm",
-    );
-    const removeSelectedButton = document.getElementById(
-      "removeSelectedProducts",
-    );
+    const removeProductsDialog = document.getElementById("removeProductsConfirm");
+    const removeSelectedButton = document.getElementById("removeSelectedProducts");
     const selectAll = document.getElementById("selectAllProducts");
-    function resetPhoto() {
-      photoData = "";
-      productPhotoInput.value = "";
-      productPhotoPreview.removeAttribute("src");
-      productPhotoPreview.hidden = true;
-      productPhotoHint.hidden = false;
-    }
-    function openProductDialog() {
-      editingProductId = "";
-      productForm.reset();
-      resetPhoto();
-      document.getElementById("productExpiryDateInput").min = localDateString();
-      document.getElementById("productExpiryDateInput").required = false;
-      productFormMessage.textContent = "";
-      document.getElementById("productDialogHeading").textContent =
-        "Add Product";
-      productForm.querySelector('[type="submit"]').textContent = "Add product";
-      productDialog.showModal();
-      document.getElementById("productNameInput").focus();
-    }
+    const selectAllWrap = document.getElementById("selectAllProductsWrap");
+
+    const productDialogController = initSharedProductDialog(function () {
+      render();
+      window.dispatchEvent(new Event("townmart:products-updated"));
+    });
+
     function render() {
       const products = read(keys.inventory, []).filter(function (product) {
-        return product.catalogListed !== false;
+        return product.catalogListed !== false &&
+          (!product.businessId || product.businessId === activeBusinessId());
       });
       const staffView = !["Admin", "Owner"].includes(getCurrentUser()?.role);
-      removeSelectedButton.hidden = staffView;
+      if (removeSelectedButton) removeSelectedButton.hidden = staffView;
+      if (selectAllWrap) selectAllWrap.hidden = staffView;
+      if (countBadge) countBadge.textContent = String(products.length);
+
+      if (selectedCategoryFilter && !products.some(function (p) { return p.category === selectedCategoryFilter; })) {
+        selectedCategoryFilter = "";
+      }
+      renderCategoryShortcuts(shortcuts, selectedCategoryFilter, function (cat) {
+        selectedCategoryFilter = cat;
+        currentPage = 1;
+        render();
+      }, products, { allowAddCategory: false, onlyPresentCategories: true });
+
       const productIds = new Set(
         products.map(function (product) {
           return product.id;
@@ -3740,102 +6132,96 @@
       Array.from(selectedProducts).forEach(function (id) {
         if (!productIds.has(id)) selectedProducts.delete(id);
       });
-      const matches = products.filter(function (product) {
-        const query = search.value.trim().toLowerCase();
-        const isOut = checkoutAvailableQuantity(product) === 0;
-        return (
-          (!query ||
-            (product.name + " " + product.category + " " + product.store)
-              .toLowerCase()
-              .includes(query)) &&
-          (!category.value || product.category === category.value) &&
-          (!status.value || (status.value === "out" ? isOut : !isOut))
-        );
-      });
-      document.getElementById("reportProductTotal").textContent = String(
-        products.length,
-      );
-      document.getElementById("reportActiveTotal").textContent = String(
-        products.filter(function (p) {
-          return checkoutAvailableQuantity(p) > 0;
-        }).length,
-      );
-      document.getElementById("reportOutTotal").textContent = String(
-        products.filter(function (p) {
-          return checkoutAvailableQuantity(p) === 0;
-        }).length,
-      );
       const savedLowStockThreshold = Number(
         read(keys.preferences, {}).lowStockThreshold ?? 5,
       );
-      document.getElementById("reportLowStockTotal").textContent = String(
-        products.filter(function (product) {
-          const quantity = checkoutAvailableQuantity(product);
-          return (
-            quantity > 0 &&
-            quantity <=
-              Number(product.lowStockThreshold ?? savedLowStockThreshold)
-          );
-        }).length,
-      );
-      rows.replaceChildren();
-      matches.forEach(function (product) {
-        const row = document.createElement("tr");
-        const selectCell = document.createElement("td");
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.className = "product-row-select";
-        checkbox.checked = selectedProducts.has(product.id);
-        checkbox.setAttribute("aria-label", "Select " + product.name);
-        checkbox.addEventListener("change", function () {
-          if (checkbox.checked) selectedProducts.add(product.id);
-          else selectedProducts.delete(product.id);
-          updateSelectionControls(matches);
-        });
-        selectCell.appendChild(checkbox);
-        const name = document.createElement("td");
-        const nameWrap = document.createElement("span");
-        nameWrap.className = "product-table-name";
+      const matches = products.filter(function (product) {
+        const query = search.value.trim().toLowerCase();
+        const avail = checkoutAvailableQuantity(product);
+        const isOut = avail === 0;
+        const isLow = !isOut && avail <= Number(product.lowStockThreshold ?? savedLowStockThreshold);
+        return (
+          (!query ||
+            (product.name + " " + product.category + " " + (product.subCategory || ""))
+              .toLowerCase()
+              .includes(query)) &&
+          (!selectedCategoryFilter || product.category === selectedCategoryFilter) &&
+          (!status.value ||
+            (status.value === "out" ? isOut : status.value === "low" ? isLow : !isOut))
+        );
+      });
+
+      const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const pagedMatches = matches.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+      grid.replaceChildren();
+      pagedMatches.forEach(function (product) {
+        const avail = checkoutAvailableQuantity(product);
+        const out = avail === 0;
+        const low = !out && avail <= Number(product.lowStockThreshold ?? savedLowStockThreshold);
+
+        const card = document.createElement("article");
+        card.className =
+          "on-display-card" +
+          (selectedProducts.has(product.id) ? " selected" : "") +
+          (out ? " is-out" : "");
+
+        const top = document.createElement("div");
+        top.className = "on-display-card-top";
+        const code = document.createElement("span");
+        code.className = "product-code";
+        code.textContent = product.code || "TM-" + String(products.indexOf(product) + 1).padStart(3, "0");
+        const badge = document.createElement("span");
+        badge.className = "report-status" + (out ? " out is-no-stock" : low ? " low" : "");
+        badge.textContent = out ? "NO STOCK" : low ? "Low stock" : "Active";
+        top.append(code, badge);
+
+        const head = document.createElement("div");
+        head.className = "on-display-card-head";
+        const thumb = document.createElement("div");
+        thumb.className = "on-display-thumb";
         if (product.photo) {
           const image = document.createElement("img");
           image.src = product.photo;
-          image.alt = "";
-          nameWrap.appendChild(image);
+          image.alt = product.name;
+          thumb.appendChild(image);
         } else {
-          const icon = document.createElement("span");
-          icon.className = "product-table-icon";
-          icon.textContent = "▱";
-          nameWrap.appendChild(icon);
+          thumb.textContent = "▱";
         }
-        nameWrap.appendChild(document.createTextNode(product.name));
-        name.appendChild(nameWrap);
-        const cat = document.createElement("td");
-        cat.textContent = product.category;
-        const price = document.createElement("td");
+        const identity = document.createElement("div");
+        identity.className = "on-display-identity";
+        const name = document.createElement("h3");
+        name.textContent = product.name;
+        const cat = document.createElement("small");
+        cat.textContent = product.category + (product.subCategory ? " · " + product.subCategory : "");
+        const price = document.createElement("strong");
+        price.className = "on-display-price";
         price.textContent = moneyCents(
           Number.isInteger(product.priceCents)
             ? product.priceCents
             : Math.round(Number(product.price || 0) * 100),
         );
-        const quantity = document.createElement("td");
-        quantity.textContent = String(checkoutAvailableQuantity(product));
-        const expiry = document.createElement("td");
-        expiry.appendChild(stockTrackingElement(product));
-        const state = document.createElement("td");
-        const badge = document.createElement("span");
-        const out = checkoutAvailableQuantity(product) === 0;
-        const low =
-          !out &&
-          checkoutAvailableQuantity(product) <=
-            Number(product.lowStockThreshold ?? 5);
-        badge.className = "report-status" + (out ? " out" : low ? " low" : "");
-        badge.textContent = out ? "Out of stock" : low ? "Low stock" : "Active";
-        state.appendChild(badge);
-        const action = document.createElement("td");
+        identity.append(name, cat, price);
+        head.append(thumb, identity);
+
+        const meta = document.createElement("div");
+        meta.className = "on-display-meta";
+        const stockChip = document.createElement("span");
+        stockChip.className = "on-display-stock-chip";
+        stockChip.textContent = avail + " on display";
+        const expiryWrap = document.createElement("div");
+        expiryWrap.className = "on-display-expiry";
+        expiryWrap.appendChild(stockTrackingElement(product));
+        meta.append(stockChip, expiryWrap);
+
+        const actions = document.createElement("div");
+        actions.className = "on-display-actions stacked-card-actions";
+
         const addStockButton = document.createElement("button");
         addStockButton.type = "button";
-        addStockButton.className = "button button-soft add-stock-action";
-        addStockButton.textContent = "＋ Add stock";
+        addStockButton.className = "button button-primary button-sm with-icon card-action-btn";
+        addStockButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add Stock</span>';
         addStockButton.addEventListener("click", function () {
           stockProductId = product.id;
           stockDirection = "IN";
@@ -3843,260 +6229,110 @@
           document.getElementById("stockProductCurrent").textContent =
             "Current quantity: " + Number(product.quantity || 0) + " units";
           document.getElementById("stockQuantityLabel").textContent = "Quantity in this batch";
-          document.getElementById("stockExpiryField").hidden = false;
-          document.getElementById("stockExpiryDateInput").required = true;
-          document.getElementById("stockExpiryDateInput").min = localDateString();
-          document.getElementById("stockExpiryDateInput").value = "";
+          const lowStockEl = document.getElementById("stockLowStockInput");
+          if (lowStockEl) lowStockEl.value = String(product.lowStockThreshold ?? savedLowStockThreshold);
+          const lowStockField = document.getElementById("stockLowStockField");
+          if (lowStockField) lowStockField.hidden = false;
+          const expiryEl = document.getElementById("stockExpiryDateInput");
+          expiryEl.required = false;
+          expiryEl.min = localDateString();
+          expiryEl.value = "";
+          syncExpiryForCategory(
+            product.category,
+            document.getElementById("stockExpiryField"),
+            expiryEl,
+            document.getElementById("stockNoExpiryNote"),
+          );
           document.getElementById("stockQuantityInput").value = "1";
           document.getElementById("stockQuantityInput").removeAttribute("max");
           document.getElementById("addStockSubmitButton").textContent = "Save stock batch";
           addStockDialog.showModal();
         });
-        action.appendChild(addStockButton);
-        if (staffView) {
-          const sendStockButton = document.createElement("button");
-          sendStockButton.type = "button";
-          sendStockButton.className = "button button-remove add-stock-action";
-          sendStockButton.textContent = "− Remove stock";
-          sendStockButton.disabled = Number(product.quantity || 0) < 1;
-          sendStockButton.addEventListener("click", function () {
-            stockProductId = product.id;
-            stockDirection = "OUT";
-            document.getElementById("addStockHeading").textContent = "Remove stock · " + product.name;
-            document.getElementById("stockProductCurrent").textContent = "Current total stock: " + Number(product.quantity || 0) + " units. This removes units from TownMart.";
-            document.getElementById("stockQuantityLabel").textContent = "Quantity to remove";
-            document.getElementById("stockExpiryField").hidden = true;
-            document.getElementById("stockExpiryDateInput").required = false;
-            document.getElementById("stockQuantityInput").max = String(Number(product.quantity || 0));
-            document.getElementById("stockQuantityInput").value = "1";
-            document.getElementById("addStockSubmitButton").textContent = "Confirm removal";
-            addStockDialog.showModal();
-          });
-          action.appendChild(sendStockButton);
-        } else {
-          const catalogButton = document.createElement("button");
-          catalogButton.type = "button";
-          catalogButton.className = "button button-soft add-stock-action";
-          catalogButton.textContent = "Move to Inventory";
-          catalogButton.disabled = checkoutAvailableQuantity(product) < 1;
-          catalogButton.addEventListener("click", function () {
-            moveProductId = product.id;
-            const available = checkoutAvailableQuantity(product);
-            document.getElementById("moveToInventoryHeading").textContent = "Move " + product.name + " to Inventory";
-            document.getElementById("moveToInventoryAvailable").textContent = available + " units available in Products. Choose how many to move.";
-            document.getElementById("moveToInventoryQuantity").max = String(available);
-            document.getElementById("moveToInventoryQuantity").value = String(available > 0 ? 1 : 0);
-            document.getElementById("moveToInventoryError").textContent = "";
-            document.getElementById("confirmMoveToInventoryButton").disabled = available < 1;
-            moveToInventoryDialog.showModal();
-          });
-          action.appendChild(catalogButton);
-          const editButton = document.createElement("button");
-          editButton.type = "button";
-          editButton.className = "button button-soft add-stock-action";
-          editButton.textContent = "Edit";
-          editButton.addEventListener("click", function () {
-            editingProductId = product.id;
-            productForm.reset();
-            document.getElementById("productNameInput").value = product.name;
-            document.getElementById("productCategoryInput").value =
-              product.category;
-            document.getElementById("productStoreInput").value =
-              product.store || getActiveBusiness().name;
-            document.getElementById("productQuantityInput").value = String(
-              product.quantity || 0,
-            );
-            document.getElementById("productPriceInput").value = String(
-              product.price || Number(product.priceCents || 0) / 100,
-            );
-            photoData = product.photo || "";
-            if (photoData) {
-              productPhotoPreview.src = photoData;
-              productPhotoPreview.hidden = false;
-              productPhotoHint.hidden = true;
-            }
-            document.getElementById("productDialogHeading").textContent =
-              "Edit Product";
-            productForm.querySelector('[type="submit"]').textContent =
-              "Save changes";
-            productFormMessage.textContent = "";
-            productDialog.showModal();
-          });
-          action.appendChild(editButton);
+        actions.appendChild(addStockButton);
+
+        const catalogButton = document.createElement("button");
+        catalogButton.type = "button";
+        catalogButton.className = "button button-soft button-sm with-icon card-action-btn";
+        catalogButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></svg><span>Move to Inventory</span>';
+        catalogButton.disabled = avail < 1;
+        catalogButton.addEventListener("click", function () {
+          moveProductId = product.id;
+          document.getElementById("moveToInventoryHeading").textContent = "Move " + product.name + " to Inventory";
+          document.getElementById("moveToInventoryAvailable").textContent =
+            avail + " units available On Display. Choose how many to move.";
+          document.getElementById("moveToInventoryQuantity").max = String(avail);
+          document.getElementById("moveToInventoryQuantity").value = String(avail > 0 ? 1 : 0);
+          document.getElementById("moveToInventoryError").textContent = "";
+          document.getElementById("confirmMoveToInventoryButton").disabled = avail < 1;
+          moveToInventoryDialog.showModal();
+        });
+        actions.appendChild(catalogButton);
+
+        if (out) {
+          const overlay = document.createElement("span");
+          overlay.className = "card-out-of-stock-overlay";
+          overlay.textContent = "OUT OF STOCK";
+          card.appendChild(overlay);
         }
-        selectCell.hidden = staffView;
-        row.append(selectCell, name, cat, price, quantity, expiry, state, action);
-        rows.appendChild(row);
+        card.append(top, head, meta, actions);
+        grid.appendChild(card);
       });
+
       empty.hidden = matches.length > 0;
+      renderPaginationBar(paginationBar, matches.length, currentPage, PAGE_SIZE, function (nextPage) {
+        currentPage = nextPage;
+        render();
+        grid.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
       updateSelectionControls(matches);
     }
+
     function updateSelectionControls(visibleProducts) {
-      document.getElementById("selectedProductCount").textContent = String(
-        selectedProducts.size,
-      );
-      removeSelectedButton.disabled = selectedProducts.size === 0;
+      const countEl = document.getElementById("selectedProductCount");
+      if (countEl) countEl.textContent = String(selectedProducts.size);
+      if (removeSelectedButton) removeSelectedButton.disabled = selectedProducts.size === 0;
       const visible = visibleProducts || [];
       const selectedVisible = visible.filter(function (product) {
         return selectedProducts.has(product.id);
       }).length;
-      selectAll.checked =
-        visible.length > 0 && selectedVisible === visible.length;
-      selectAll.indeterminate =
-        selectedVisible > 0 && selectedVisible < visible.length;
-      selectAll.disabled =
-        visible.length === 0 || !["Admin", "Owner"].includes(getCurrentUser()?.role);
-      selectAll.closest("th").hidden = !["Admin", "Owner"].includes(getCurrentUser()?.role);
+      if (selectAll) {
+        selectAll.checked = visible.length > 0 && selectedVisible === visible.length;
+        selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+        selectAll.disabled = visible.length === 0 || !["Admin", "Owner"].includes(getCurrentUser()?.role);
+      }
     }
-    [search, category, status].forEach(function (control) {
-      control.addEventListener(control === search ? "input" : "change", render);
+
+    [search, status].forEach(function (control) {
+      control?.addEventListener(control === search ? "input" : "change", function () {
+        currentPage = 1;
+        render();
+      });
     });
+    window.addEventListener("townmart:categories-updated", render);
+    window.addEventListener("townmart:products-updated", render);
+    window.addEventListener("townmart:business-data-updated", render);
     window.addEventListener("storage", function (event) {
       if (event.key === stateKey) render();
     });
-    document
-      .getElementById("openProductDialogButton")
-      .addEventListener("click", openProductDialog);
-    document
-      .getElementById("cancelProductButton")
-      .addEventListener("click", function () {
-        productDialog.close();
-      });
-    document
-      .getElementById("closeProductDialogButton")
-      .addEventListener("click", function () {
-        productDialog.close();
-      });
-    document
-      .getElementById("resetProductPhotoButton")
-      .addEventListener("click", resetPhoto);
-    productForm.addEventListener("reset", function () {
-      window.setTimeout(resetPhoto, 0);
-      productFormMessage.textContent = "";
-    });
-    productPhotoInput.addEventListener("change", function () {
-      const file = productPhotoInput.files && productPhotoInput.files[0];
-      if (!file) return;
-      if (!file.type.startsWith("image/")) {
-        productFormMessage.textContent = "Choose an image file.";
-        resetPhoto();
-        return;
-      }
-      if (file.size > 1200000) {
-        productFormMessage.textContent = "Choose a photo smaller than 1.2 MB.";
-        resetPhoto();
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = function () {
-        // Compress the image to fit within Firestore's 1MB document limit.
-        adjustPhoto(String(reader.result || ""))
-          .then(function (adjusted) {
-            return adjusted ? compressImage(adjusted, 800, 0.7) : null;
-          }).then(function (compressed) {
-          if (!compressed) {
-            productSaving = false;
-            submitButton.disabled = false;
-            return;
-          }
-          photoData = compressed;
-          productPhotoPreview.src = photoData;
-          productPhotoPreview.hidden = false;
-          productPhotoHint.hidden = true;
-          productFormMessage.textContent = "";
-        });
-      };
-      reader.readAsDataURL(file);
-    });
-    productForm.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      if (productSaving) return;
-      productSaving = true;
-      const submitButton = productForm.querySelector('[type="submit"]');
-      submitButton.disabled = true;
-      const product = {
-        name: document.getElementById("productNameInput").value.trim(),
-        category: document.getElementById("productCategoryInput").value,
-        store: document.getElementById("productStoreInput").value,
-        quantity: Number(document.getElementById("productQuantityInput").value),
-        expiryDate: document.getElementById("productExpiryDateInput").value,
-        price: Number(document.getElementById("productPriceInput").value),
-        photo: photoData,
-        // New stock starts in Inventory. An admin can allocate units to
-        // Products / checkout when they are ready.
-        catalogListed: editingProductId
-          ? Boolean(read(keys.inventory, []).find((item) => item.id === editingProductId)?.catalogListed !== false)
-          : false,
-      };
-      if (
-        !product.name ||
-        !product.category ||
-        !product.store ||
-        !Number.isInteger(product.quantity) ||
-        product.quantity < 0 ||
-        !Number.isFinite(product.price) ||
-        product.price < 0
-      ) {
-        productSaving = false;
-        submitButton.disabled = false;
-        return;
-      }
-      if (product.quantity > 100000 || product.price > 1000000) {
-        productFormMessage.textContent =
-          "Use whole stock from 0 to 100,000 and a price from 0 to 1,000,000.";
-        productSaving = false;
-        submitButton.disabled = false;
-        return;
-      }
-      const wasEditing = Boolean(editingProductId);
-      if (!wasEditing && product.quantity > 0 && (!product.expiryDate || daysUntilDate(product.expiryDate) < 0)) {
-        productFormMessage.textContent = "Choose an expiry date today or later for the starting stock.";
-        productSaving = false;
-        submitButton.disabled = false;
-        return;
-      }
-      const actionText = wasEditing ? "Save these product changes?" : "Add this product to inventory?";
-      if (!window.confirm(actionText + "\n\n" + product.name + " · " + product.quantity + " units · " + moneyCents(Math.round(product.price * 100)))) {
-        productSaving = false;
-        submitButton.disabled = false;
-        return;
-      }
-      const result = await (wasEditing
-        ? editItem(editingProductId, product)
-        : addItem(product));
-      if (!result.ok) {
-        productFormMessage.textContent = result.error;
-        productSaving = false;
-        submitButton.disabled = false;
-        return;
-      }
-      productDialog.close();
-      editingProductId = "";
-      productSaving = false;
-      submitButton.disabled = false;
-      render();
-      notify(wasEditing ? "Product updated." : "Product added to Inventory. Move units to Products when they are ready for checkout.");
-    });
+
     function closeStockDialog() {
       addStockDialog.close();
       stockProductId = "";
       document.getElementById("stockQuantityInput").removeAttribute("max");
     }
-    document
-      .getElementById("closeAddStockButton")
-      .addEventListener("click", closeStockDialog);
-    document
-      .getElementById("cancelAddStockButton")
-      .addEventListener("click", closeStockDialog);
+    document.getElementById("closeAddStockButton")?.addEventListener("click", closeStockDialog);
+    document.getElementById("cancelAddStockButton")?.addEventListener("click", closeStockDialog);
+
     function closeMoveToInventoryDialog() {
       moveToInventoryDialog.close();
       moveProductId = "";
       document.getElementById("moveToInventoryQuantity").removeAttribute("max");
     }
-    document.getElementById("closeMoveToInventoryButton").addEventListener("click", closeMoveToInventoryDialog);
-    document.getElementById("cancelMoveToInventoryButton").addEventListener("click", closeMoveToInventoryDialog);
+    document.getElementById("closeMoveToInventoryButton")?.addEventListener("click", closeMoveToInventoryDialog);
+    document.getElementById("cancelMoveToInventoryButton")?.addEventListener("click", closeMoveToInventoryDialog);
+
     let movingToInventory = false;
-    moveToInventoryForm.addEventListener("submit", async function (event) {
+    moveToInventoryForm?.addEventListener("submit", async function (event) {
       event.preventDefault();
       if (movingToInventory) return;
       const quantity = Number(document.getElementById("moveToInventoryQuantity").value);
@@ -4119,20 +6355,40 @@
       }
       closeMoveToInventoryDialog();
       render();
-      notify(quantity + " units moved from Products to Inventory. " + checkoutAvailableQuantity(result.item) + " remain in Products.");
+      notify(quantity + " units moved from On Display to Inventory. " + checkoutAvailableQuantity(result.item) + " remain On Display.");
       submit.disabled = false;
     });
+
     let addingStock = false;
-    addStockForm.addEventListener("submit", async function (event) {
+    addStockForm?.addEventListener("submit", async function (event) {
       event.preventDefault();
       if (addingStock) return;
+      const quantityToAdd = Number(document.getElementById("stockQuantityInput").value);
+      const targetProduct = getItems(activeBusinessId()).find(function (item) { return item.id === stockProductId; });
+      const expiryVal = targetProduct && isOtherCategory(targetProduct.category)
+        ? ""
+        : document.getElementById("stockExpiryDateInput").value;
+      const lowStockVal = stockDirection === "IN" ? document.getElementById("stockLowStockInput")?.value : undefined;
+      if (targetProduct && stockDirection === "IN") {
+        const ok = await showConfirmModal({
+          eyebrow: "REVIEW STOCK DELIVERY",
+          title: "Confirm stock addition",
+          message: "Review the details below before adding this batch to inventory.",
+          confirmLabel: "Confirm & Add Stock",
+          details: [
+            { label: "Product", value: targetProduct.name },
+            { label: "Quantity to add", value: "+" + quantityToAdd + " units" },
+            { label: "New total stock", value: (Number(targetProduct.quantity || 0) + quantityToAdd) + " units" },
+            { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (targetProduct.lowStockThreshold ?? 5)) + " units" },
+            { label: "Expiry date", value: isOtherCategory(targetProduct.category) ? "No expiry (Other category)" : (expiryVal || "No expiry date set") },
+          ],
+        });
+        if (!ok) return;
+      }
       addingStock = true;
       const submitButton = addStockForm.querySelector('[type="submit"]');
       submitButton.disabled = true;
-      const quantityToAdd = Number(
-        document.getElementById("stockQuantityInput").value,
-      );
-      const result = await adjustStock(stockProductId, quantityToAdd, stockDirection, document.getElementById("stockExpiryDateInput").value);
+      const result = await adjustStock(stockProductId, quantityToAdd, stockDirection, expiryVal, lowStockVal);
       if (!result.ok) {
         notify(result.error);
         addingStock = false;
@@ -4142,18 +6398,21 @@
       const product = result.item;
       closeStockDialog();
       render();
-      notify((stockDirection === "OUT" ? "Removed " : "Put back ") + quantityToAdd + " units of " + product.name + ".");
+      notify((stockDirection === "OUT" ? "Removed " : "Added ") + quantityToAdd + " units of " + product.name + ".");
       addingStock = false;
       submitButton.disabled = false;
     });
-    selectAll.addEventListener("change", function () {
-      const products = read(keys.inventory, []);
+
+    selectAll?.addEventListener("change", function () {
+      const products = read(keys.inventory, []).filter(function (product) {
+        return product.catalogListed !== false;
+      });
       const query = search.value.trim().toLowerCase();
       const visible = products.filter(function (product) {
-        const isOut = Number(product.quantity || 0) === 0;
+        const isOut = checkoutAvailableQuantity(product) === 0;
         return (
           (!query ||
-            (product.name + " " + product.category + " " + product.store)
+            (product.name + " " + product.category + " " + (product.subCategory || ""))
               .toLowerCase()
               .includes(query)) &&
           (!category.value || product.category === category.value) &&
@@ -4166,7 +6425,8 @@
       });
       render();
     });
-    removeSelectedButton.addEventListener("click", function () {
+
+    removeSelectedButton?.addEventListener("click", function () {
       if (!selectedProducts.size) return;
       const chosen = read(keys.inventory, []).filter(function (product) {
         return selectedProducts.has(product.id);
@@ -4178,41 +6438,34 @@
         " your inventory? This action cannot be undone.";
       removeProductsDialog.showModal();
     });
-    document
-      .getElementById("cancelRemoveProducts")
-      .addEventListener("click", function () {
+    document.getElementById("cancelRemoveProducts")?.addEventListener("click", function () {
+      removeProductsDialog.close();
+    });
+    document.getElementById("confirmRemoveProducts")?.addEventListener("click", async function () {
+      if (!can(getCurrentUser()?.role, "product.delete")) {
+        notify("You don't have access to remove products.");
+        return;
+      }
+      const result = await removeItems(Array.from(selectedProducts));
+      if (!result.ok) {
+        notify(result.error);
+        return;
+      }
+      const chosen = result.removed;
+      if (!chosen.length) {
         removeProductsDialog.close();
-      });
-    document
-      .getElementById("confirmRemoveProducts")
-      .addEventListener("click", async function () {
-        if (!can(getCurrentUser()?.role, "product.delete")) {
-          notify("You don't have access to remove products.");
-          return;
-        }
-        const result = await removeItems(Array.from(selectedProducts));
-        if (!result.ok) {
-          notify(result.error);
-          return;
-        }
-        const chosen = result.removed;
-        if (!chosen.length) {
-          removeProductsDialog.close();
-          return;
-        }
-        selectedProducts.clear();
-        removeProductsDialog.close();
-        render();
-        notify(
-          chosen.length +
-            (chosen.length === 1 ? " product removed." : " products removed."),
-        );
-      });
+        return;
+      }
+      selectedProducts.clear();
+      removeProductsDialog.close();
+      render();
+      notify(
+        chosen.length +
+          (chosen.length === 1 ? " product removed." : " products removed."),
+      );
+    });
     updateSharedProfile();
-    setAvatar(
-      document.getElementById("productHeaderAvatar"),
-      currentAccountProfile(),
-    );
+    setAvatar(document.getElementById("productHeaderAvatar"), currentAccountProfile());
     window.addEventListener("townmart:products-updated", render);
     render();
   }
@@ -4221,12 +6474,78 @@
     const grid = document.getElementById("checkoutProductGrid");
     if (!grid) return;
     const search = document.getElementById("checkoutSearch");
-    const category = document.getElementById("checkoutCategory");
+    const shortcuts = document.getElementById("checkoutCategoryShortcuts");
+    const paginationBar = document.getElementById("checkoutPagination");
+    const cashInput = document.getElementById("checkoutCashReceived");
+    const changeRow = document.getElementById("checkoutChangeRow");
+    const changeLabel = document.getElementById("checkoutChangeLabel");
+    const changeAmount = document.getElementById("checkoutChangeAmount");
+    let selectedCategoryFilter = "";
+    let currentPage = 1;
+    let currentTotalCents = 0;
+    let checkoutSubmitting = false;
+    const PAGE_SIZE = 12;
     const cart = new Map();
+
+    function hasValidCashReceived() {
+      if (!cashInput) return true;
+      const raw = cashInput.value.trim();
+      if (raw === "") return false;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed >= 0;
+    }
+
+    function updateCompleteCheckoutState() {
+      const completeBtn = document.getElementById("completeCheckout");
+      if (completeBtn) {
+        completeBtn.disabled = checkoutSubmitting || !cart.size || !hasValidCashReceived();
+      }
+    }
+
+    function updateChangeDisplay() {
+      updateCompleteCheckoutState();
+      if (!changeAmount || !changeRow || !changeLabel) return;
+      const raw = cashInput ? cashInput.value.trim() : "";
+      if (!raw) {
+        changeLabel.textContent = "Change";
+        changeAmount.textContent = moneyCents(0);
+        changeRow.classList.remove("is-positive", "is-short");
+        return;
+      }
+      const receivedCents = Math.round(Number(raw) * 100);
+      if (!Number.isFinite(receivedCents) || receivedCents < 0) {
+        changeLabel.textContent = "Change";
+        changeAmount.textContent = moneyCents(0);
+        changeRow.classList.remove("is-positive", "is-short");
+        return;
+      }
+      const diff = receivedCents - currentTotalCents;
+      if (diff >= 0) {
+        changeLabel.textContent = "Change";
+        changeAmount.textContent = moneyCents(diff);
+        changeRow.classList.add("is-positive");
+        changeRow.classList.remove("is-short");
+      } else {
+        changeLabel.textContent = "Short by";
+        changeAmount.textContent = moneyCents(Math.abs(diff));
+        changeRow.classList.add("is-short");
+        changeRow.classList.remove("is-positive");
+      }
+    }
+
     function renderProducts() {
       const products = getItems(activeBusinessId()).filter(function (product) {
-        return product.catalogListed !== false;
+        return product.catalogListed !== false &&
+          (!product.businessId || product.businessId === activeBusinessId());
       });
+      if (selectedCategoryFilter && !products.some(function (p) { return p.category === selectedCategoryFilter; })) {
+        selectedCategoryFilter = "";
+      }
+      renderCategoryShortcuts(shortcuts, selectedCategoryFilter, function (cat) {
+        selectedCategoryFilter = cat;
+        currentPage = 1;
+        renderProducts();
+      }, products, { allowAddCategory: false, onlyPresentCategories: true });
       const available = products.filter(function (product) {
         return checkoutAvailableQuantity(product) > 0;
       });
@@ -4237,9 +6556,12 @@
             (product.name + " " + product.category)
               .toLowerCase()
               .includes(query)) &&
-          (!category.value || product.category === category.value)
+          (!selectedCategoryFilter || product.category === selectedCategoryFilter)
         );
       });
+      const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const pagedVisible = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
       document.getElementById("checkoutProductCount").textContent =
         available.length +
         (available.length === 1 ? " product available" : " products available");
@@ -4250,7 +6572,7 @@
             ? "No products match your search."
             : "All products are out of stock. Restock to continue.";
       grid.replaceChildren();
-      visible.forEach(function (product) {
+      pagedVisible.forEach(function (product) {
         const card = document.createElement("button");
         card.type = "button";
         const availableQuantity = checkoutAvailableQuantity(product);
@@ -4283,9 +6605,15 @@
         const add = document.createElement("span");
         add.className = "checkout-add-mark";
         add.textContent = cart.has(product.id)
-          ? "＋ " + cart.get(product.id)
-          : "＋ Add";
+          ? "✓ Added (" + cart.get(product.id).quantity + ")"
+          : "＋ Add to Cart";
         card.append(image, details, add);
+        if (outOfStock) {
+          const status = document.createElement("span");
+          status.className = "card-out-of-stock-overlay";
+          status.textContent = "OUT OF STOCK";
+          card.appendChild(status);
+        }
         card.addEventListener("click", function () {
           const line = cart.get(product.id) || { id: product.id, quantity: 0 };
           if (line.quantity < availableQuantity) line.quantity++;
@@ -4294,6 +6622,11 @@
           renderCart();
         });
         grid.appendChild(card);
+      });
+      renderPaginationBar(paginationBar, visible.length, currentPage, PAGE_SIZE, function (nextPage) {
+        currentPage = nextPage;
+        renderProducts();
+        grid.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     }
     function renderCart() {
@@ -4383,11 +6716,35 @@
           renderCart();
           renderProducts();
         });
+        const controlsStack = document.createElement("div");
+        controlsStack.className = "checkout-controls-stack";
         controls.append(minus, quantity, plus);
+        const quickRow = document.createElement("div");
+        quickRow.className = "checkout-quick-qty";
+        quickRow.setAttribute("role", "group");
+        quickRow.setAttribute("aria-label", "Quick quantity adjustments for " + product.name);
+        [-5, 5, 10].forEach(function (step) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "qty-quick-btn" + (step < 0 ? " is-deduct" : "");
+          btn.textContent = (step > 0 ? "+" : "") + step;
+          btn.disabled = step < 0
+            ? entry[1].quantity <= 1
+            : entry[1].quantity >= availableQuantity;
+          btn.addEventListener("click", function () {
+            const next = Math.min(availableQuantity, Math.max(1, entry[1].quantity + step));
+            if (next === entry[1].quantity) return;
+            entry[1].quantity = next;
+            renderCart();
+            renderProducts();
+          });
+          quickRow.appendChild(btn);
+        });
+        controlsStack.append(controls, quickRow);
         const amount = document.createElement("b");
         amount.className = "checkout-line-total";
         amount.textContent = moneyCents(lineTotal);
-        row.append(info, controls, amount);
+        row.append(info, controlsStack, amount);
         items.appendChild(row);
       });
       if (!cart.size) {
@@ -4397,36 +6754,71 @@
         items.appendChild(empty);
       }
       window.inventoryCartCount = count;
+      currentTotalCents = total;
       document.getElementById("checkoutTotal").textContent = moneyCents(total);
-      document.getElementById("completeCheckout").disabled = count === 0;
+      updateChangeDisplay();
     }
-    search.addEventListener("input", renderProducts);
-    category.addEventListener("change", renderProducts);
+    cashInput?.addEventListener("input", updateChangeDisplay);
+    document.querySelectorAll("[data-quick-cash]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!cashInput) return;
+        const val = btn.dataset.quickCash;
+        cashInput.value = val === "exact" ? (currentTotalCents / 100).toFixed(2) : String(val);
+        updateChangeDisplay();
+      });
+    });
+    search.addEventListener("input", function () { currentPage = 1; renderProducts(); });
+    window.addEventListener("townmart:categories-updated", renderProducts);
     window.addEventListener("townmart:products-updated", function () {
       renderProducts();
       renderCart();
     });
     document
       .getElementById("clearCheckout")
-      .addEventListener("click", function () {
+      .addEventListener("click", async function () {
+        if (!cart.size) return;
+        const ok = await showConfirmModal({
+          eyebrow: "CLEAR CHECKOUT",
+          title: "Clear current checkout?",
+          message: "All items in the current checkout list will be removed.",
+          confirmLabel: "Clear checkout",
+          danger: true,
+        });
+        if (!ok) return;
         cart.clear();
+        if (cashInput) cashInput.value = "";
         renderProducts();
         renderCart();
       });
-    let checkoutSubmitting = false;
     document
       .getElementById("completeCheckout")
       .addEventListener("click", async function () {
         if (checkoutSubmitting || !cart.size) return;
+        if (!hasValidCashReceived()) {
+          notify("Enter the money received (even 0) before confirming checkout.");
+          cashInput?.focus();
+          return;
+        }
         const cartLines = Array.from(cart.entries()).map(function (entry) {
           return { id: entry[0], quantity: entry[1].quantity };
         });
         const checkoutItems = getItems(activeBusinessId());
-        const cartTotal = cartLines.reduce(function (sum, line) {
+        let cartTotal = 0;
+        const summaryLines = cartLines.map(function (line) {
           const item = checkoutItems.find(function (product) { return product.id === line.id; });
-          return sum + (item ? (Number.isInteger(item.priceCents) ? item.priceCents : Math.round(Number(item.price || 0) * 100)) * line.quantity : 0);
-        }, 0);
-        if (!window.confirm("Complete this checkout?\n\n" + cart.size + " product type(s) · " + moneyCents(cartTotal))) return;
+          const unitCents = item
+            ? (Number.isInteger(item.priceCents) ? item.priceCents : Math.round(Number(item.price || 0) * 100))
+            : 0;
+          const lineTotalCents = unitCents * line.quantity;
+          cartTotal += lineTotalCents;
+          return {
+            name: item ? item.name : "Product",
+            quantity: line.quantity,
+            lineTotalCents: lineTotalCents,
+          };
+        });
+        const confirmed = await showCheckoutConfirmModal(summaryLines, cartTotal);
+        if (!confirmed) return;
         checkoutSubmitting = true;
         const button = document.getElementById("completeCheckout");
         button.disabled = true;
@@ -4438,6 +6830,7 @@
           return;
         }
         cart.clear();
+        if (cashInput) cashInput.value = "";
         renderProducts();
         renderCart();
         notify(
@@ -4552,12 +6945,17 @@
     const buttons = Array.from(
       document.querySelectorAll("[data-panel-target]"),
     );
+    const panelShell = document.querySelector(".admin-shell");
+    const panelMenuToggle = document.getElementById("panelMenuToggle");
+    const panelMenuBackdrop = document.getElementById("panelSidebarBackdrop");
     const accountsList = document.getElementById("accountList");
     const accountEmpty = document.getElementById("emptyAccounts");
     const requestList = document.getElementById("requestList");
     const requestEmpty = document.getElementById("emptyRequests");
     let remoteRequests = null;
     let ownerStaffSyncStarted = false;
+    let editingBusinessId = "";
+    let businessPhotoData = "";
     let seenInitialRequests = false;
     let lastPendingRequestIds = new Set();
     const accountDialog = document.getElementById("accountDialog");
@@ -4569,13 +6967,44 @@
       "profilePicturePreview",
     );
 
+    function closePanelMenu(returnFocus) {
+      if (!panelShell || !panelMenuToggle) return;
+      panelShell.classList.remove("sidebar-open");
+      panelMenuToggle.setAttribute("aria-expanded", "false");
+      panelMenuToggle.setAttribute("aria-label", "Open owner panel menu");
+      if (panelMenuBackdrop) panelMenuBackdrop.hidden = true;
+      if (returnFocus) panelMenuToggle.focus();
+    }
+
+    panelMenuToggle?.addEventListener("click", function () {
+      const isOpen = panelShell?.classList.toggle("sidebar-open") || false;
+      panelMenuToggle.setAttribute("aria-expanded", String(isOpen));
+      panelMenuToggle.setAttribute("aria-label", isOpen ? "Close owner panel menu" : "Open owner panel menu");
+      if (panelMenuBackdrop) panelMenuBackdrop.hidden = !isOpen;
+      if (isOpen) document.querySelector("#panelSidebar .admin-nav-button:not([hidden])")?.focus();
+    });
+    panelMenuBackdrop?.addEventListener("click", function () {
+      closePanelMenu(true);
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && panelShell?.classList.contains("sidebar-open")) {
+        closePanelMenu(true);
+      }
+    });
+
     function showView(viewId, updateHash) {
-      let target = document.getElementById(viewId) ? viewId : "accountsView";
+      const normalized = viewId === "accountsView" ? "settingsView" : viewId;
+      let target = document.getElementById(normalized) ? normalized : "reportsView";
       if (!["Admin", "Owner"].includes(getCurrentUser()?.role) && target !== "settingsView") target = "settingsView";
       views.forEach(function (view) {
         const active = view.id === target;
         view.hidden = !active;
+        view.classList.remove("view-entering");
         view.classList.toggle("active", active);
+        if (active) {
+          void view.offsetWidth;
+          view.classList.add("view-entering");
+        }
       });
       buttons.forEach(function (button) {
         const active = button.dataset.panelTarget === target;
@@ -4589,19 +7018,31 @@
         } catch (err) {
           console.error("Report render failed:", err);
         }
+      } else if (target === "historyView") {
+        try {
+          renderPanelHistory();
+        } catch (err) {
+          console.error("Panel history render failed:", err);
+        }
+      } else if (target === "businessesView") {
+        renderBusinessList();
       }
     }
     const isTeamAdmin = getCurrentUser()?.role === "Admin";
     const canManageWorkspace = ["Admin", "Owner"].includes(getCurrentUser()?.role);
-    ["panelAccountsNavButton", "panelRequestsNavButton", "panelReportsNavButton"].forEach(function (id) {
+    ["panelReportsNavButton", "panelRequestsNavButton", "panelBusinessesNavButton", "panelHistoryNavButton"].forEach(function (id) {
       const button = document.getElementById(id);
       if (button) button.hidden = !canManageWorkspace;
     });
+    const staffCard = document.getElementById("staffAccountsSettingsCard");
+    if (staffCard) staffCard.hidden = !canManageWorkspace;
     const ownerAccountCard = document.getElementById("businessOwnerAccountsCard");
     if (ownerAccountCard) ownerAccountCard.hidden = !isTeamAdmin;
     window.addEventListener("townmart:business-data-updated", function () {
       const reports = document.getElementById("reportsView");
       if (reports && !reports.hidden) renderReport();
+      const hist = document.getElementById("historyView");
+      if (hist && !hist.hidden) renderPanelHistory();
     });
 
     let reportPeriodOffset = 0;
@@ -4692,11 +7133,17 @@
       const rangeLabel = current
         ? "This " + periodName
         : formatDate(start) + " – " + formatDate(new Date(end.getTime() - 1));
-      document.getElementById("reportPeriodLabel").textContent = rangeLabel;
-      document.getElementById("salesPeriodCaption").textContent =
-        "Sales " + (current ? "this " + periodName : "for " + rangeLabel);
-      document.getElementById("salesPeriodPrevious").disabled = false;
-      document.getElementById("salesPeriodNext").disabled = current;
+      const reportPeriodLabelEl = document.getElementById("reportPeriodLabel");
+      if (reportPeriodLabelEl) reportPeriodLabelEl.textContent = rangeLabel;
+      const salesPeriodCaptionEl = document.getElementById("salesPeriodCaption");
+      if (salesPeriodCaptionEl) {
+        salesPeriodCaptionEl.textContent =
+          "Sales " + (current ? "this " + periodName : "for " + rangeLabel);
+      }
+      const prevBtn = document.getElementById("salesPeriodPrevious");
+      if (prevBtn) prevBtn.disabled = false;
+      const nextBtn = document.getElementById("salesPeriodNext");
+      if (nextBtn) nextBtn.disabled = current;
 
       const sales = allSales.filter(function (sale) {
         const date = new Date(
@@ -4735,19 +7182,59 @@
           );
         }),
       );
-      document.getElementById("reportTotalSales").textContent = moneyCents(
-        Math.round(totalSales * 100),
-      );
-      document.getElementById("reportTotalOrders").textContent = String(
-        orderIds.size,
-      );
-      document.getElementById("reportSummaryText").textContent = sales.length
-        ? "Average order value: " +
-          moneyCents(Math.round((totalSales / orderIds.size) * 100))
-        : "No checkout sales recorded for this period yet.";
+      const totalSalesEl = document.getElementById("reportTotalSales");
+      if (totalSalesEl) totalSalesEl.textContent = moneyCents(Math.round(totalSales * 100));
+      const totalOrdersEl = document.getElementById("reportTotalOrders");
+      if (totalOrdersEl) totalOrdersEl.textContent = String(orderIds.size);
+      const summaryTextEl = document.getElementById("reportSummaryText");
+      if (summaryTextEl) {
+        summaryTextEl.textContent = sales.length
+          ? "Average order value: " +
+            moneyCents(Math.round((totalSales / orderIds.size) * 100))
+          : "No checkout sales recorded for this period yet.";
+      }
 
+      const allBusinessSales = allSales.filter(function (sale) {
+        return !sale.businessId || sale.businessId === activeBusinessId();
+      });
+      const inventoryItems = read(keys.inventory, []);
+      const categoryByItemId = new Map();
+      const categoryByName = new Map();
+      inventoryItems.forEach(function (item) {
+        if (item.id) categoryByItemId.set(item.id, item.category || "Other");
+        if (item.name) categoryByName.set(String(item.name).toLowerCase(), item.category || "Other");
+      });
+
+      function filterSalesByRangeKey(sourceSales, rangeKey) {
+        const nowDate = new Date();
+        const todayStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+        return sourceSales.filter(function (sale) {
+          const ts = new Date(sale.timestamp || sale.date || sale.createdAt || sale.soldAt || "");
+          if (Number.isNaN(ts.getTime())) return false;
+          if (rangeKey === "all") return true;
+          if (rangeKey === "day") return ts >= todayStart;
+          if (rangeKey === "7" || rangeKey === "week") {
+            const start7 = new Date(todayStart);
+            start7.setDate(start7.getDate() - 6);
+            return ts >= start7;
+          }
+          if (rangeKey === "30") {
+            const start30 = new Date(todayStart);
+            start30.setDate(start30.getDate() - 29);
+            return ts >= start30;
+          }
+          if (rangeKey === "month") {
+            return ts.getFullYear() === nowDate.getFullYear() && ts.getMonth() === nowDate.getMonth();
+          }
+          return true;
+        });
+      }
+
+      const topRangeKey = document.getElementById("topSellingRange")?.value || "30";
+      const topCategoryFilter = document.getElementById("topSellingCategory")?.value || "";
+      const topFilteredSales = filterSalesByRangeKey(allBusinessSales, topRangeKey);
       const totals = new Map();
-      sales.forEach(function (sale) {
+      topFilteredSales.forEach(function (sale) {
         const saleItems = Array.isArray(sale.items)
           ? sale.items
           : [
@@ -4768,6 +7255,12 @@
           const name =
             line.nameSnapshot || line.productName || line.name || "Product";
           const id = line.itemId || line.productId || name;
+          const itemCategory =
+            line.category ||
+            categoryByItemId.get(id) ||
+            categoryByName.get(String(name).toLowerCase()) ||
+            "Other";
+          if (topCategoryFilter && itemCategory !== topCategoryFilter) return;
           const item = totals.get(id) || {
             id: id,
             name: name,
@@ -4785,22 +7278,25 @@
         return b.quantity - a.quantity || b.amount - a.amount;
       });
       const rows = document.getElementById("topSellingRows");
-      rows.replaceChildren();
-      ranked.slice(0, 8).forEach(function (product, index) {
-        const row = document.createElement("tr");
-        [
-          String(index + 1),
-          product.name,
-          String(product.quantity),
-          moneyCents(Math.round(product.amount * 100)),
-        ].forEach(function (value) {
-          const cell = document.createElement("td");
-          cell.textContent = value;
-          row.appendChild(cell);
+      if (rows) {
+        rows.replaceChildren();
+        ranked.slice(0, 8).forEach(function (product, index) {
+          const row = document.createElement("tr");
+          [
+            String(index + 1),
+            product.name,
+            String(product.quantity),
+            moneyCents(Math.round(product.amount * 100)),
+          ].forEach(function (value) {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.appendChild(cell);
+          });
+          rows.appendChild(row);
         });
-        rows.appendChild(row);
-      });
-      document.getElementById("topSellingEmpty").hidden = ranked.length > 0;
+      }
+      const topSellingEmptyEl = document.getElementById("topSellingEmpty");
+      if (topSellingEmptyEl) topSellingEmptyEl.hidden = ranked.length > 0;
 
       const bucketMap = new Map(
         buckets.map(function (bucket) {
@@ -4821,35 +7317,323 @@
         if (bucket) bucket.total += saleAmount(sale);
       });
       const chart = document.getElementById("salesChart");
-      chart.replaceChildren();
-      const max = Math.max(
-        1,
-        ...buckets.map(function (bucket) {
-          return bucket.total;
-        }),
-      );
-      buckets.forEach(function (bucket) {
-        const item = document.createElement("div");
-        item.className = "sales-chart-column";
-        const bar = document.createElement("span");
-        bar.className = "sales-chart-bar";
-        bar.style.height = bucket.total
-          ? Math.max(4, (bucket.total / max) * 125) + "px"
-          : "0px";
-        bar.title =
-          bucket.label + ": " + moneyCents(Math.round(bucket.total * 100));
-        const label = document.createElement("small");
-        label.textContent = bucket.label;
-        item.append(bar, label);
-        chart.appendChild(item);
-      });
-      document.getElementById("salesGraphEmpty").hidden = sales.length > 0;
+      if (chart) {
+        chart.replaceChildren();
+        const max = Math.max(
+          1,
+          ...buckets.map(function (bucket) {
+            return bucket.total;
+          }),
+        );
+        buckets.forEach(function (bucket) {
+          const item = document.createElement("div");
+          item.className = "sales-chart-column";
+          const bar = document.createElement("span");
+          bar.className = "sales-chart-bar";
+          bar.style.height = bucket.total
+            ? Math.max(4, (bucket.total / max) * 125) + "px"
+            : "0px";
+          bar.title =
+            bucket.label + ": " + moneyCents(Math.round(bucket.total * 100));
+          const label = document.createElement("small");
+          label.textContent = bucket.label;
+          item.append(bar, label);
+          chart.appendChild(item);
+        });
+      }
+      const salesGraphEmptyEl = document.getElementById("salesGraphEmpty");
+      if (salesGraphEmptyEl) salesGraphEmptyEl.hidden = sales.length > 0;
       try {
-        renderBestDay();
+        const briefRange = document.getElementById("executiveBriefRange")?.value || "day";
+        const briefSales = filterSalesByRangeKey(allBusinessSales, briefRange);
+        const briefTotalSales = briefSales.reduce(function (sum, sale) { return sum + saleAmount(sale); }, 0);
+        const briefOrderIds = new Set(briefSales.map(function (sale, idx) { return sale.orderId || sale.transactionId || sale.id || "s-" + idx; }));
+        const briefTotals = new Map();
+        briefSales.forEach(function (sale) {
+          const lines = Array.isArray(sale.items) ? sale.items : [];
+          lines.forEach(function (line) {
+            const name = line.nameSnapshot || line.productName || line.name || "Product";
+            const id = line.itemId || line.productId || name;
+            const entry = briefTotals.get(id) || { id: id, name: name, quantity: 0, amount: 0 };
+            entry.quantity += Number(line.qty || line.quantity || 1);
+            entry.amount += Number(line.subtotalCents) / 100 || Number(line.subtotal || line.total || 0);
+            briefTotals.set(id, entry);
+          });
+        });
+        const briefRanked = Array.from(briefTotals.values()).sort(function (a, b) {
+          return b.quantity - a.quantity || b.amount - a.amount;
+        });
+        const briefLabelMap = {
+          day: "Daily Report (Today)",
+          week: "Last 7 Days",
+          month: "Last 30 Days",
+          all: "All Time",
+        };
+        renderBusinessSummaryReport({
+          rangeLabel: briefLabelMap[briefRange] || "Daily Report (Today)",
+          totalSales: briefTotalSales,
+          orderCount: briefOrderIds.size,
+          ranked: briefRanked,
+        });
       } catch (err) {
-        console.error("Best-day render failed:", err);
+        console.error("Business summary report render failed:", err);
+      }
+      try {
+        renderDailyTopProductShare();
+      } catch (err) {
+        console.error("Daily top product share render failed:", err);
       }
     }
+
+    function renderDailyTopProductShare() {
+      const list = document.getElementById("dailyTopProductList");
+      const empty = document.getElementById("dailyTopProductEmpty");
+      const rangeSelect = document.getElementById("dailyShareRange");
+      if (!list) return;
+      const daysCount = Math.max(1, Number(rangeSelect ? rangeSelect.value : 7) || 7);
+      const allSales = read("townMartSales", []);
+      const manilaDay = function (date) {
+        return new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Manila",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(date));
+      };
+      const todayKey = manilaDay(new Date());
+      const start = new Date(todayKey + "T00:00:00");
+      start.setDate(start.getDate() - (daysCount - 1));
+
+      const dayEntries = [];
+      for (let i = daysCount - 1; i >= 0; i--) {
+        const d = new Date(start);
+        d.setDate(start.getDate() + i);
+        const key = localDateString(d);
+        const weekday = new Intl.DateTimeFormat("en", { weekday: "short" }).format(d);
+        const dateStr = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(d);
+        const daySales = allSales.filter(function (sale) {
+          const ts = sale.timestamp || sale.date || sale.createdAt || sale.soldAt;
+          if (!ts) return false;
+          const parsed = new Date(ts);
+          return !Number.isNaN(parsed.getTime()) && manilaDay(parsed) === key;
+        });
+        const byProduct = new Map();
+        let totalUnits = 0;
+        let totalRevenueCents = 0;
+        daySales.forEach(function (sale) {
+          const lines = Array.isArray(sale.items)
+            ? sale.items
+            : [{ itemId: sale.productId, nameSnapshot: sale.productName || sale.name || "Product", qty: sale.quantity || 1, subtotalCents: Math.round(Number(sale.total || sale.amount || 0) * 100) }];
+          lines.forEach(function (line) {
+            const name = line.nameSnapshot || line.productName || line.name || "Product";
+            const id = line.itemId || line.productId || name;
+            const qty = Number(line.qty || line.quantity || 0);
+            const rev = Number(line.subtotalCents || line.lineTotalCents || Math.round(Number(line.subtotal || line.total || 0) * 100));
+            if (qty <= 0) return;
+            const entry = byProduct.get(id) || { name: name, qty: 0, rev: 0 };
+            entry.qty += qty;
+            entry.rev += rev;
+            byProduct.set(id, entry);
+            totalUnits += qty;
+            totalRevenueCents += rev;
+          });
+        });
+        if (totalUnits > 0) {
+          const ranked = Array.from(byProduct.values()).sort(function (a, b) {
+            return b.qty - a.qty || b.rev - a.rev;
+          });
+          dayEntries.push({ key, weekday, dateStr, totalUnits, totalRevenueCents, ranked });
+        }
+      }
+
+      list.replaceChildren();
+      if (empty) empty.hidden = dayEntries.length > 0;
+      dayEntries.forEach(function (day) {
+        const top = day.ranked[0];
+        const pct = Math.round((top.qty / day.totalUnits) * 100);
+        const row = document.createElement("article");
+        row.className = "daily-share-row";
+
+        const dateCol = document.createElement("div");
+        dateCol.className = "daily-share-date";
+        const wd = document.createElement("strong");
+        wd.textContent = day.weekday;
+        const dt = document.createElement("small");
+        dt.textContent = day.dateStr;
+        dateCol.append(wd, dt);
+
+        const barCol = document.createElement("div");
+        barCol.className = "daily-share-main";
+
+        const topLine = document.createElement("div");
+        topLine.className = "daily-share-top-line";
+        const prodName = document.createElement("strong");
+        prodName.textContent = top.name;
+        const prodStats = document.createElement("span");
+        prodStats.textContent = pct + "% (" + top.qty + " of " + day.totalUnits + " units · " + moneyCents(top.rev) + ")";
+        topLine.append(prodName, prodStats);
+
+        const track = document.createElement("div");
+        track.className = "daily-share-track";
+        track.setAttribute("role", "progressbar");
+        track.setAttribute("aria-valuenow", String(pct));
+        track.setAttribute("aria-valuemin", "0");
+        track.setAttribute("aria-valuemax", "100");
+        const fill = document.createElement("div");
+        fill.className = "daily-share-fill";
+        fill.style.width = Math.max(6, pct) + "%";
+        track.appendChild(fill);
+
+        barCol.append(topLine, track);
+
+        if (day.ranked.length > 1) {
+          const others = document.createElement("div");
+          others.className = "daily-share-others";
+          day.ranked.slice(1, 5).forEach(function (other) {
+            const otherPct = Math.round((other.qty / day.totalUnits) * 100);
+            const chip = document.createElement("span");
+            chip.className = "daily-share-chip";
+            chip.textContent = other.name + " · " + otherPct + "% (" + other.qty + ")";
+            others.appendChild(chip);
+          });
+          if (day.ranked.length > 5) {
+            const more = document.createElement("span");
+            more.className = "daily-share-chip";
+            more.textContent = "+" + (day.ranked.length - 5) + " more";
+            others.appendChild(more);
+          }
+          barCol.appendChild(others);
+        }
+
+        row.append(dateCol, barCol);
+        list.appendChild(row);
+      });
+    }
+
+    document.getElementById("dailyShareRange")?.addEventListener("change", renderDailyTopProductShare);
+
+    function renderBusinessSummaryReport(metrics) {
+      const body = document.getElementById("businessSummaryBody");
+      const meta = document.getElementById("businessSummaryMeta");
+      if (!body) return;
+      const business = getActiveBusiness();
+      const items = read(keys.inventory, []).filter(function (item) {
+        return !item.businessId || item.businessId === activeBusinessId();
+      });
+      const requests = (remoteRequests || read("townMartRequests", [])).filter(function (req) {
+        return req.status === "pending";
+      });
+      const savedThreshold = Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
+      const totalItems = items.length;
+      const onDisplayCount = items.filter(function (item) {
+        return item.catalogListed !== false && checkoutAvailableQuantity(item) > 0;
+      }).length;
+      const outOfStockItems = items.filter(function (item) {
+        return Number(item.quantity || 0) === 0;
+      });
+      const lowStockItems = items.filter(function (item) {
+        const qty = Number(item.quantity || 0);
+        return qty > 0 && qty <= Number(item.lowStockThreshold ?? savedThreshold);
+      });
+      const expiringBatches = items.flatMap(function (item) {
+        return currentStockBatches(item).filter(function (batch) {
+          return Number(batch.quantity || 0) > 0 && batch.expiryDate &&
+            Number.isFinite(daysUntilDate(batch.expiryDate)) &&
+            daysUntilDate(batch.expiryDate) <= 14;
+        }).map(function (batch) {
+          return { name: item.name, days: daysUntilDate(batch.expiryDate), qty: batch.quantity };
+        });
+      }).sort(function (a, b) { return a.days - b.days; });
+
+      const totalSalesCents = Math.round(Number(metrics.totalSales || 0) * 100);
+      const avgOrderCents = metrics.orderCount > 0 ? Math.round(totalSalesCents / metrics.orderCount) : 0;
+      const topItem = metrics.ranked && metrics.ranked[0] ? metrics.ranked[0] : null;
+      const generatedAt = formatDateManila(new Date().toISOString());
+
+      if (meta) {
+        meta.textContent = business.name + " · Period: " + metrics.rangeLabel + " · Generated " + generatedAt;
+      }
+
+      const actions = [];
+      if (outOfStockItems.length) {
+        actions.push("Restock " + outOfStockItems.length + " out-of-stock item(s): " + outOfStockItems.slice(0, 3).map(function (i) { return i.name; }).join(", ") + (outOfStockItems.length > 3 ? " and others." : "."));
+      }
+      if (lowStockItems.length) {
+        actions.push("Replenish " + lowStockItems.length + " low-stock item(s) at or below reminder thresholds.");
+      }
+      if (expiringBatches.length) {
+        actions.push("Prioritize " + expiringBatches.length + " batch(es) expiring within 14 days, starting with " + expiringBatches[0].name + ".");
+      }
+      if (requests.length) {
+        actions.push("Review " + requests.length + " pending staff request(s) in the Requests tab.");
+      }
+      if (!actions.length) {
+        actions.push("Maintain current inventory levels and continue monitoring daily sales trends.");
+      }
+
+      body.replaceChildren();
+      const sections = [
+        {
+          heading: "1. Executive Summary",
+          paragraphs: [
+            metrics.orderCount > 0
+              ? business.name + " recorded " + moneyCents(totalSalesCents) + " in gross sales across " + metrics.orderCount + " completed order(s) during " + metrics.rangeLabel.toLowerCase() + ", averaging " + moneyCents(avgOrderCents) + " per order."
+              : business.name + " recorded no completed checkout sales during " + metrics.rangeLabel.toLowerCase() + ". Inventory currently tracks " + totalItems + " product(s), with " + onDisplayCount + " active On Display.",
+          ],
+        },
+        {
+          heading: "2. Key Performance Findings",
+          bullets: [
+            "Revenue & Volume: " + moneyCents(totalSalesCents) + " total sales from " + metrics.orderCount + " order(s) (AOV: " + moneyCents(avgOrderCents) + ").",
+            topItem
+              ? "Top-Performing Product: " + topItem.name + " led demand with " + topItem.quantity + " unit(s) sold (" + moneyCents(Math.round(topItem.amount * 100)) + ")."
+              : "Top-Performing Product: No product sales recorded for this period.",
+            "Catalog Coverage: " + onDisplayCount + " of " + totalItems + " catalog item(s) are currently available On Display for checkout.",
+          ],
+        },
+        {
+          heading: "3. Inventory & Operational Status",
+          bullets: [
+            "Stock Health: " + outOfStockItems.length + " out-of-stock item(s) and " + lowStockItems.length + " low-stock item(s).",
+            "Expiry Watch (14 Days): " + (expiringBatches.length ? expiringBatches.length + " batch(es) require attention." : "All tracked batches are within safe dates."),
+            "Team Requests: " + requests.length + " pending staff request(s) awaiting owner review.",
+          ],
+        },
+        {
+          heading: "4. Recommended Actions",
+          bullets: actions,
+        },
+      ];
+
+      sections.forEach(function (sec) {
+        const block = document.createElement("article");
+        block.className = "summary-report-section";
+        const h3 = document.createElement("h3");
+        h3.textContent = sec.heading;
+        block.appendChild(h3);
+        if (sec.paragraphs) {
+          sec.paragraphs.forEach(function (text) {
+            const p = document.createElement("p");
+            p.textContent = text;
+            block.appendChild(p);
+          });
+        }
+        if (sec.bullets) {
+          const ul = document.createElement("ul");
+          sec.bullets.forEach(function (text) {
+            const li = document.createElement("li");
+            li.textContent = text;
+            ul.appendChild(li);
+          });
+          block.appendChild(ul);
+        }
+        body.appendChild(block);
+      });
+    }
+
+    document.getElementById("printBusinessSummaryButton")?.addEventListener("click", function () {
+      window.print();
+    });
     function renderBestDay() {
       const allSales = read(keys.sales, []);
       const range = document.getElementById("bestDayRange");
@@ -5025,12 +7809,9 @@
       });
     }
 
-    document
-      .getElementById("bestDayRange")
-      .addEventListener("change", renderBestDay);
-    document
-      .getElementById("bestDayProduct")
-      .addEventListener("change", renderBestDay);
+    document.getElementById("topSellingRange")?.addEventListener("change", renderReport);
+    document.getElementById("topSellingCategory")?.addEventListener("change", renderReport);
+    document.getElementById("executiveBriefRange")?.addEventListener("change", renderReport);
     document
       .getElementById("refreshReportButton")
       .addEventListener("click", renderReport);
@@ -5102,7 +7883,9 @@
         email.textContent = account.email;
         const username = document.createElement("small");
         username.textContent = "@" + (account.username || "");
-        identity.append(name, email, username);
+        const created = document.createElement("small");
+        created.textContent = "Added " + (account.createdAt ? formatDateManila(account.createdAt) : "date unavailable");
+        identity.append(name, email, username, created);
         const role = document.createElement("span");
         role.className = "account-role";
         role.textContent = account.role;
@@ -5112,8 +7895,19 @@
         stateButton.textContent =
           account.active === false ? "Enable" : "Disable";
         stateButton.addEventListener("click", async function () {
+          const enabling = account.active === false;
+          const ok = await showConfirmModal({
+            eyebrow: "STAFF ACCOUNT",
+            title: (enabling ? "Enable " : "Disable ") + account.name + "?",
+            message: enabling
+              ? "This staff member will be able to sign in again."
+              : "This staff member will be blocked from signing in until re-enabled.",
+            confirmLabel: enabling ? "Enable account" : "Disable account",
+            danger: !enabling,
+          });
+          if (!ok) return;
           stateButton.disabled = true;
-          const result = await setAccountActive(account.id, account.active === false);
+          const result = await setAccountActive(account.id, enabling);
           stateButton.disabled = false;
           if (!result.ok) {
             notify(result.error);
@@ -5121,15 +7915,15 @@
           }
           renderAccounts();
           notify(
-            account.active === false ? "Account enabled." : "Account disabled.",
+            enabling ? "Account enabled." : "Account disabled.",
           );
         });
         const resetButton = document.createElement("button");
         resetButton.type = "button";
         resetButton.className = "button button-soft";
-        resetButton.textContent = account.uid && typeof window.sendAccountPasswordReset === "function" ? "Send reset email" : "Reset password";
+        resetButton.textContent = account.uid && typeof window.sendAccountPasswordReset === "function" && !window.townMartD1Ready ? "Send reset email" : "Reset password";
         resetButton.addEventListener("click", async function () {
-          if (account.uid && typeof window.sendAccountPasswordReset === "function") {
+          if (account.uid && typeof window.sendAccountPasswordReset === "function" && !window.townMartD1Ready) {
             resetButton.disabled = true;
             try {
               await window.sendAccountPasswordReset(account.email);
@@ -5141,7 +7935,7 @@
           }
           const nextPassword = window.prompt("Enter a new password (at least 8 characters):");
           if (nextPassword === null) return;
-          const result = resetStaffPassword(account.id, nextPassword);
+          const result = await resetStaffPassword(account.id, nextPassword);
           if (!result.ok) { notify(result.error); return; }
           notify("Password reset.");
         });
@@ -5181,88 +7975,163 @@
       if (!list) return;
       list.replaceChildren();
       const user = getCurrentUser();
-      Object.values(getState().businesses).filter(function (business) {
+      const businesses = Object.values(getState().businesses).filter(function (business) {
         return user?.role === "Admin" || (user?.businessIds || []).includes(business.id);
-      }).forEach(function (business) {
-        const row = document.createElement("div");
-        row.className = "business-setting-row";
-        const info = document.createElement("div");
+      });
+      businesses.forEach(function (business) {
+        const isActive = business.id === activeBusinessId();
+        const accentColor = /^#[0-9a-f]{6}$/i.test(business.accent || "") ? business.accent : "#e77c1f";
+        const card = document.createElement("article");
+        card.className = "business-card" + (isActive ? " is-active" : "");
+        card.style.setProperty("--card-accent", accentColor);
+
+        const head = document.createElement("div");
+        head.className = "business-card-head";
+        const photo = document.createElement(business.photo ? "img" : "div");
+        photo.className = "business-settings-avatar";
+        if (business.photo) {
+          photo.alt = business.name;
+          photo.src = business.photo;
+        } else {
+          photo.classList.add("is-empty");
+          photo.textContent = initials(business.name);
+          photo.style.background = accentColor;
+          photo.style.color = "#fff";
+        }
+        const identity = document.createElement("div");
+        identity.className = "business-card-identity";
+        const nameRow = document.createElement("div");
+        nameRow.className = "business-card-title-row";
         const name = document.createElement("strong");
         name.textContent = business.name;
+        nameRow.appendChild(name);
+        if (isActive) {
+          const badge = document.createElement("span");
+          badge.className = "business-active-badge";
+          badge.textContent = "Active";
+          nameRow.appendChild(badge);
+        }
         const date = document.createElement("small");
-        date.textContent = business.id === activeBusinessId()
-          ? "Default store · Created " +
-            new Intl.DateTimeFormat("en-US", {
-              timeZone: "Asia/Manila",
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }).format(new Date(business.createdAt))
-          : "Created " +
-          new Intl.DateTimeFormat("en-US", {
-            timeZone: "Asia/Manila",
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          }).format(new Date(business.createdAt));
-        info.append(name, date);
-        const rename = document.createElement("button");
-        rename.type = "button";
-        rename.className = "button button-soft";
-        rename.textContent = "Rename";
-        rename.addEventListener("click", async function () {
-          const value = window.prompt(
-            "Rename business (2–40 characters):",
-            business.name,
-          );
-          if (value === null) return;
-          const nextName = value.trim();
-          if (nextName.length < 2 || nextName.length > 40) {
-            notify("Business names must be 2 to 40 characters.");
-            return;
+        date.textContent = "Created " + new Intl.DateTimeFormat("en-US", {
+          timeZone: "Asia/Manila",
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }).format(new Date(business.createdAt));
+        identity.append(nameRow, date);
+        head.append(photo, identity);
+
+        const meta = document.createElement("div");
+        meta.className = "business-card-meta";
+        const itemCount = document.createElement("span");
+        const countNum = Array.isArray(business.items) ? business.items.length : 0;
+        itemCount.textContent = countNum + (countNum === 1 ? " product" : " products");
+        const accentWrap = document.createElement("label");
+        accentWrap.className = "business-color-label";
+        const accentText = document.createElement("span");
+        accentText.textContent = "Theme";
+        const accent = document.createElement("input");
+        accent.type = "color";
+        accent.className = "business-accent-picker";
+        accent.value = accentColor;
+        accent.setAttribute("aria-label", "Choose the workspace color for " + business.name);
+        accent.title = "Business color theme";
+        accent.addEventListener("change", async function () {
+          const previous = business.accent || "#e77c1f";
+          business.accent = accent.value;
+          persistState();
+          try {
+            if (typeof window.saveBusinessToFirestore === "function") await window.saveBusinessToFirestore(business);
+            if (business.id === activeBusinessId()) document.documentElement.style.setProperty("--brand-accent", business.accent);
+            card.style.setProperty("--card-accent", business.accent);
+            notify("Business color saved.");
+          } catch (error) {
+            business.accent = previous;
+            accent.value = previous;
+            persistState();
+            notify(error.message || "Could not save this business color.");
           }
-          if (
-            Object.values(getState().businesses).some(function (item) {
-              return (
-                item.id !== business.id &&
-                item.name.toLowerCase() === nextName.toLowerCase()
-              );
-            })
-          ) {
-            notify("That business name is already in use.");
-            return;
-          }
-          rename.disabled = true;
-          const result = await renameBusiness(business.id, nextName);
-          rename.disabled = false;
-          if (!result.ok) {
-            notify(result.error);
-            return;
-          }
-          renderBusinessList();
-          updateBusinessControls();
-          notify("Business renamed.");
         });
+        accentWrap.append(accentText, accent);
+        meta.append(itemCount, accentWrap);
+
+        const actions = document.createElement("div");
+        actions.className = "business-card-actions";
+
         const setDefault = document.createElement("button");
         setDefault.type = "button";
-        setDefault.className = "button button-soft";
-        setDefault.textContent = business.id === activeBusinessId()
-          ? "Default store"
-          : "Set as default";
-        setDefault.disabled = business.id === activeBusinessId();
+        setDefault.className = "button button-soft button-sm";
+        setDefault.textContent = isActive ? "Current workspace" : "Open workspace";
+        setDefault.disabled = isActive;
         setDefault.addEventListener("click", function () {
           memoryBusinessId = business.id;
           try {
             localStorage.setItem("inventoryActiveBusiness", business.id);
+            localStorage.setItem("inventorySwitchToast", "Switched to " + business.name);
           } catch (error) {
+            memoryToast = "Switched to " + business.name;
             persistTabFallback();
           }
-          updateBusinessControls();
-          renderBusinessList();
-          notify("Default store updated.");
+          location.reload();
         });
-        row.append(info, setDefault, rename);
-        list.appendChild(row);
+
+        const rename = document.createElement("button");
+        rename.type = "button";
+        rename.className = "button button-soft button-sm";
+        rename.textContent = "Edit";
+        rename.addEventListener("click", function () {
+          editingBusinessId = business.id;
+          businessPhotoData = business.photo || "";
+          document.getElementById("businessDialogHeading").textContent = "Edit business profile";
+          document.getElementById("businessNameInput").value = business.name || "";
+          document.getElementById("businessAccentInput").value = accentColor;
+          document.getElementById("businessPhotoInput").value = "";
+          const preview = document.getElementById("businessPhotoPreview");
+          const placeholder = document.getElementById("businessPhotoPlaceholder");
+          preview.hidden = !businessPhotoData;
+          preview.src = businessPhotoData;
+          placeholder.hidden = Boolean(businessPhotoData);
+          document.getElementById("businessFormError").textContent = "";
+          document.getElementById("saveBusinessButton").textContent = "Save changes";
+          document.getElementById("deleteBusinessButton").hidden = !can(getCurrentUser()?.role, "business.delete");
+          document.getElementById("businessDialog").showModal();
+        });
+
+        actions.append(setDefault, rename);
+
+        if (can(user?.role, "business.delete")) {
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "button button-remove button-sm";
+          removeBtn.textContent = "Remove";
+          removeBtn.addEventListener("click", async function () {
+            const confirmed = await showConfirmModal({
+              eyebrow: "REMOVE BUSINESS",
+              title: "Remove “" + business.name + "”?",
+              message: "This permanently removes its products, stock, checkout history, sales reports, staff requests, and settings. This action cannot be undone.",
+              confirmLabel: "Remove business",
+              danger: true,
+            });
+            if (!confirmed) return;
+            removeBtn.disabled = true;
+            const result = await deleteBusiness(business.id);
+            removeBtn.disabled = false;
+            if (!result.ok) {
+              notify(result.error);
+              return;
+            }
+            updateBusinessControls();
+            renderBusinessList();
+            renderAccountBusinessOptions();
+            renderBusinessOwners();
+            renderAccounts();
+            notify("Business removed permanently.");
+          });
+          actions.appendChild(removeBtn);
+        }
+
+        card.append(head, meta, actions);
+        list.appendChild(card);
       });
     }
     function renderBusinessOwners() {
@@ -5298,54 +8167,30 @@
       });
     }
     function updateBusinessControls() {
-      const state = getState();
-      document
-        .querySelectorAll(".business-switcher")
-        .forEach(function (select) {
-          const selected = activeBusinessId();
-          select.replaceChildren();
-          const user = getCurrentUser();
-          Object.values(state.businesses).filter(function (business) {
-            return user?.role === "Admin" || (user?.businessIds || []).includes(business.id);
-          }).forEach(function (business) {
-            const option = document.createElement("option");
-            option.value = business.id;
-            option.textContent = business.name + " ▼";
-            select.appendChild(option);
-          });
-          select.value = selected;
+      syncBusinessBranding();
+      const user = getCurrentUser();
+      if (user) {
+        document.querySelectorAll(".workspace-switcher").forEach(function (existing) {
+          const fresh = buildWorkspaceSwitcher(user);
+          existing.replaceWith(fresh);
         });
-      document
-        .querySelectorAll(".brand span:last-child")
-        .forEach(function (node) {
-          node.textContent = getActiveBusiness().name;
-        });
-      document.querySelectorAll(".brand-seal").forEach(function (node) {
-        node.style.backgroundColor = getActiveBusiness().accent || "";
-      });
-      const store = document.getElementById("productStoreInput");
-      if (store) {
-        store.replaceChildren();
-        const option = document.createElement("option");
-        option.value = getActiveBusiness().name;
-        option.textContent = getActiveBusiness().name;
-        store.appendChild(option);
       }
     }
 
     function refreshProfileForm() {
       const user = getCurrentUser();
       const profile = currentAccountProfile();
-      profileNameInput.value = user?.name || profile.name || "";
+      profileNameInput.value = profile.name || user?.name || "";
       profileEmailInput.value = user?.email || profile.email;
       profileEmailInput.readOnly = true;
-      profilePhoto = user?.photo || "";
+      profilePhoto = profile.photo || "";
       setAvatar(profilePhotoPreview, profile);
     }
 
     buttons.forEach(function (button) {
       button.addEventListener("click", function () {
         showView(button.dataset.panelTarget, true);
+        closePanelMenu(true);
       });
     });
     window.addEventListener("hashchange", function () {
@@ -5363,23 +8208,21 @@
       });
     function renderAccountBusinessOptions() {
       const container = document.getElementById("accountBusinessOptions");
+      if (!container) return;
       container.replaceChildren();
-      const currentUser = getCurrentUser();
-      Object.values(getState().businesses).filter(function (business) {
-        return currentUser?.role === "Admin" || (currentUser?.businessIds || []).includes(business.id);
-      }).forEach(function (business) {
-        const label = document.createElement("label");
-        label.className = "business-check-option";
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.name = "assignedBusiness";
-        checkbox.value = business.id;
-        checkbox.checked = business.id === activeBusinessId();
-        const text = document.createElement("span");
-        text.textContent = business.name;
-        label.append(checkbox, text);
-        container.appendChild(label);
-      });
+      const activeBiz = getActiveBusiness();
+      if (!activeBiz) return;
+      const label = document.createElement("label");
+      label.className = "business-check-option";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.name = "assignedBusiness";
+      checkbox.value = activeBiz.id;
+      checkbox.checked = true;
+      const text = document.createElement("span");
+      text.textContent = activeBiz.name;
+      label.append(checkbox, text);
+      container.appendChild(label);
     }
     function openAccountDialog() {
       document.getElementById("accountForm").reset();
@@ -5426,7 +8269,7 @@
         });
         const error = document.getElementById("accountFormError");
         error.textContent = "";
-        const accounts = read(keys.accounts, []);
+        const accounts = getState().users || [];
         if (!/^[^\s]{3,20}$/.test(username))
           error.textContent =
             "Username must be 3 to 20 characters with no spaces.";
@@ -5523,10 +8366,54 @@
       renderBusinessOwners();
       notify("Business owner account created. They can add more businesses in Settings.");
     });
+    const businessPhotoInput = document.getElementById("businessPhotoInput");
+    businessPhotoInput.addEventListener("change", function () {
+      const file = businessPhotoInput.files && businessPhotoInput.files[0];
+      if (!file) return;
+      const error = document.getElementById("businessFormError");
+      if (!file.type.startsWith("image/") || file.size > 5000000) {
+        error.textContent = "Choose an image smaller than 5 MB.";
+        businessPhotoInput.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = function () { error.textContent = "Could not read that image."; };
+      reader.onload = async function () {
+        const compressed = await compressImage(String(reader.result || ""), 640, 0.76);
+        if (compressed.length > 650000) {
+          error.textContent = "That image is too large. Choose a smaller picture.";
+          businessPhotoInput.value = "";
+          return;
+        }
+        businessPhotoData = compressed;
+        const preview = document.getElementById("businessPhotoPreview");
+        preview.src = businessPhotoData;
+        preview.hidden = false;
+        document.getElementById("businessPhotoPlaceholder").hidden = true;
+        error.textContent = "";
+      };
+      reader.readAsDataURL(file);
+    });
+    document.getElementById("removeBusinessPhotoButton").addEventListener("click", function () {
+      businessPhotoData = "";
+      businessPhotoInput.value = "";
+      document.getElementById("businessPhotoPreview").removeAttribute("src");
+      document.getElementById("businessPhotoPreview").hidden = true;
+      document.getElementById("businessPhotoPlaceholder").hidden = false;
+    });
     document
       .getElementById("addBusinessButton")
       .addEventListener("click", function () {
+        editingBusinessId = "";
+        businessPhotoData = "";
         document.getElementById("businessForm").reset();
+        document.getElementById("businessDialogHeading").textContent = "Add business";
+        document.getElementById("businessAccentInput").value = "#e77c1f";
+        document.getElementById("saveBusinessButton").textContent = "Add business";
+        document.getElementById("deleteBusinessButton").hidden = true;
+        document.getElementById("businessPhotoPreview").removeAttribute("src");
+        document.getElementById("businessPhotoPreview").hidden = true;
+        document.getElementById("businessPhotoPlaceholder").hidden = false;
         document.getElementById("businessFormError").textContent = "";
         document.getElementById("businessDialog").showModal();
       });
@@ -5540,6 +8427,38 @@
       .addEventListener("click", function () {
         document.getElementById("businessDialog").close();
       });
+    document.getElementById("deleteBusinessButton").addEventListener("click", async function () {
+      if (!editingBusinessId || this.disabled) return;
+      const business = getState().businesses[editingBusinessId];
+      if (!business) return;
+      const ok = await showConfirmModal({
+        eyebrow: "DELETE BUSINESS",
+        title: "Permanently delete “" + business.name + "”?",
+        message: "This permanently removes its products, stock, checkout and sales history, staff requests, preferences, and profile picture. This cannot be undone.",
+        confirmLabel: "Delete business",
+        danger: true,
+      });
+      if (!ok) return;
+      this.disabled = true;
+      const saveButton = document.getElementById("saveBusinessButton");
+      saveButton.disabled = true;
+      const result = await deleteBusiness(editingBusinessId);
+      this.disabled = false;
+      saveButton.disabled = false;
+      if (!result.ok) {
+        document.getElementById("businessFormError").textContent = result.error;
+        return;
+      }
+      editingBusinessId = "";
+      businessPhotoData = "";
+      document.getElementById("businessDialog").close();
+      updateBusinessControls();
+      renderBusinessList();
+      renderAccountBusinessOptions();
+      renderBusinessOwners();
+      if (typeof renderAccounts === "function") renderAccounts();
+      notify("Business deleted permanently.");
+    });
     document
       .getElementById("businessForm")
       .addEventListener("submit", async function (event) {
@@ -5554,7 +8473,7 @@
           error.textContent = "Business names must be 2 to 40 characters.";
         else if (
           Object.values(getState().businesses).some(function (business) {
-            return business.name.toLowerCase() === name.toLowerCase();
+            return business.id !== editingBusinessId && business.name.toLowerCase() === name.toLowerCase();
           })
         )
           error.textContent = "That business name is already in use.";
@@ -5562,23 +8481,59 @@
           button.disabled = false;
           return;
         }
-        const result = await createBusiness(
-          name,
-          document.getElementById("businessAccentInput").value,
-        );
+        const wasEditing = Boolean(editingBusinessId);
+        const existingBiz = wasEditing ? getState().businesses[editingBusinessId] : null;
+        const confirmed = await showConfirmModal({
+          eyebrow: wasEditing ? "UPDATE BUSINESS" : "ADD BUSINESS",
+          title: wasEditing ? "Save changes to “" + (existingBiz?.name || name) + "”?" : "Add new business “" + name + "”?",
+          message: wasEditing
+            ? "Any business name or accent changes will be applied across the entire system."
+            : "A new separate store workspace will be created for this business.",
+          confirmLabel: wasEditing ? "Save changes" : "Add business",
+        });
+        if (!confirmed) {
+          button.disabled = false;
+          return;
+        }
+        const result = editingBusinessId
+          ? await renameBusiness(editingBusinessId, name, businessPhotoData, document.getElementById("businessAccentInput").value)
+          : await createBusiness(name, document.getElementById("businessAccentInput").value, "", null, businessPhotoData);
         if (!result.ok) {
           error.textContent = result.error;
           button.disabled = false;
           return;
         }
         updateBusinessControls();
+        updateSharedProfile();
         renderBusinessList();
         renderAccountBusinessOptions();
         renderBusinessOwners();
+        if (editingBusinessId && editingBusinessId === activeBusinessId()) {
+          document.documentElement.style.setProperty("--brand-accent", getActiveBusiness().accent || "#e77c1f");
+          updateBusinessControls();
+          updateSharedProfile();
+        }
+        editingBusinessId = "";
+        businessPhotoData = "";
         button.disabled = false;
         document.getElementById("businessDialog").close();
-        notify("Business added.");
+        notify(wasEditing ? "Business profile saved across the system." : "Business added.");
       });
+    let showRequestHistory = false;
+    const toggleRequestHistoryBtn = document.getElementById("toggleRequestHistoryButton");
+    const requestsSubtitle = document.getElementById("requestsViewSubtitle");
+    toggleRequestHistoryBtn?.addEventListener("click", function () {
+      showRequestHistory = !showRequestHistory;
+      toggleRequestHistoryBtn.setAttribute("aria-pressed", String(showRequestHistory));
+      toggleRequestHistoryBtn.textContent = showRequestHistory ? "Pending Requests" : "Request History";
+      if (requestsSubtitle) {
+        requestsSubtitle.textContent = showRequestHistory
+          ? "Viewing resolved (approved and denied) staff requests."
+          : "Click any request preview to view details, approve, or deny.";
+      }
+      renderRequests();
+    });
+
     function renderRequests() {
       const input = document.getElementById("requestSearchInput");
       let requests = remoteRequests || read("townMartRequests", []);
@@ -5596,85 +8551,141 @@
       }
       const query = input.value.trim().toLowerCase();
       const matches = requests.filter(function (request) {
-        return (request.name + " " + request.product + " " + request.status)
+        const isPending = request.status === "pending";
+        if (showRequestHistory ? isPending : !isPending) return false;
+        return (request.name + " " + (request.type || "") + " " + request.product + " " + request.status)
           .toLowerCase()
           .includes(query);
       });
       requestList.replaceChildren();
       requestEmpty.hidden = matches.length > 0;
+      if (requestEmpty) {
+        const h2 = requestEmpty.querySelector("h2");
+        const p = requestEmpty.querySelector("p");
+        if (h2) h2.textContent = showRequestHistory ? "No request history yet" : "No pending requests";
+        if (p) p.textContent = showRequestHistory
+          ? "Approved and denied staff requests will appear here."
+          : "Staff requests appear here in the order they were sent.";
+      }
       matches.forEach(function (request) {
         const row = document.createElement("article");
-        row.className = "request-row";
+        row.className = "request-row request-preview-row";
+        row.setAttribute("tabindex", "0");
+        row.setAttribute("role", "button");
+        row.setAttribute("aria-label", "Open request from " + request.name);
+
+        const dateText = request.date && Number.isFinite(new Date(request.date).getTime())
+          ? new Date(request.date).toLocaleString()
+          : "Just now";
+        const previewWrap = document.createElement("div");
+        previewWrap.className = "request-preview-main";
         const header = document.createElement("div");
         header.className = "request-row-header";
         const name = document.createElement("strong");
         name.textContent = request.name;
+        const typeBadge = document.createElement("span");
+        typeBadge.className = "request-queue-number";
+        typeBadge.textContent = request.type || "Staff request";
         const date = document.createElement("time");
-        date.textContent = request.date && Number.isFinite(new Date(request.date).getTime())
-          ? new Date(request.date).toLocaleString()
-          : "Just now";
-        const queue = document.createElement("span");
-        queue.className = "request-queue-number";
-        queue.textContent = request.queueNumber ? "Request #" + request.queueNumber : "Staff request";
-        header.append(name, queue, date);
-        const body = document.createElement("div");
-        body.className = "request-row-body";
-        body.id = "requestDetails_" + request.id;
-        if (request.photo) {
-          body.classList.add("has-photo");
-          const photo = document.createElement("img");
-          photo.className = "request-photo-thumb";
-          photo.src = request.photo;
-          photo.alt = "Photo attached to request from " + request.name;
-          photo.loading = "lazy";
-          body.appendChild(photo);
-        }
-        const text = document.createElement("p");
-        text.textContent = request.type + ": " + request.product;
-        body.appendChild(text);
-        const actions = document.createElement("div");
-        actions.className = "request-actions";
-        const detailsToggle = document.createElement("button");
-        detailsToggle.type = "button";
-        detailsToggle.className = "button button-soft request-details-toggle";
-        detailsToggle.textContent = "Details";
-        detailsToggle.setAttribute("aria-expanded", "false");
-        detailsToggle.setAttribute("aria-controls", body.id);
-        detailsToggle.addEventListener("click", function () {
-          const expanded = row.classList.toggle("is-expanded");
-          detailsToggle.textContent = expanded ? "Hide" : "Details";
-          detailsToggle.setAttribute("aria-expanded", String(expanded));
-        });
-        actions.appendChild(detailsToggle);
-        if (request.status === "pending") ["Approve", "Deny"].forEach(function (label) {
-          const action = document.createElement("button");
-          action.type = "button";
-          action.className = "button " + (label === "Approve" ? "button-soft" : "button-cancel");
-          action.textContent = label;
-          action.addEventListener("click", async function () {
-            action.disabled = true;
-            const status = label === "Approve" ? "approved" : "denied";
-            try {
-              if (remoteRequests && typeof window.resolveRequestInFirestore === "function") {
-                await window.resolveRequestInFirestore(activeBusinessId(), request.id, status);
-              } else {
-                request.status = status;
-                request.resolvedAt = new Date().toISOString();
-                write("townMartRequests", requests.map(function (item) { return item.id === request.id ? request : item; }));
-                renderRequests();
-              }
-              notify(label === "Approve" ? "Request approved." : "Request denied.");
-            } catch (error) {
-              action.disabled = false;
-              notify(error.message || "Could not update the request. Refresh and try again.");
-            }
-          });
-          actions.appendChild(action);
-        });
+        date.textContent = dateText;
+        header.append(name, typeBadge, date);
+
+        const snippet = document.createElement("p");
+        snippet.className = "request-preview-snippet";
+        const fullText = String(request.product || "");
+        snippet.textContent = fullText.length > 96 ? fullText.slice(0, 96) + "…" : fullText;
+        previewWrap.append(header, snippet);
+
         const status = document.createElement("span");
-        status.className = "request-status-badge";
+        status.className = "request-status-badge status-" + String(request.status || "pending").toLowerCase();
         status.textContent = request.status === "pending" ? "Pending" : request.status;
-        row.append(header, body, status, actions);
+
+        const openRequestModal = function () {
+          const dialog = document.createElement("dialog");
+          dialog.className = "app-dialog request-detail-dialog";
+          const heading = document.createElement("div");
+          heading.className = "dialog-heading";
+          const title = document.createElement("h2");
+          title.textContent = (request.type || "Staff") + " request";
+          const close = document.createElement("button");
+          close.className = "dialog-close";
+          close.type = "button";
+          close.setAttribute("aria-label", "Close request details");
+          close.textContent = "×";
+          close.addEventListener("click", function () { dialog.close(); });
+          heading.append(title, close);
+          const sender = document.createElement("p");
+          sender.className = "request-detail-meta";
+          sender.textContent = request.name + " · " + dateText + " · " + String(request.status || "pending").toUpperCase();
+          const description = document.createElement("p");
+          description.className = "request-detail-description";
+          description.textContent = request.product;
+          dialog.append(heading, sender, description);
+          if (request.photo) {
+            const image = document.createElement("img");
+            image.className = "request-detail-photo";
+            image.src = request.photo;
+            image.alt = "Photo attached by " + request.name;
+            dialog.appendChild(image);
+          }
+          const modalActions = document.createElement("div");
+          modalActions.className = "dialog-actions";
+          if (request.status === "pending") {
+            ["Approve", "Deny"].forEach(function (label) {
+              const action = document.createElement("button");
+              action.type = "button";
+              action.className = "button " + (label === "Approve" ? "button-primary" : "button-remove solid-remove");
+              action.textContent = label;
+              action.addEventListener("click", async function () {
+                const ok = await showConfirmModal({
+                  eyebrow: "STAFF REQUEST",
+                  title: label + " request from " + request.name + "?",
+                  message: (request.type || "Request") + ": " + request.product,
+                  confirmLabel: label,
+                  danger: label === "Deny",
+                });
+                if (!ok) return;
+                action.disabled = true;
+                const nextStatus = label === "Approve" ? "approved" : "denied";
+                try {
+                  if (remoteRequests && typeof window.resolveRequestInFirestore === "function") {
+                    await window.resolveRequestInFirestore(activeBusinessId(), request.id, nextStatus);
+                  } else {
+                    request.status = nextStatus;
+                    request.resolvedAt = new Date().toISOString();
+                    write("townMartRequests", requests.map(function (item) { return item.id === request.id ? request : item; }));
+                    renderRequests();
+                  }
+                  dialog.close();
+                  notify(label === "Approve" ? "Request approved." : "Request denied.");
+                } catch (error) {
+                  action.disabled = false;
+                  notify(error.message || "Could not update the request. Refresh and try again.");
+                }
+              });
+              modalActions.appendChild(action);
+            });
+          }
+          const done = document.createElement("button");
+          done.className = "button button-soft";
+          done.type = "button";
+          done.textContent = "Close";
+          done.addEventListener("click", function () { dialog.close(); });
+          modalActions.appendChild(done);
+          dialog.appendChild(modalActions);
+          document.body.appendChild(dialog);
+          dialog.addEventListener("close", function () { dialog.remove(); });
+          dialog.showModal();
+        };
+
+        row.addEventListener("click", openRequestModal);
+        row.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openRequestModal();
+          }
+        });
+        row.append(previewWrap, status);
         requestList.appendChild(row);
       });
     }
@@ -5691,7 +8702,10 @@
         const pendingIds = new Set(pending.map(function (request) { return request.id; }));
         if (seenInitialRequests) {
           const arrived = pending.find(function (request) { return !lastPendingRequestIds.has(request.id); });
-          if (arrived) notify("New staff request from " + arrived.name + ".");
+          if (arrived) {
+            notify("New staff request from " + arrived.name + ".");
+            notifyBrowser("Town Mart · New staff request", arrived.name + " sent a " + (arrived.type || "store") + " request.");
+          }
         }
         seenInitialRequests = true;
         lastPendingRequestIds = pendingIds;
@@ -5715,7 +8729,9 @@
         reader.onload = function () {
           adjustPhoto(String(reader.result || "")).then(function (adjusted) {
             if (!adjusted) return;
-            profilePhoto = adjusted;
+            return compressImage(adjusted, 640, 0.68).then(function (compressed) { profilePhoto = compressed; });
+          }).then(function () {
+            if (!profilePhoto) return;
             const current = {
               name: profileNameInput.value || defaultProfile.name,
               photo: profilePhoto,
@@ -5740,11 +8756,25 @@
         return;
       }
       if (!currentUser) return;
+      const confirmed = await showConfirmModal({
+        eyebrow: "PROFILE SETTINGS",
+        title: "Save profile changes?",
+        message: "Update your display name and profile picture across your workspace.",
+        details: [{ label: "Display name", value: profile.name }],
+        confirmLabel: "Save changes",
+      });
+      if (!confirmed) return;
+      const status = document.getElementById("profileSaveMessage");
+      try {
+        saveLocalAccountProfile(currentUser, profile);
+      } catch (error) {
+        status.textContent = error.message || "Could not save the profile on this browser.";
+        return;
+      }
       currentUser.name = profile.name;
       currentUser.photo = profile.photo;
       persistState();
-      const status = document.getElementById("profileSaveMessage");
-      status.textContent = "Saved on this browser.";
+      status.textContent = "Saved on this browser for this account.";
       if (currentUser.uid && window.auth?.currentUser?.uid === currentUser.uid && typeof window.updateAuthAccountProfile === "function") {
         try {
           await window.updateAuthAccountProfile(currentUser.uid, { name: profile.name, photo: profile.photo });
@@ -5764,8 +8794,14 @@
     const compact = document.getElementById("compactCardsInput");
     const threshold = document.getElementById("lowStockThresholdInput");
     const themeMode = document.getElementById("themeModeInput");
+    const themeToggle = document.getElementById("themeModeToggle");
     themeMode.value = document.documentElement.dataset.theme || "light";
     themeMode.addEventListener("change", function () { setAppearance(themeMode.value); });
+    themeToggle?.addEventListener("click", function () {
+      themeMode.value = themeMode.value === "dark" ? "light" : "dark";
+      setAppearance(themeMode.value);
+    });
+    setAppearance(themeMode.value);
     compact.checked = Boolean(preferences.compactCards);
     threshold.value = String(preferences.lowStockThreshold);
     function savePreferences() {
@@ -5778,13 +8814,378 @@
     }
     compact.addEventListener("change", savePreferences);
     threshold.addEventListener("change", savePreferences);
+    document.getElementById("settingsShowPassword")?.addEventListener("change", function () {
+      const type = this.checked ? "text" : "password";
+      ["currentPasswordInput", "newPasswordInput", "confirmNewPasswordInput"].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.type = type;
+      });
+    });
+
+    const changePasswordDialog = document.getElementById("changePasswordDialog");
+    document.getElementById("openChangePasswordDialogButton")?.addEventListener("click", function () {
+      const formEl = document.getElementById("changePasswordForm");
+      formEl?.reset();
+      const msgEl = document.getElementById("changePasswordMessage");
+      if (msgEl) msgEl.textContent = "";
+      changePasswordDialog?.showModal();
+    });
+    document.getElementById("closeChangePasswordDialog")?.addEventListener("click", function () {
+      changePasswordDialog?.close();
+    });
+    document.getElementById("cancelChangePasswordButton")?.addEventListener("click", function () {
+      changePasswordDialog?.close();
+    });
+
+    document.getElementById("changePasswordForm")?.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const currentInput = document.getElementById("currentPasswordInput");
+      const newInput = document.getElementById("newPasswordInput");
+      const confirmInput = document.getElementById("confirmNewPasswordInput");
+      const msg = document.getElementById("changePasswordMessage");
+      const btn = document.getElementById("changePasswordButton");
+      if (msg) msg.textContent = "";
+      const currentPassword = currentInput ? currentInput.value : "";
+      const nextPassword = newInput ? newInput.value : "";
+      const confirmPassword = confirmInput ? confirmInput.value : "";
+      if (!currentPassword) {
+        if (msg) msg.textContent = "Enter your current password.";
+        return;
+      }
+      if (nextPassword.length < 8) {
+        if (msg) msg.textContent = "New password must be at least 8 characters.";
+        return;
+      }
+      if (nextPassword !== confirmPassword) {
+        if (msg) msg.textContent = "New passwords do not match.";
+        return;
+      }
+      if (nextPassword === currentPassword) {
+        if (msg) msg.textContent = "Choose a new password different from your current password.";
+        return;
+      }
+      const ok = await showConfirmModal({
+        eyebrow: "SECURITY",
+        title: "Change your password?",
+        message: "Are you sure you want to update your account password? You will need the new password for future sign-ins.",
+        confirmLabel: "Change password",
+      });
+      if (!ok) return;
+      const user = getCurrentUser();
+      if (!user) return;
+      if (btn) btn.disabled = true;
+      try {
+        if (typeof window.changeOwnAccountPassword === "function" && window.townMartD1Ready) {
+          await window.changeOwnAccountPassword(currentPassword, nextPassword);
+        } else if (user.uid && typeof window.resetAuthAccountPassword === "function" && window.townMartD1Ready) {
+          await window.resetAuthAccountPassword(user.uid, nextPassword);
+        }
+        const localRecord = getState().users.find(function (u) {
+          return u.id === user.id || (user.uid && u.uid === user.uid);
+        });
+        if (localRecord) {
+          localRecord.passwordHash = nextPassword;
+          persistState();
+        }
+        appendAction("PASSWORD_CHANGED", "Account password updated", user);
+        this.reset();
+        if (msg) msg.textContent = "Password changed successfully.";
+        notify("Password changed successfully.");
+        window.setTimeout(function () { changePasswordDialog?.close(); }, 900);
+      } catch (error) {
+        if (msg) msg.textContent = error.message || "Could not change password.";
+        notify(error.message || "Could not change password.");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById("downloadBackupButton")?.addEventListener("click", function () {
+      const business = getActiveBusiness();
+      const user = getCurrentUser();
+      const items = business.items || [];
+      const sales = business.sales || [];
+      const history = business.history || [];
+      const requests = business.requests || [];
+
+      function escXml(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      }
+      function buildSheet(sheetName, headers, rows) {
+        const headRow = "<Row>" + headers.map(function (h) {
+          return '<Cell ss:StyleID="Header"><Data ss:Type="String">' + escXml(h) + "</Data></Cell>";
+        }).join("") + "</Row>";
+        const dataRows = rows.map(function (row) {
+          return "<Row>" + row.map(function (cell) {
+            const isNum = typeof cell === "number" && Number.isFinite(cell);
+            return '<Cell><Data ss:Type="' + (isNum ? "Number" : "String") + '">' + escXml(cell) + "</Data></Cell>";
+          }).join("") + "</Row>";
+        }).join("");
+        return '<Worksheet ss:Name="' + escXml(sheetName) + '"><Table>' + headRow + dataRows + "</Table></Worksheet>";
+      }
+
+      const productRows = items.map(function (item, idx) {
+        const displayQty = checkoutAvailableQuantity(item);
+        const totalQty = Number(item.quantity || 0);
+        const invQty = Math.max(0, totalQty - displayQty);
+        const pricePhp = Number.isInteger(item.priceCents) ? item.priceCents / 100 : Number(item.price || 0);
+        const batches = currentStockBatches(item).filter(function (b) { return Number(b.quantity || 0) > 0 && b.expiryDate; });
+        const earliestExpiry = batches.length ? batches.map(function (b) { return b.expiryDate; }).sort()[0] : "None";
+        return [
+          item.code || "TM-" + String(idx + 1).padStart(3, "0"),
+          item.name || "",
+          item.category || "Other",
+          item.subCategory || "",
+          Number(pricePhp.toFixed(2)),
+          totalQty,
+          displayQty,
+          invQty,
+          Number(item.lowStockThreshold ?? 5),
+          earliestExpiry,
+        ];
+      });
+
+      const saleRows = sales.map(function (sale) {
+        const totalPhp = Number.isInteger(sale.totalCents)
+          ? sale.totalCents / 100
+          : Number(sale.total || sale.amount || 0);
+        const itemSummary = (sale.items || []).map(function (line) {
+          return (line.nameSnapshot || line.name || "Product") + " x" + Number(line.qty || line.quantity || 1);
+        }).join(", ");
+        return [
+          sale.id || "",
+          sale.timestamp ? formatDateManila(sale.timestamp) : "",
+          sale.userName || "",
+          sale.role || "",
+          itemSummary,
+          Number(totalPhp.toFixed(2)),
+        ];
+      });
+
+      const historyRows = history.map(function (entry) {
+        return [
+          entry.timestamp ? formatDateManila(entry.timestamp) : "",
+          entry.userName || "",
+          entry.role || "",
+          entry.action || "",
+          entry.details || "",
+        ];
+      });
+
+      const requestRows = requests.map(function (req) {
+        return [
+          req.date ? formatDateManila(req.date) : "",
+          req.name || req.userName || "",
+          req.type || "",
+          req.product || "",
+          req.status || "pending",
+        ];
+      });
+
+      const workbook =
+        '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<?mso-application progid="Excel.Sheet"?>\n' +
+        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ' +
+        'xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+        'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
+        'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
+        '<Styles><Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#E77C1F" ss:Pattern="Solid"/></Style></Styles>\n' +
+        buildSheet("Products", ["Code", "Product Name", "Category", "Sub-Category", "Price (PHP)", "Total Stock", "On Display", "In Inventory", "Low Stock Level", "Earliest Expiry"], productRows) + "\n" +
+        buildSheet("Sales", ["Sale ID", "Date", "Cashier", "Role", "Items Sold", "Total (PHP)"], saleRows) + "\n" +
+        buildSheet("Activity History", ["Date", "User", "Role", "Action", "Details"], historyRows) + "\n" +
+        buildSheet("Requests", ["Date", "Staff", "Type", "Details", "Status"], requestRows) + "\n" +
+        "</Workbook>";
+
+      const blob = new Blob([workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const slug = (business.name || "store").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "store";
+      link.href = url;
+      link.download = slug + "-backup-" + localDateString() + ".xls";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      appendAction("BACKUP_DOWNLOADED", "Store data Excel backup downloaded", user);
+      notify("Excel backup downloaded for " + business.name + ".");
+    });
+
+    let panelHistoryLimit = 25;
+    let panelHistoryFiltered = [];
+    function renderPanelHistory() {
+      const list = document.getElementById("panelHistoryList");
+      if (!list) return;
+      const empty = document.getElementById("panelEmptyHistory");
+      const from = document.getElementById("panelHistoryDateFrom");
+      const to = document.getElementById("panelHistoryDateTo");
+      const actionFilter = document.getElementById("panelHistoryTypeSelect");
+      const userFilter = document.getElementById("panelHistoryUserFilter");
+      const search = document.getElementById("panelHistorySearchInput");
+      const more = document.getElementById("panelHistoryLoadMore");
+      const dayInManila = function (value) {
+        return new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Manila",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(value));
+      };
+      const history = read(keys.history, []);
+      const sales = read(keys.sales, []);
+      const checkoutRows = sales.map(function (sale) {
+        const entry = history.find(function (item) { return item.saleId === sale.id; });
+        return entry || {
+          id: "sale-" + sale.id,
+          saleId: sale.id,
+          businessId: sale.businessId,
+          userName: sale.userName,
+          role: sale.role,
+          action: "CHECKOUT",
+          timestamp: sale.timestamp,
+          details: (sale.items || []).map(function (item) {
+            return (item.nameSnapshot || item.name || "Product") + " × " + item.qty;
+          }).join(", ") + " · " + moneyCents(sale.totalCents || Math.round(Number(sale.total || 0) * 100)),
+        };
+      });
+      const all = history.concat(checkoutRows.filter(function (saleRow) {
+        return !history.some(function (entry) {
+          return entry.saleId === saleRow.saleId ||
+            (entry.action === "CHECKOUT" && entry.timestamp === saleRow.timestamp);
+        });
+      }))
+        .filter(function (entry) { return !entry.businessId || entry.businessId === activeBusinessId(); })
+        .sort(function (a, b) { return new Date(b.timestamp || b.date) - new Date(a.timestamp || a.date); });
+
+      const actions = Array.from(new Set(all.map(function (entry) {
+        return entry.action || (entry.type === "added" ? "STOCK_ADDED" : "PRODUCT_DELETED");
+      }))).sort();
+      const prevAction = actionFilter.value;
+      actionFilter.replaceChildren();
+      const allActOpt = document.createElement("option");
+      allActOpt.value = "";
+      allActOpt.textContent = "All actions";
+      actionFilter.appendChild(allActOpt);
+      actions.forEach(function (act) {
+        const opt = document.createElement("option");
+        opt.value = act;
+        opt.textContent = act.replaceAll("_", " ");
+        actionFilter.appendChild(opt);
+      });
+      actionFilter.value = actions.includes(prevAction) ? prevAction : "";
+
+      const users = Array.from(new Set(all.map(function (entry) {
+        return entry.userName || entry.actor || "Admin";
+      }))).sort();
+      const prevUser = userFilter.value;
+      userFilter.replaceChildren();
+      const allUserOpt = document.createElement("option");
+      allUserOpt.value = "";
+      allUserOpt.textContent = "All users";
+      userFilter.appendChild(allUserOpt);
+      users.forEach(function (u) {
+        const opt = document.createElement("option");
+        opt.value = u;
+        opt.textContent = u;
+        userFilter.appendChild(opt);
+      });
+      userFilter.value = users.includes(prevUser) ? prevUser : "";
+
+      const query = (search.value || "").trim().toLowerCase();
+      const filtered = all.filter(function (entry) {
+        const ts = entry.timestamp || entry.date;
+        const date = ts && Number.isFinite(new Date(ts).getTime()) ? dayInManila(ts) : "";
+        const act = entry.action || (entry.type === "added" ? "STOCK_ADDED" : "PRODUCT_DELETED");
+        const u = entry.userName || entry.actor || "Admin";
+        const details = entry.details || entry.name || "Inventory updated";
+        return (!from.value || date >= from.value) &&
+          (!to.value || date <= to.value) &&
+          (!actionFilter.value || act === actionFilter.value) &&
+          (!userFilter.value || u === userFilter.value) &&
+          (!query || (act + " " + u + " " + details).toLowerCase().includes(query));
+      });
+      panelHistoryFiltered = filtered;
+      const visible = filtered.slice(0, panelHistoryLimit);
+      list.replaceChildren();
+      visible.forEach(function (entry) {
+        const row = document.createElement("article");
+        row.className = "history-row";
+        const badge = document.createElement("span");
+        badge.className = "history-product-badge";
+        badge.textContent = entry.action === "CHECKOUT" ? "₱" : entry.action === "STOCK_ADDED" || entry.type === "added" ? "+" : entry.action === "STOCK_DEDUCTED" ? "−" : "•";
+        const detail = document.createElement("div");
+        detail.className = "history-product-name";
+        const title = document.createElement("strong");
+        title.textContent = (entry.action || entry.type || "Activity").replaceAll("_", " ");
+        const subtitle = document.createElement("small");
+        subtitle.textContent = (entry.userName || entry.actor || "Admin") + " · " + (entry.details || entry.name || "Inventory updated");
+        detail.append(title, subtitle);
+        const time = document.createElement("time");
+        time.className = "history-date";
+        time.textContent = entry.timestamp || entry.date ? formatDateManila(entry.timestamp || entry.date) : "";
+        row.append(badge, detail, time);
+        list.appendChild(row);
+      });
+      if (empty) empty.hidden = visible.length > 0;
+      if (more) more.hidden = filtered.length <= panelHistoryLimit;
+    }
+
+    ["panelHistorySearchInput", "panelHistoryUserFilter", "panelHistoryTypeSelect", "panelHistoryDateFrom", "panelHistoryDateTo"].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener(id === "panelHistorySearchInput" ? "input" : "change", function () {
+        panelHistoryLimit = 25;
+        renderPanelHistory();
+      });
+    });
+    document.getElementById("panelHistoryLoadMore")?.addEventListener("click", function () {
+      panelHistoryLimit += 25;
+      renderPanelHistory();
+    });
+    document.getElementById("panelHistoryDownloadButton")?.addEventListener("click", function () {
+      const rows = [["Date", "Action", "User", "Details"]].concat(
+        panelHistoryFiltered.map(function (entry) {
+          return [
+            entry.timestamp || entry.date ? formatDateManila(entry.timestamp || entry.date) : "",
+            (entry.action || entry.type || "Activity").replaceAll("_", " "),
+            entry.userName || entry.actor || "Admin",
+            entry.details || entry.name || "",
+          ];
+        }),
+      );
+      const csv = rows.map(function (cols) {
+        return cols.map(function (val) { return '"' + String(val || "").replaceAll('"', '""') + '"'; }).join(",");
+      }).join("\r\n");
+      const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = (getActiveBusiness().name || "store").toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-history-" + localDateString() + ".csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      notify("History exported.");
+    });
+
     document.querySelectorAll("[data-clear-business-data]").forEach(function (button) {
       button.addEventListener("click", async function () {
         const kind = button.dataset.clearBusinessData;
         const business = getActiveBusiness();
         const labels = { products: "product and stock movement", history: "history", reports: "sales and report", requests: "request", all: "all product, stock, history, sales, and request" };
         const label = labels[kind];
-        if (!label || !window.confirm("Clear " + label + " data for " + business.name + "? This cannot be undone.")) return;
+        if (!label) return;
+        const ok = await showConfirmModal({
+          eyebrow: kind === "all" ? "RESET BUSINESS DATA" : "CLEAR DATA",
+          title: (kind === "all" ? "Reset all data for " : "Clear " + label + " data for ") + business.name + "?",
+          message: "This action permanently removes the selected records for " + business.name + " and cannot be undone.",
+          confirmLabel: kind === "all" ? "Reset data" : "Clear data",
+          danger: true,
+        });
+        if (!ok) return;
         button.disabled = true;
         try {
           if (window.auth?.currentUser && typeof window.clearBusinessDataFromFirestore === "function") {
@@ -5815,12 +9216,206 @@
       .getElementById("requestSearchInput")
       .dispatchEvent(new Event("input"));
     renderBusinessOwners();
-    showView(location.hash.slice(1) || (isTeamAdmin ? "accountsView" : "settingsView"), false);
+    showView(location.hash.slice(1) || (canManageWorkspace ? "reportsView" : "settingsView"), false);
+  }
+
+  function initStaffRequestNotifications(user) {
+    if (!user || ["Admin", "Owner"].includes(user.role)) return;
+    const seenKey = "townMartStaffReqSeen_" + (user.uid || user.id || user.username);
+    function loadSeen() {
+      try { return JSON.parse(localStorage.getItem(seenKey) || "{}"); } catch { return {}; }
+    }
+    function saveSeen(map) {
+      try { localStorage.setItem(seenKey, JSON.stringify(map)); } catch { /* ignore */ }
+    }
+    function isOwnRequest(req) {
+      const uid = String(user.uid || user.id || "");
+      const uname = String(user.name || user.username || "").toLowerCase();
+      return (uid && String(req.userId || "") === uid) ||
+        (uname && String(req.name || req.userName || "").toLowerCase() === uname);
+    }
+    function renderStaffRequests(allRequests) {
+      const own = (allRequests || []).filter(isOwnRequest).sort(function (a, b) {
+        return new Date(b.date || b.createdAt || 0) - new Date(a.date || a.createdAt || 0);
+      });
+      const seen = loadSeen();
+      const newlyResolved = [];
+      own.forEach(function (req) {
+        const status = String(req.status || "pending").toLowerCase();
+        const prev = seen[req.id];
+        if ((status === "approved" || status === "denied") && prev !== status) {
+          newlyResolved.push(req);
+        }
+        seen[req.id] = status;
+      });
+      saveSeen(seen);
+
+      const banner = document.getElementById("staffRequestNotificationBanner");
+      if (newlyResolved.length) {
+        const latest = newlyResolved[0];
+        const label = latest.status === "approved" ? "APPROVED" : "DENIED";
+        const msg = "Request " + label + ": " + (latest.type || "Stock request") + " — " + (latest.product || "");
+        notify(msg);
+        if (banner) {
+          banner.textContent = msg;
+          banner.className = "staff-request-notification-banner is-" + latest.status;
+          banner.hidden = false;
+        }
+      }
+
+      const listEl = document.getElementById("staffMyRequestsList");
+      const emptyEl = document.getElementById("staffMyRequestsEmpty");
+      if (listEl) {
+        listEl.replaceChildren();
+        if (emptyEl) emptyEl.hidden = own.length > 0;
+        own.slice(0, 20).forEach(function (req) {
+          const row = document.createElement("article");
+          row.className = "staff-my-request-row";
+          const copy = document.createElement("div");
+          const title = document.createElement("strong");
+          title.textContent = req.type || "Stock request";
+          const detail = document.createElement("p");
+          detail.textContent = req.product || "";
+          const when = document.createElement("small");
+          when.textContent = req.date && Number.isFinite(new Date(req.date).getTime())
+            ? new Date(req.date).toLocaleString()
+            : "Just now";
+          copy.append(title, detail, when);
+          const badge = document.createElement("span");
+          const statusVal = String(req.status || "pending").toLowerCase();
+          badge.className = "request-status-badge status-" + statusVal;
+          badge.textContent = statusVal === "approved" ? "Approved" : statusVal === "denied" ? "Denied" : "Pending";
+          row.append(copy, badge);
+          listEl.appendChild(row);
+        });
+      }
+    }
+
+    renderStaffRequests(read("townMartRequests", []));
+    if (typeof window.subscribeRequestsFromFirestore === "function") {
+      window.subscribeRequestsFromFirestore(
+        activeBusinessId(),
+        function (requests) {
+          const business = getState().businesses[activeBusinessId()];
+          if (business) { business.requests = requests; persistState(); }
+          renderStaffRequests(requests);
+        },
+        function () {},
+      );
+    }
+  }
+
+  function initStaffSettings() {
+    if (document.body.dataset.page !== "staff-settings") return;
+    const user = getCurrentUser();
+    if (!user) return;
+    const nameInput = document.getElementById("staffDisplayNameInput");
+    const emailInput = document.getElementById("staffEmailInput");
+    const photoInput = document.getElementById("staffProfilePictureInput");
+    const preview = document.getElementById("staffProfilePicturePreview");
+    const saveBtn = document.getElementById("saveStaffSettingsButton");
+    const msg = document.getElementById("staffProfileSaveMessage");
+    let nextPhoto = user.photo || "";
+
+    function renderPreview() {
+      if (!preview) return;
+      preview.replaceChildren();
+      if (nextPhoto) {
+        const img = document.createElement("img");
+        img.src = nextPhoto;
+        img.alt = user.name || "Staff";
+        preview.appendChild(img);
+      } else {
+        preview.textContent = (user.name || user.username || "S").trim().charAt(0).toUpperCase() || "S";
+      }
+    }
+
+    if (nameInput) nameInput.value = user.name || user.username || "";
+    if (emailInput) emailInput.value = user.email || "";
+    renderPreview();
+
+    photoInput?.addEventListener("change", function () {
+      const file = photoInput.files && photoInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function () {
+        compressImage(String(reader.result || ""), 400, 0.72).then(function (dataUrl) {
+          nextPhoto = dataUrl;
+          renderPreview();
+        }).catch(function () { notify("Could not process that image."); });
+      };
+      reader.readAsDataURL(file);
+    });
+
+    saveBtn?.addEventListener("click", async function () {
+      const nextName = (nameInput?.value || "").trim();
+      if (!nextName) {
+        if (msg) msg.textContent = "Enter a display name.";
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        if (typeof window.updateAuthAccountProfile === "function" && window.townMartD1Ready) {
+          await window.updateAuthAccountProfile(user.uid || user.id, { name: nextName, photo: nextPhoto });
+        }
+        user.name = nextName;
+        user.photo = nextPhoto;
+        persistState();
+        updateSharedProfile();
+        if (msg) msg.textContent = "Profile updated.";
+        notify("Staff profile updated.");
+      } catch (error) {
+        if (msg) msg.textContent = error.message || "Could not save profile.";
+        notify(error.message || "Could not save profile.");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  function initQuickQuantityButtons() {
+    const targetIds = [
+      "inventoryAddStockQuantity",
+      "moveToProductsQuantity",
+      "productQuantityInput",
+      "stockQuantityInput",
+      "moveToInventoryQuantity",
+      "staffStockMovementQuantity",
+    ];
+    targetIds.forEach(function (id) {
+      const input = document.getElementById(id);
+      if (!input || input.dataset.quickQtyBound === "1") return;
+      input.dataset.quickQtyBound = "1";
+      const bar = document.createElement("div");
+      bar.className = "qty-quick-bar";
+      bar.setAttribute("role", "group");
+      bar.setAttribute("aria-label", "Quick quantity buttons");
+      [-5, -1, 1, 5, 10].forEach(function (delta) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "qty-quick-btn" + (delta < 0 ? " is-deduct" : "");
+        btn.textContent = (delta > 0 ? "+" : "") + delta;
+        btn.addEventListener("click", function () {
+          const minAttr = input.getAttribute("min");
+          const maxAttr = input.getAttribute("max");
+          const minVal = minAttr !== null && minAttr !== "" && Number.isFinite(Number(minAttr)) ? Number(minAttr) : 0;
+          const maxVal = maxAttr !== null && maxAttr !== "" && Number.isFinite(Number(maxAttr)) ? Number(maxAttr) : 100000;
+          const current = Number(input.value);
+          const base = Number.isFinite(current) ? current : minVal;
+          const next = Math.min(maxVal, Math.max(minVal, Math.round(base + delta)));
+          input.value = String(next);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        bar.appendChild(btn);
+      });
+      input.insertAdjacentElement("afterend", bar);
+    });
   }
 
   function bootApplication() {
-  const pageName = location.pathname.split("/").pop().toLowerCase();
-  if (pageName === "owner.html") {
+  const pageName = location.pathname.split("/").pop().toLowerCase().replace(/\.html$/, "");
+  if (pageName === "owner") {
     initOwner();
     return;
   }
@@ -5830,11 +9425,7 @@
     return;
   }
   if (!currentUser) return;
-  if (
-    ["", "index.html"].includes(
-      location.pathname.split("/").pop().toLowerCase(),
-    )
-  ) {
+  if (["", "index"].includes(pageName)) {
     location.replace(
       ["Admin", "Owner"].includes(currentUser.role) ? "dashboard.html" : "StaffDashboard.html",
     );
@@ -5842,32 +9433,37 @@
   }
   window.addEventListener("storage", function (event) { if (event.key === stateKey) memoryState = null; });
   addAppChrome(currentUser);
+  syncCategorySelectOptions();
   updateSharedProfile();
   syncActiveBusinessProducts();
   initStaffDashboard();
   initStaffRequest();
+  initStaffSettings();
+  initStaffRequestNotifications(currentUser);
   initInventory();
+  initDashboardInsights();
   initProducts();
   initCheckout();
   initHistory();
   initPanel();
+  initQuickQuantityButtons();
   }
 
-  const firebaseExpected = Array.from(document.scripts).some(function (script) {
-    return script.type === "module" && script.src.includes("firebase.js");
+  const backendExpected = Array.from(document.scripts).some(function (script) {
+    return script.type === "module" && script.src.includes("cloudflare-client.js");
   });
   let booted = false;
   const start = function () {
     if (booted) return;
     booted = true;
     Promise.resolve(window.townMartAuthReady).catch(function (error) {
-      console.error("Firebase Authentication initialization failed:", error);
+      console.error("Town Mart sign-in initialization failed:", error);
     }).finally(function () {
       initializeAppearance();
       bootApplication();
     });
   };
-  if (!firebaseExpected || window.townMartFirebaseReady) {
+  if (!backendExpected || window.townMartD1Ready) {
     start();
   } else {
     window.addEventListener("townmart-firebase-ready", start, { once: true });

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../core/categories.dart';
 import '../../core/theme.dart';
 import '../../core/expiry.dart';
 import '../../core/utils.dart';
 import '../../models/models.dart';
 import '../../state/app_scope.dart';
 import '../../widgets/common.dart';
-import '../shell/admin_shell.dart';
+import 'shell/admin_shell.dart';
 
 /// Inventory overview — `dashboard.html` + `initInventory()` in `app.js`.
 class DashboardScreen extends StatefulWidget {
@@ -396,14 +397,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     value: '',
                     child: Text('Category'),
                   ),
-                  for (final category in const [
-                    'Food',
-                    'Drinks',
-                    'Grocery',
-                    'Household',
-                    'Personal care',
-                    'Other',
-                  ])
+                  for (final category in kProductCategories)
                     DropdownMenuItem<String>(
                       value: category,
                       child: Text(category),
@@ -523,6 +517,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             selectMode: _selectMode,
             selected: _selected.contains(product.id),
             threshold: product.lowStockThreshold ?? prefs.lowStockThreshold,
+            onTap: () => _openProductDetails(product),
             onToggle: () {
               setState(() {
                 if (!_selected.add(product.id)) _selected.remove(product.id);
@@ -541,6 +536,195 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (width >= 700) return 3;
     return 2;
   }
+
+  Future<void> _openProductDetails(Product initialProduct) async {
+    final controller = AppScope.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final current = controller.repo
+              .products(controller.activeBusinessId)
+              .firstWhere(
+                (p) => p.id == initialProduct.id,
+                orElse: () => initialProduct,
+              );
+          final batches = current.activeBatches;
+          final expiredBatches = batches.where((b) {
+            final days = daysUntilExpiry(b.expiryDate);
+            return days != null && days < 0;
+          }).toList();
+          final totalExpired = expiredBatches.fold<int>(
+            0,
+            (sum, b) => sum + b.quantity,
+          );
+          return AlertDialog(
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    current.name,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      moneyCents(current.priceCents),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.orange,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${current.quantity} in stock · On Display: ${current.checkoutAvailableQuantity} · Inventory: ${(current.quantity - current.checkoutAvailableQuantity).clamp(0, 100000)}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            nextExpiryLabel(current),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (expiredBatches.isNotEmpty)
+                          TextButton(
+                            onPressed: () async {
+                              final err = await controller.run(
+                                () => controller.repo.removeExpiredStockBatch(
+                                  current.id,
+                                ),
+                              );
+                              if (!context.mounted) return;
+                              if (err != null) {
+                                showAppToast(context, err);
+                              } else {
+                                showAppToast(
+                                  context,
+                                  'Removed $totalExpired expired unit(s).',
+                                );
+                                setDialogState(() {});
+                              }
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.red.shade700,
+                            ),
+                            child: Text('Remove All Expired ($totalExpired)'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (batches.isEmpty)
+                      const Text(
+                        'No active stock batches.',
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      )
+                    else
+                      for (final batch in batches) ...[
+                        Builder(
+                          builder: (_) {
+                            final days = daysUntilExpiry(batch.expiryDate);
+                            final expired = days != null && days < 0;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: expired
+                                    ? const Color(0xFFfef2f2)
+                                    : const Color(0xFFf8fafc),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: expired
+                                      ? const Color(0xFFfca5a5)
+                                      : const Color(0xFFe2e8f0),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${batch.quantity} units · ${batch.expiryDate.isEmpty ? 'No expiry' : (expired ? 'Expired ${batch.expiryDate} (${days.abs()}d ago)' : 'Expires ${batch.expiryDate}')}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: expired
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: expired
+                                            ? const Color(0xFF991b1b)
+                                            : AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  if (expired)
+                                    TextButton(
+                                      onPressed: () async {
+                                        final err = await controller.run(
+                                          () => controller.repo
+                                              .removeExpiredStockBatch(
+                                                current.id,
+                                                batchId: batch.id,
+                                              ),
+                                        );
+                                        if (!context.mounted) return;
+                                        if (err != null) {
+                                          showAppToast(context, err);
+                                        } else {
+                                          showAppToast(
+                                            context,
+                                            'Removed ${batch.quantity} expired unit(s).',
+                                          );
+                                          setDialogState(() {});
+                                        }
+                                      },
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: Colors.red.shade700,
+                                        minimumSize: const Size(0, 30),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      child: const Text('Remove'),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- widgets
@@ -553,6 +737,7 @@ class _ProductCard extends StatelessWidget {
     required this.selectMode,
     required this.selected,
     required this.threshold,
+    required this.onTap,
     required this.onToggle,
   });
 
@@ -562,12 +747,16 @@ class _ProductCard extends StatelessWidget {
   final bool selectMode;
   final bool selected;
   final int threshold;
+  final VoidCallback onTap;
   final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
     final low = product.quantity <= threshold;
-    return Container(
+    return InkWell(
+      onTap: selectMode ? onToggle : onTap,
+      borderRadius: BorderRadius.circular(11),
+      child: Container(
       padding: EdgeInsets.all(compact ? 7 : 9),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -718,6 +907,7 @@ class _ProductCard extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 

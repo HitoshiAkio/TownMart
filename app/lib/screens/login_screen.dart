@@ -275,12 +275,24 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      const Center(
-                        child: Text(
-                          'Forgot Password?',
-                          style: TextStyle(
-                            fontSize: 9,
-                            color: AppColors.orangeDark,
+                      Center(
+                        child: TextButton(
+                          onPressed: _openForgotPasswordDialog,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text(
+                            'Forgot Password?',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.orangeDark,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
@@ -293,6 +305,138 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openForgotPasswordDialog() async {
+    final emailCtrl = TextEditingController(
+      text: _usernameController.text.contains('@')
+          ? _usernameController.text.trim()
+          : '',
+    );
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? dialogError;
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Reset Password'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Verify your account email and username to set a new password.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Account email'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: userCtrl,
+                  decoration: const InputDecoration(labelText: 'Username'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New password (min 8 chars)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm new password',
+                  ),
+                ),
+                if (dialogError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    dialogError!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFFb52d28),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (emailCtrl.text.trim().isEmpty ||
+                          userCtrl.text.trim().isEmpty) {
+                        setDialogState(
+                          () => dialogError = 'Enter both email and username.',
+                        );
+                        return;
+                      }
+                      if (passCtrl.text.length < 8) {
+                        setDialogState(
+                          () => dialogError =
+                              'Password must be at least 8 characters.',
+                        );
+                        return;
+                      }
+                      if (passCtrl.text != confirmCtrl.text) {
+                        setDialogState(
+                          () => dialogError = 'Passwords do not match.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await widget.controller.repo.forgotPassword(
+                          email: emailCtrl.text.trim(),
+                          username: userCtrl.text.trim(),
+                          newPassword: passCtrl.text,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (mounted) {
+                          _usernameController.text = emailCtrl.text.trim();
+                          showAppToast(
+                            context,
+                            'Password updated. You can now sign in.',
+                          );
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          busy = false;
+                          dialogError = e.toString();
+                        });
+                      }
+                    },
+              child: Text(busy ? 'Resetting…' : 'Reset password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    emailCtrl.dispose();
+    userCtrl.dispose();
+    passCtrl.dispose();
+    confirmCtrl.dispose();
   }
 
   double panelPadding(bool wide, double ratio) =>

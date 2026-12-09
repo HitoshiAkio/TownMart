@@ -33,11 +33,15 @@ class MockData {
 }
 
 const _defaultCategoryNames = <String>[
-  'Food',
-  'Drinks',
-  'Grocery',
-  'Household',
-  'Personal care',
+  'Dairy and Eggs',
+  'Pasta',
+  'Beverages',
+  'Condiments & Sauces',
+  'Cooking Essentials',
+  'Cleaning Supplies',
+  'Baby Products',
+  'Baking Supplies',
+  'Health and Wellness',
   'Other',
 ];
 

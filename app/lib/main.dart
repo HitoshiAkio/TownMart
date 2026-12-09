@@ -6,15 +6,13 @@ import 'data/local_repository.dart';
 import 'data/repository.dart';
 import 'state/app_controller.dart';
 
-/// Set this to a running server's base URL to switch the whole app onto the
-/// HTTP backend (see `ApiRepository`). Leave it `null` to use on-device
-/// storage. No screen changes are required either way.
-const String? kApiBaseUrl = null;
+/// Set at build time with `--dart-define=API_BASE=https://<worker>.workers.dev`.
+/// An empty value keeps the local prototype mode available for development.
+const String kApiBaseUrl = String.fromEnvironment('API_BASE');
 
 InventoryRepository buildRepository() {
-  final baseUrl = kApiBaseUrl;
-  if (baseUrl != null && baseUrl.isNotEmpty) {
-    return ApiRepository(baseUrl: baseUrl);
+  if (kApiBaseUrl.isNotEmpty) {
+    return ApiRepository(baseUrl: kApiBaseUrl);
   }
   return LocalRepository();
 }

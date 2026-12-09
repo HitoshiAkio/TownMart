@@ -267,6 +267,13 @@ class _SettingsPanelState extends State<SettingsPanel> {
                 ),
                 const SizedBox(width: 12),
                 AppButton(
+                  label: 'Change Password',
+                  height: 36,
+                  fontSize: 11,
+                  onPressed: _openChangePasswordDialog,
+                ),
+                const SizedBox(width: 8),
+                AppButton(
                   label: 'Save changes',
                   variant: AppButtonVariant.primary,
                   height: 36,
@@ -279,6 +286,119 @@ class _SettingsPanelState extends State<SettingsPanel> {
         ],
       ),
     );
+  }
+
+  Future<void> _openChangePasswordDialog() async {
+    final currentCtrl = TextEditingController();
+    final nextCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? dialogError;
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Change Password'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: currentCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Current password',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: nextCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New password (min 8 chars)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm new password',
+                  ),
+                ),
+                if (dialogError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    dialogError!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFFb52d28),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (currentCtrl.text.isEmpty) {
+                        setDialogState(
+                          () => dialogError = 'Enter your current password.',
+                        );
+                        return;
+                      }
+                      if (nextCtrl.text.length < 8) {
+                        setDialogState(
+                          () => dialogError =
+                              'New password must be at least 8 characters.',
+                        );
+                        return;
+                      }
+                      if (nextCtrl.text != confirmCtrl.text) {
+                        setDialogState(
+                          () => dialogError = 'New passwords do not match.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final controller = AppScope.of(context);
+                        await controller.repo.changeOwnPassword(
+                          currentPassword: currentCtrl.text,
+                          newPassword: nextCtrl.text,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (mounted) {
+                          showAppToast(context, 'Password changed successfully.');
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          busy = false;
+                          dialogError = e.toString();
+                        });
+                      }
+                    },
+              child: Text(busy ? 'Saving…' : 'Change password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    currentCtrl.dispose();
+    nextCtrl.dispose();
+    confirmCtrl.dispose();
   }
 
   Widget _profilePicture() {

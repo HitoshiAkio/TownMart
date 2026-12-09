@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "townmart-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "townmart_inventory",
+      "database_id": "f0414c82-d49e-43a1-ad3b-8b21edd959d1",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

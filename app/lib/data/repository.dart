@@ -43,6 +43,7 @@ class ProductInput {
     this.emoji = '',
     this.barcode = '',
     this.expiryDate = '',
+    this.lowStockThreshold = 5,
   });
 
   final String name;
@@ -54,6 +55,7 @@ class ProductInput {
   final String emoji;
   final String barcode;
   final String expiryDate;
+  final int lowStockThreshold;
 }
 
 /// Values captured by the create-account dialog.
@@ -110,6 +112,15 @@ abstract class InventoryRepository {
     required String role,
   });
   Future<void> logout();
+  Future<void> forgotPassword({
+    required String email,
+    required String username,
+    required String newPassword,
+  });
+  Future<void> changeOwnPassword({
+    required String currentPassword,
+    required String newPassword,
+  });
   Future<void> setActiveBusiness(String businessId);
 
   // -------------------------------------------------------------------- reads
@@ -129,6 +140,7 @@ abstract class InventoryRepository {
   Future<Product> editProduct(String productId, ProductInput input);
   Future<void> addStock(String productId, int quantity, String expiryDate);
   Future<void> adjustStock(String productId, int quantity, String direction);
+  Future<int> removeExpiredStockBatch(String productId, {String? batchId});
   Future<void> moveCatalogStock(
     String productId,
     int quantity,

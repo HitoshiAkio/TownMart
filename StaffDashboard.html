@@ -5,16 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#d7d8ce" />
     <title>Town Mart | Staff Dashboard</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=townmart-ui-20261209" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/firebase.js?v=9"></script>
-    <script src="js/app.js" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=townmart-ui-20261209"></script>
+    <script src="js/app.js?v=townmart-ui-20261209" defer></script>
   </head>
   <body class="app-body staff-body" data-page="staff-dashboard">
     <div class="app-frame staff-frame">
       <header class="app-header staff-header">
-        <a class="brand" id="staffDashboardBrandLink" href="StaffDashboard.html"
-          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        <a
+          class="nav-pill profile-pill profile-link header-profile-brand"
+          id="staffProfileLink"
+          href="StaffSettings.html"
+          aria-label="Open staff profile settings"
+          ><span class="profile-avatar" id="headerAvatar">S</span><span class="profile-business-copy"><strong id="headerProfileName">Staff</strong><small id="headerBusinessName">Business</small></span></a
         >
         <nav class="main-nav" aria-label="Staff navigation">
           <a
@@ -22,13 +26,13 @@
             id="staffInventoryNavLink"
             href="StaffDashboard.html"
             aria-current="page"
-            >Inventory</a
+            >Dashboard</a
           >
           <a class="nav-pill" id="staffRequestNavLink" href="StaffRequest.html"
             >Request</a
           >
           <a class="nav-pill" href="checkout.html">Checkout</a>
-          <a class="nav-pill" href="products.html">Product</a>
+          <a class="nav-pill" href="products.html">On Display</a>
           <a
             class="nav-pill"
             id="staffSettingsNavLink"
@@ -38,373 +42,281 @@
         </nav>
       </header>
       <main class="staff-dashboard-content" id="staffInventory">
-        <section class="staff-stats" aria-label="Inventory summary">
-          <article class="staff-stock-stat">
-            <div>
-              <strong id="staffUnitsTotal">0</strong><span>Units in stock</span>
-            </div>
-            <div class="stat-bars" aria-hidden="true">
-              <i></i><i></i><i></i><i></i>
-            </div>
-          </article>
-          <article class="staff-stock-notice">
-            <span class="placeholder-icon" aria-hidden="true">✓</span>
-            <div>
-              <strong id="staffStockNoticeTitle">Stock overview</strong
-              ><small id="staffStockNoticeText"
-                >Inventory will appear here when products are added.</small
-              >
-            </div>
-          </article>
+        <section class="dashboard-quick-row stock-watch-strip staff-quick-row" aria-label="Stock watch alerts">
+          <button class="stock-alert-pill expiry-priority-card" id="expiryPriorityCard" type="button" aria-label="Open products nearing expiry">
+            <span class="expiry-priority-layers" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="stock-alert-copy"><small>STOCK WATCH</small><strong id="expiryPriorityTitle">Nearing Expiry</strong><span id="expiryPrioritySummary">All stock in date</span></span>
+            <span class="alert-count-circle" id="expiryAlertCount">0</span>
+          </button>
+          <button class="stock-alert-pill running-out-card" id="runningOutAlertCard" type="button" aria-label="Open running out products">
+            <span class="stock-alert-copy"><small>STOCK WATCH</small><strong>Running Out</strong><span id="runningOutSummary">No low-stock items</span></span>
+            <span class="alert-count-circle is-warning" id="runningOutAlertCount">0</span>
+          </button>
+          <button class="stock-alert-pill out-of-stock-card" id="outOfStockAlertCard" type="button" aria-label="Open out of stock products">
+            <span class="stock-alert-copy"><small>STOCK WATCH</small><strong>Out of Stock</strong><span id="outOfStockSummary">All items in stock</span></span>
+            <span class="alert-count-circle is-danger" id="outOfStockAlertCount">0</span>
+          </button>
         </section>
         <section
-          class="staff-inventory-section"
+          class="inventory-section staff-inventory-section"
           aria-labelledby="staffInventoryHeading"
         >
-          <div class="staff-inventory-heading">
+          <div class="section-title-row staff-inventory-heading">
             <div>
-              <p class="eyebrow">STAFF STOCK VIEW</p>
-              <h1 id="staffInventoryHeading">Inventory</h1>
+              <p class="eyebrow">STORE OVERVIEW</p>
+              <h1 id="staffInventoryHeading">Dashboard</h1>
+              <div class="inventory-count-label">
+                <span>Inventory</span>
+                <span class="count-badge" id="staffProductCountBadge">0</span>
+              </div>
             </div>
-            <div class="staff-tools">
+            <div class="inventory-tools staff-tools">
               <label class="search-control"
                 ><span aria-hidden="true">⌕</span
                 ><input
                   id="staffInventorySearchInput"
                   type="search"
-                  placeholder="Search products"
+                  placeholder="Search inventory"
                   aria-label="Search products"
               /></label>
-              <label class="visually-hidden" for="staffCategoryFilterSelect"
-                >Filter by category</label
-              ><select id="staffCategoryFilterSelect">
-                <option value="">Category</option>
-                <option>Food</option>
-                <option>Drinks</option>
-                <option>Grocery</option>
-                <option>Household</option>
-                <option>Personal care</option>
-                <option>Other</option>
-              </select>
               <button
-                class="button button-primary"
+                class="button button-primary with-icon"
                 id="openStaffProductButton"
                 type="button"
               >
-                Add product
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                <span>Add Products</span>
               </button>
               <a class="button button-soft" href="checkout.html"
-                >Go to checkout</a
+                >Go to Checkout</a
               >
             </div>
           </div>
-          <div class="staff-empty-inventory" id="staffEmptyInventory">
+          <div class="category-shortcuts dashboard-category-shortcuts" id="staffCategoryShortcuts" role="group" aria-label="Product category shortcuts"></div>
+          <div class="empty-inventory staff-empty-inventory" id="staffEmptyInventory">
             <div class="empty-shelf" aria-hidden="true">
               <div class="empty-box"></div>
+              <span>+</span>
             </div>
-            <h2>No products available</h2>
+            <h2>No products yet</h2>
             <p>
-              Products added to inventory will appear here. Select products to
-              review a deduction.
+              Add a product to inventory to get started.
             </p>
+            <button
+              class="button button-primary with-icon"
+              id="staffEmptyAddProductButton"
+              type="button"
+            >
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              <span>Add Products</span>
+            </button>
           </div>
-          <div class="staff-product-grid" id="staffProductGrid"></div>
+          <div class="inventory-grid staff-product-grid shopee-grid" id="staffProductGrid" aria-live="polite"></div>
+          <div class="pagination-bar" id="staffInventoryPagination" hidden></div>
         </section>
-        <p class="staff-demo-note">
-          Staff view <span>•</span> Stock movements are checked and recorded.
-        </p>
+        <footer class="app-footer">
+          <span class="footer-business-name">Town Mart</span> <span>•</span> Staff Inventory
+        </footer>
       </main>
     </div>
+
+    <dialog class="app-dialog" id="moveToProductsDialog" aria-labelledby="moveToProductsHeading">
+      <form class="dialog-form" id="moveToProductsForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">STOCK TRANSFER</p>
+            <h2 id="moveToProductsHeading">Move stock to On Display</h2>
+          </div>
+          <button class="dialog-close" id="closeMoveToProductsButton" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="stock-product-current" id="moveToProductsAvailable"></p>
+        <p class="form-note">Only the selected units move to On Display / checkout. Total stock stays the same.</p>
+        <label class="form-field" for="moveToProductsQuantity">Quantity to move<input id="moveToProductsQuantity" type="number" min="1" step="1" value="1" required /></label>
+        <p class="form-message" id="moveToProductsError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="button button-cancel" id="cancelMoveToProductsButton" type="button">Cancel</button>
+          <button class="button button-primary" id="confirmMoveToProductsButton" type="submit">Move quantity</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog class="app-dialog" id="staffStockMovementDialog" aria-labelledby="staffStockMovementHeading">
       <form class="dialog-form" id="staffStockMovementForm">
         <div class="dialog-heading">
-          <div><p class="eyebrow">INVENTORY CONTROL</p><h2 id="staffStockMovementHeading">Send stock out</h2></div>
+          <div><p class="eyebrow">INVENTORY CONTROL</p><h2 id="staffStockMovementHeading">Add stock</h2></div>
           <button class="dialog-close" type="button" data-close-stock-movement aria-label="Close">×</button>
         </div>
         <strong id="staffStockMovementProduct"></strong>
         <small id="staffStockMovementAvailable"></small>
         <label class="form-field" for="staffStockMovementQuantity">Quantity<input id="staffStockMovementQuantity" type="number" min="1" step="1" value="1" required /></label>
-        <label class="form-field" for="staffStockExpiryDate" id="staffStockExpiryField">Expiry date for this stock batch<input id="staffStockExpiryDate" type="date" /></label>
+        <label class="form-field" for="staffStockLowStock" id="staffStockLowStockField">Low stock reminder level<input id="staffStockLowStock" type="number" min="0" max="10000" step="1" value="5" /></label>
+        <label class="form-field" for="staffStockExpiryDate" id="staffStockExpiryField">Expiry date for this stock batch (optional)<input id="staffStockExpiryDate" type="date" /></label>
+        <p class="form-note" id="staffStockNoExpiryNote" hidden>No expiry date is needed for items categorized under Other.</p>
         <p class="form-message" id="staffStockMovementError" role="alert"></p>
         <div class="dialog-actions">
           <button class="button button-cancel" type="button" data-close-stock-movement>Cancel</button>
-          <button class="button button-primary" id="saveStaffStockMovementButton" type="submit">Confirm send out</button>
+          <button class="button button-primary" id="saveStaffStockMovementButton" type="submit">Save stock batch</button>
         </div>
       </form>
     </dialog>
 
     <dialog
       class="app-dialog"
-      id="staffProductDialog"
-      aria-labelledby="staffProductHeading"
+      id="productDialog"
+      aria-labelledby="productDialogHeading"
     >
-      <form class="dialog-form" id="staffProductForm">
+      <form class="dialog-form" id="productForm">
         <div class="dialog-heading">
           <div>
-            <p class="eyebrow">INVENTORY</p>
-            <h2 id="staffProductHeading">Add product</h2>
+            <p class="eyebrow">STORE INVENTORY</p>
+            <h2 id="productDialogHeading">Add Product</h2>
           </div>
           <button
             class="dialog-close"
-            id="closeStaffProductButton"
+            id="closeProductDialogButton"
             type="button"
             aria-label="Close"
           >
             ×
           </button>
         </div>
-        <label class="form-field" for="staffProductName"
-          >Product name<input id="staffProductName" maxlength="70" required
-        /></label>
-        <label class="form-field" for="staffProductCategory"
-          >Category<select id="staffProductCategory" required>
-            <option value="">Choose category</option>
-            <option>Food</option>
-            <option>Drinks</option>
-            <option>Grocery</option>
-            <option>Household</option>
-            <option>Personal care</option>
-            <option>Other</option>
-          </select></label
-        >
-        <div class="form-pair">
-          <label class="form-field" for="staffProductPrice"
-            >Price (PHP)<input
-              id="staffProductPrice"
-              type="number"
-              min="0"
-              max="1000000"
-              step="0.01"
-              required /></label
-          ><label class="form-field" for="staffProductStock"
-            >Starting stock<input
-              id="staffProductStock"
-              type="number"
-              min="0"
-              max="100000"
-              step="1"
-              required
-          /></label>
+        <div class="product-form-layout">
+          <div class="photo-column">
+            <label class="photo-drop" for="productPhotoInput"
+              ><img
+                id="productPhotoPreview"
+                alt="Product photo preview"
+                hidden
+              /><span class="photo-plus" aria-hidden="true">+</span
+              ><span id="productPhotoHint">Add photo</span></label
+            ><input
+              class="visually-hidden"
+              id="productPhotoInput"
+              type="file"
+              accept="image/*"
+              capture="environment"
+            /><button
+              class="button button-soft reset-photo"
+              id="resetProductPhotoButton"
+              type="button"
+            >
+              ↻ Reset photo
+            </button>
+            <div class="defect-option-box">
+              <label class="defect-check-label" for="productDefectCheck">
+                <input
+                  type="checkbox"
+                  id="productDefectCheck"
+                  name="hasDefect"
+                />
+                <span>Broken / Defective product</span>
+              </label>
+              <div class="defect-description-wrap" id="productDefectDescriptionWrap" hidden>
+                <label class="form-field" for="productDefectDescription"
+                  >Defect description<textarea
+                    id="productDefectDescription"
+                    name="defectDescription"
+                    rows="3"
+                    maxlength="200"
+                    placeholder="Describe the defect or damage..."
+                  ></textarea></label
+                >
+              </div>
+            </div>
+          </div>
+          <div class="form-fields">
+            <label class="form-field" for="productNameInput"
+              >Product name<input
+                id="productNameInput"
+                name="name"
+                type="text"
+                list="productItemSuggestions"
+                placeholder="e.g. Fresh Milk"
+                required
+                maxlength="70" /><datalist id="productItemSuggestions"></datalist></label
+            >
+            <div class="item-suggestion-chips" id="productSuggestionChips" hidden></div>
+            <label class="form-field" for="productCategoryInput"
+              >Product category<select
+                id="productCategoryInput"
+                name="category"
+                required
+              >
+                <option value="">Choose category</option>
+                <option>Dairy and Eggs</option>
+                <option>Pasta</option>
+                <option>Beverages</option>
+                <option>Condiments &amp; Sauces</option>
+                <option>Cooking Essentials</option>
+                <option>Cleaning Supplies</option>
+                <option>Baby Products</option>
+                <option>Baking Supplies</option>
+                <option>Health and Wellness</option>
+                <option>Other</option>
+              </select></label
+            ><label class="form-field" for="productSubCategoryInput" id="productSubCategoryField"
+              >Sub-category (optional)<select
+                id="productSubCategoryInput"
+                name="subCategory"
+              >
+                <option value="">Choose sub-category</option>
+              </select></label
+            >
+            <div class="form-pair">
+              <label class="form-field" for="productQuantityInput"
+                >Starting Inventory quantity<input
+                  id="productQuantityInput"
+                  name="quantity"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="0"
+                  required /></label
+              ><label class="form-field" for="productPriceInput"
+                >Price (PHP)<input
+                  id="productPriceInput"
+                  name="price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  required
+              /></label>
+            </div>
+            <div class="form-pair">
+              <label class="form-field" for="productLowStockInput"
+                >Low stock reminder level<input
+                  id="productLowStockInput"
+                  name="lowStockThreshold"
+                  type="number"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  value="5"
+                  required /></label
+              ><label class="form-field" for="productExpiryDateInput" id="productExpiryField"
+                >Expiry date (optional)<input id="productExpiryDateInput" name="expiryDate" type="date" /></label>
+            </div>
+            <p class="form-note" id="productNoExpiryNote" hidden>Automatic no expiry: products categorized under Other do not require an expiry date.</p>
+            <p class="form-note">New stock is placed in Inventory. Move units to On Display when ready for checkout.</p>
+          </div>
         </div>
-        <label class="form-field" for="staffProductExpiryDate">Expiry date for starting stock<input id="staffProductExpiryDate" type="date" /></label>
-        <label class="form-field" for="staffProductEmoji"
-          >Optional emoji<input
-            id="staffProductEmoji"
-            maxlength="4"
-            placeholder="e.g. ☕"
-        /></label>
-        <p class="form-message" id="staffProductError" role="alert"></p>
+        <p class="form-message" id="productFormMessage" role="status"></p>
         <div class="dialog-actions">
-          <button
+          <button class="button button-soft" id="resetProductFormButton" type="button">Reset</button
+          ><button
             class="button button-cancel"
-            id="cancelStaffProductButton"
+            id="cancelProductButton"
             type="button"
           >
             Cancel</button
-          ><button
-            class="button button-primary"
-            id="saveStaffProductButton"
-            type="submit"
-          >
-            Add product
+          ><button class="button button-primary" type="submit">
+            Add
           </button>
         </div>
       </form>
     </dialog>
 
-    <section
-      class="staff-modal"
-      id="individualDeductionDialog"
-      aria-labelledby="individualDeductionHeading"
-      role="dialog"
-      aria-modal="true"
-    >
-      <a
-        class="staff-modal-backdrop"
-        href="#staffInventory"
-        aria-label="Close deduction preview"
-      ></a>
-      <div class="staff-modal-card deduction-card">
-        <div class="staff-modal-title">
-          <div>
-            <p class="eyebrow">INVENTORY ACTION</p>
-            <h2 id="individualDeductionHeading">Individual item deduction</h2>
-          </div>
-          <a
-            class="staff-modal-x"
-            id="closeDeductionPreviewLink"
-            href="#staffInventory"
-            aria-label="Close"
-            >×</a
-          >
-        </div>
-        <div class="deduction-product-layout">
-          <div class="deduction-photo-placeholder" aria-hidden="true">▱</div>
-          <div class="deduction-fields">
-            <label class="form-field" for="deductionProductSelect"
-              >Product<select id="deductionProductSelect">
-                <option value="">Choose an inventory item</option>
-              </select></label
-            >
-            <div class="deduction-product-facts">
-              <span>Category <strong>—</strong></span
-              ><span>Unit price <strong>—</strong></span>
-            </div>
-            <label class="form-field" for="deductionQuantityInput"
-              >Quantity to deduct<input
-                id="deductionQuantityInput"
-                type="number"
-                min="1"
-                step="1"
-                value="1"
-            /></label>
-          </div>
-        </div>
-        <p class="form-note">
-          The staff member can choose a product and enter the deduction quantity
-          when inventory is connected.
-        </p>
-        <div class="dialog-actions">
-          <a
-            class="button button-soft"
-            id="cancelDeductionLink"
-            href="#staffInventory"
-            >Cancel</a
-          ><a
-            class="button button-remove"
-            id="reviewDeductionLink"
-            href="#deductionConfirmDialog"
-            >Continue</a
-          >
-        </div>
-      </div>
-    </section>
-    <section
-      class="staff-modal"
-      id="deductionConfirmDialog"
-      aria-labelledby="deductionConfirmHeading"
-      role="dialog"
-      aria-modal="true"
-    >
-      <a
-        class="staff-modal-backdrop"
-        href="#staffInventory"
-        aria-label="Close confirmation"
-      ></a>
-      <div class="staff-modal-card confirm-content">
-        <span class="confirm-icon" aria-hidden="true">!</span>
-        <h2 id="deductionConfirmHeading">Confirm deduction?</h2>
-        <p>
-          Review the selected product and quantity before confirming the stock
-          deduction.
-        </p>
-        <div class="dialog-actions">
-          <a
-            class="button button-soft"
-            id="cancelDeductionConfirmLink"
-            href="#individualDeductionDialog"
-            >Go back</a
-          ><a
-            class="button button-remove solid-remove"
-            id="confirmDeductionPreviewLink"
-            href="#staffInventory"
-            >Confirm</a
-          >
-        </div>
-      </div>
-    </section>
-    <section
-      class="staff-modal"
-      id="staffMultiSelectDialog"
-      aria-labelledby="staffMultiSelectHeading"
-      role="dialog"
-      aria-modal="true"
-    >
-      <a
-        class="staff-modal-backdrop"
-        href="#staffInventory"
-        aria-label="Close multi-select preview"
-      ></a>
-      <div class="staff-modal-card multi-select-card">
-        <div class="staff-modal-title">
-          <div>
-            <p class="eyebrow">INVENTORY ACTION</p>
-            <h2 id="staffMultiSelectHeading">Multi-Select</h2>
-          </div>
-          <a
-            class="staff-modal-x"
-            id="closeMultiSelectLink"
-            href="#staffInventory"
-            aria-label="Close"
-            >×</a
-          >
-        </div>
-        <div class="multi-select-layout">
-          <aside class="multi-category-list">
-            <label class="search-control"
-              ><span aria-hidden="true">⌕</span
-              ><input
-                id="multiSelectSearchInput"
-                type="search"
-                placeholder="Search"
-                aria-label="Search products" /></label
-            ><button
-              class="category-chip active"
-              id="allProductsCategoryButton"
-              type="button"
-            >
-              All products</button
-            ><button
-              class="category-chip"
-              id="foodCategoryButton"
-              type="button"
-            >
-              Food</button
-            ><button
-              class="category-chip"
-              id="drinksCategoryButton"
-              type="button"
-            >
-              Drinks</button
-            ><button
-              class="category-chip"
-              id="groceryCategoryButton"
-              type="button"
-            >
-              Grocery
-            </button>
-          </aside>
-          <section class="multi-product-area" aria-label="Products to select">
-            <div class="multi-empty-state">
-              <span aria-hidden="true">▱</span
-              ><strong>No products available</strong
-              ><small
-                >Products will appear here when inventory is connected.</small
-              >
-            </div>
-          </section>
-          <aside class="multi-total-card">
-            <h3>Total price</h3>
-            <strong>₱0.00</strong>
-            <p>No products selected</p>
-          </aside>
-        </div>
-        <div class="dialog-actions">
-          <a
-            class="button button-soft"
-            id="cancelMultiSelectLink"
-            href="#staffInventory"
-            >Cancel</a
-          ><a
-            class="button button-primary"
-            id="confirmMultiSelectLink"
-            href="#staffInventory"
-            >Confirm</a
-          >
-        </div>
-      </div>
-    </section>
     <div class="toast" id="appToast" role="status" aria-live="polite"></div>
   </body>
 </html>

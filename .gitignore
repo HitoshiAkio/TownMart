@@ -16,3 +16,11 @@ npm-debug.log*
 
 # Secrets / local config
 *.env
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/

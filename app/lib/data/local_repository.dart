@@ -159,6 +159,45 @@ class LocalRepository implements InventoryRepository {
   }
 
   @override
+  Future<void> forgotPassword({
+    required String email,
+    required String username,
+    required String newPassword,
+  }) async {
+    if (newPassword.length < 8) {
+      throw InventoryException('New password must be at least 8 characters.');
+    }
+    final e = email.trim().toLowerCase();
+    final u = username.trim().toLowerCase();
+    final match = _data.users.where(
+      (item) => item.email.toLowerCase() == e && item.username.toLowerCase() == u,
+    );
+    if (match.isEmpty) {
+      throw InventoryException('No account matched that email address and username.');
+    }
+    match.first.password = newPassword;
+    await _persist();
+  }
+
+  @override
+  Future<void> changeOwnPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = currentUser;
+    if (user == null) throw InventoryException('Please sign in first.');
+    if (user.password != currentPassword) {
+      throw InventoryException('Current password is incorrect.');
+    }
+    if (newPassword.length < 8) {
+      throw InventoryException('New password must be at least 8 characters.');
+    }
+    user.password = newPassword;
+    _appendAction('PASSWORD_CHANGED', user.username, user);
+    await _persist();
+  }
+
+  @override
   Future<void> setActiveBusiness(String businessId) async {
     _activeBusinessId = businessId;
     await _store.write(_activeBusinessKey, businessId);
@@ -511,6 +550,63 @@ class LocalRepository implements InventoryRepository {
       user,
     );
     await _persist();
+  }
+
+  @override
+  Future<int> removeExpiredStockBatch(
+    String productId, {
+    String? batchId,
+  }) async {
+    final user = currentUser;
+    if (user == null || !Permissions.can(user.role, 'stock.add')) {
+      throw InventoryException("You don't have access to remove expired stock.");
+    }
+    final business = activeBusiness();
+    final index = business.items.indexWhere((entry) => entry.id == productId);
+    if (index < 0) throw InventoryException('Product could not be found.');
+    final item = business.items[index];
+    final today = DateTime.now();
+    final todayStart = DateTime(today.year, today.month, today.day);
+    bool isExpired(StockBatch b) {
+      if (b.expiryDate.isEmpty) return false;
+      final parsed = DateTime.tryParse(b.expiryDate);
+      if (parsed == null) return false;
+      return parsed.isBefore(todayStart);
+    }
+
+    final remaining = <StockBatch>[];
+    var removedQty = 0;
+    for (final batch in item.activeBatches) {
+      final matchesTarget =
+          isExpired(batch) && (batchId == null || batchId.isEmpty || batch.id == batchId);
+      if (matchesTarget) {
+        removedQty += batch.quantity;
+      } else {
+        remaining.add(batch);
+      }
+    }
+    if (removedQty <= 0) {
+      throw InventoryException('No expired stock batches found to remove.');
+    }
+    final nextQuantity = (item.quantity - removedQty).clamp(0, 100000);
+    final nextCheckout = item.checkoutAvailableQuantity < nextQuantity
+        ? item.checkoutAvailableQuantity
+        : nextQuantity;
+    business.items[index] = item.copyWith(
+      quantity: nextQuantity,
+      checkoutQuantity: nextCheckout,
+      catalogListed: item.catalogListed && nextCheckout > 0,
+      batches: remaining,
+      lastStockUpdateAt: DateTime.now().toIso8601String(),
+    );
+    _recordStockMovement(item.id, removedQty, 'OUT', user);
+    _appendAction(
+      'EXPIRED_STOCK_REMOVED',
+      '${item.name} · $removedQty expired unit(s) removed',
+      user,
+    );
+    await _persist();
+    return removedQty;
   }
 
   @override

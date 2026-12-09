@@ -1,0 +1,1043 @@
+interface Env {
+  DB: D1Database;
+  OWNER_ACCESS_CODE?: string;
+  BOOTSTRAP_SECRET?: string;
+}
+
+type Row = Record<string, unknown>;
+type User = {
+  id: string;
+  username: string;
+  name: string;
+  email: string;
+  role: 'Admin' | 'Owner' | 'Manager' | 'Staff';
+  active: boolean;
+  businessIds: string[];
+  createdAt?: string;
+  passwordHash?: string;
+};
+type Auth = { token: string; user: User; businessId: string };
+
+const jsonHeaders = { 'content-type': 'application/json; charset=utf-8' };
+const corsHeaders = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'access-control-allow-headers': 'origin, authorization, content-type, x-bootstrap-secret',
+  'access-control-max-age': '86400',
+};
+const staffActions = new Set([
+  'dashboard.view', 'product.add', 'product.publish', 'checkout.create',
+  'stock.add', 'stock.adjust', 'request.create',
+]);
+
+function response(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: jsonHeaders });
+}
+function error(message: string, status = 400): Response {
+  return response({ error: message }, status);
+}
+async function bodyOf(request: Request): Promise<Row> {
+  try {
+    const value: unknown = await request.json();
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
+  } catch { return {}; }
+}
+function id(): string { return crypto.randomUUID().replaceAll('-', ''); }
+function now(): string { return new Date().toISOString(); }
+function json<T>(value: unknown, fallback: T): T {
+  if (typeof value !== 'string') return fallback;
+  try { return JSON.parse(value) as T; } catch { return fallback; }
+}
+function publicUser(user: User): Omit<User, 'passwordHash'> {
+  const { passwordHash: _passwordHash, ...safe } = user;
+  return safe;
+}
+function can(user: User, action: string): boolean {
+  if (user.role === 'Admin') return true;
+  if (user.role === 'Owner') return !['demo.reset', 'admin.manage'].includes(action);
+  return staffActions.has(action);
+}
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+function hexToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(new ArrayBuffer(Math.floor(value.length / 2)));
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  return bytes;
+}
+async function hashPassword(password: string, salt = crypto.getRandomValues(new Uint8Array(16)), iterations = 100_000): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+  return `pbkdf2-sha256$${iterations}$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(bits))}`;
+}
+async function verifyPassword(password: string, encoded: string): Promise<boolean> {
+  const [scheme, count, saltText, expectedText] = encoded.split('$');
+  const iterations = Number(count);
+  if (scheme !== 'pbkdf2-sha256' || !Number.isInteger(iterations) || iterations < 1000 || iterations > 1_000_000) return false;
+  const actual = await hashPassword(password, hexToBytes(saltText), iterations);
+  const actualBytes = hexToBytes(actual.split('$')[3]);
+  const expected = hexToBytes(expectedText);
+  let difference = actualBytes.length ^ expected.length;
+  for (let i = 0; i < Math.max(actualBytes.length, expected.length); i++) difference |= (actualBytes[i] ?? 0) ^ (expected[i] ?? 0);
+  return difference === 0;
+}
+async function digestToken(token: string): Promise<string> {
+  return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))));
+}
+function newToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
+function tokenFrom(request: Request): string {
+  const header = request.headers.get('authorization') ?? '';
+  return header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : header.trim();
+}
+function mapUser(row: Row): User {
+  return {
+    id: String(row.id), username: String(row.username), name: String(row.name),
+    email: String(row.email), role: row.role as User['role'], active: Number(row.active) === 1,
+    businessIds: json(row.business_ids_json, [] as string[]), createdAt: String(row.created_at ?? ''), passwordHash: String(row.password_hash ?? ''),
+  };
+}
+async function userById(db: D1Database, userId: string): Promise<User | null> {
+  const row = await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<Row>();
+  return row ? mapUser(row) : null;
+}
+async function requireAuth(request: Request, env: Env): Promise<Auth | Response> {
+  const token = tokenFrom(request);
+  if (!token) return error('Sign in required.', 401);
+  const tokenHash = await digestToken(token);
+  const session = await env.DB.prepare('SELECT user_id, active_business_id FROM sessions WHERE token_hash = ? AND expires_at > ?').bind(tokenHash, now()).first<Row>();
+  if (!session) return error('Sign in required.', 401);
+  const user = await userById(env.DB, String(session.user_id));
+  if (!user || !user.active) return error('Sign in required.', 401);
+  const businesses = await visibleBusinesses(env.DB, user);
+  if (!businesses.length) return error('This account has no business access.', 403);
+  const storedBusiness = String(session.active_business_id ?? '');
+  const businessId = businesses.some((business) => business.id === storedBusiness) ? storedBusiness : String(businesses[0].id);
+  if (businessId !== storedBusiness) await env.DB.prepare('UPDATE sessions SET active_business_id = ? WHERE token_hash = ?').bind(businessId, tokenHash).run();
+  return { token, user, businessId };
+}
+function hasAuth(value: Auth | Response): value is Auth { return !(value instanceof Response); }
+async function visibleBusinesses(db: D1Database, user: User): Promise<Row[]> {
+  const result = user.role === 'Admin'
+    ? await db.prepare('SELECT * FROM businesses ORDER BY sort_order, created_at, name').all<Row>()
+    : await db.prepare(`SELECT b.* FROM businesses b WHERE b.id IN (${user.businessIds.map(() => '?').join(',') || "''"}) ORDER BY b.sort_order, b.created_at, b.name`).bind(...user.businessIds).all<Row>();
+  return (result.results ?? []).map(mapBusiness);
+}
+function mapBusiness(row: Row): Row {
+  return {
+    id: String(row.id), name: String(row.name), accent: String(row.accent ?? ''), photo: String(row.photo ?? ''),
+    sortOrder: Number(row.sort_order ?? 0), createdAt: String(row.created_at ?? ''),
+    categories: json(row.categories_json, []), items: [], sales: [], stockMovements: [], history: [], requests: [],
+    preferences: json(row.preferences_json, { compactCards: false, lowStockThreshold: 5 }),
+  };
+}
+async function ownsBusiness(db: D1Database, auth: Auth, businessId: string): Promise<boolean> {
+  if (auth.user.role === 'Admin') return true;
+  return auth.user.businessIds.includes(businessId);
+}
+async function addHistory(db: D1Database, auth: Auth, action: string, details: string, businessId = auth.businessId): Promise<void> {
+  if (!businessId) return;
+  const record = { id: id(), businessId, userId: auth.user.id, userName: auth.user.name || auth.user.username, role: auth.user.role, action, details, timestamp: now() };
+  await db.prepare('INSERT INTO history (id, business_id, timestamp, payload_json) VALUES (?, ?, ?, ?)').bind(record.id, businessId, record.timestamp, JSON.stringify(record)).run();
+}
+async function rowPayloads(db: D1Database, table: string, businessId: string, order = ''): Promise<Row[]> {
+  const allowed = new Set(['products', 'sales', 'stock_movements', 'history', 'requests']);
+  if (!allowed.has(table)) throw new Error('Invalid data collection');
+  if (table === 'products') {
+    const result = await db.prepare(`SELECT * FROM products WHERE business_id = ? ${order}`).bind(businessId).all<Row>();
+    return Promise.all((result.results ?? []).map((row) => productFromRow(db, row)));
+  }
+  const result = await db.prepare(`SELECT payload_json FROM ${table} WHERE business_id = ? ${order}`).bind(businessId).all<{ payload_json: string }>();
+  return (result.results ?? []).map((row) => json(row.payload_json, {} as Row));
+}
+async function productFromRow(db: D1Database, row: Row): Promise<Row> {
+  const product = json<Row>(row.payload_json, {});
+  const result = await db.prepare('SELECT id, quantity, expiry_date, received_at FROM stock_batches WHERE product_id = ? AND quantity > 0 ORDER BY CASE WHEN expiry_date = \'\' THEN 1 ELSE 0 END, expiry_date, received_at').bind(String(row.id)).all<Row>();
+  product.id = String(row.id); product.businessId = String(row.business_id);
+  const qty = Number(row.quantity);
+  const batches = (result.results ?? []).map((batch) => ({ id: String(batch.id), quantity: Number(batch.quantity), expiryDate: String(batch.expiry_date), receivedAt: String(batch.received_at) }));
+  product.quantity = qty; product.checkoutQuantity = Number(row.checkout_quantity);
+  product.catalogListed = product.catalogListed !== false;
+  product.batches = batches;
+  product.expiryDate = qty > 0 && batches.length ? String(batches[0].expiryDate ?? '') : '';
+  return product;
+}
+async function ownerSession(request: Request, env: Env): Promise<{ token: string; expiresAt: string } | Response> {
+  const token = tokenFrom(request);
+  if (!token) return error('Owner console is locked or expired.', 401);
+  const hash = await digestToken(token);
+  const row = await env.DB.prepare('SELECT expires_at FROM owner_sessions WHERE token_hash = ? AND expires_at > ?').bind(hash, now()).first<Row>();
+  return row ? { token, expiresAt: String(row.expires_at) } : error('Owner console is locked or expired.', 401);
+}
+
+async function handle(request: Request, env: Env): Promise<Response> {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/$/, '') || '/';
+  const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  const method = request.method.toUpperCase();
+  const db = env.DB;
+
+  if (method === 'GET' && path === '/') return response({ service: 'townmart-api', version: 1, database: 'D1' });
+  if (method === 'GET' && path === '/api/health') {
+    await db.prepare('SELECT 1').first();
+    return response({ ok: true, database: 'connected' });
+  }
+
+  if (method === 'POST' && path === '/api/auth/login') {
+    const body = await bodyOf(request);
+    const username = String(body.username ?? '').trim();
+    const password = String(body.password ?? '');
+    const loginRole = String(body.loginRole ?? body.role ?? 'Admin');
+    const row = await db.prepare('SELECT * FROM users WHERE username_key = ? OR email_key = ? LIMIT 1').bind(username.toLowerCase(), username.toLowerCase()).first<Row>();
+    if (!row || !(await verifyPassword(password, String(row.password_hash)))) return error('Incorrect username or password', 401);
+    const user = mapUser(row);
+    if ((loginRole === 'Admin' && user.role !== 'Admin') || (loginRole === 'Staff' && user.role === 'Admin')) {
+      return error(user.role === 'Admin' ? 'This account is not a staff account. Choose Admin login instead.' : 'This account is not an admin account. Choose Staff login instead.', 403);
+    }
+    if (!user.active) return error('This account is disabled. Contact the admin.', 403);
+    const businesses = await visibleBusinesses(db, user);
+    if (!businesses.length) return error('This account has no business access. Contact the admin.', 403);
+    const token = newToken();
+    const tokenHash = await digestToken(token);
+    const activeBusinessId = String(businesses[0].id);
+    await db.prepare('INSERT INTO sessions (token_hash, user_id, active_business_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(tokenHash, user.id, activeBusinessId, now(), new Date(Date.now() + 30 * 86400000).toISOString()).run();
+    const auth = { token, user, businessId: activeBusinessId };
+    await addHistory(db, auth, 'LOGIN', 'Signed in');
+    return response({ token, user: publicUser(user), activeBusinessId });
+  }
+  if (method === 'POST' && path === '/api/auth/logout') {
+    const token = tokenFrom(request);
+    if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await digestToken(token)).run();
+    return response({ ok: true });
+  }
+  if (method === 'POST' && path === '/api/auth/forgot-password') {
+    const body = await bodyOf(request);
+    const email = String(body.email ?? '').trim().toLowerCase();
+    const username = String(body.username ?? '').trim().toLowerCase();
+    const newPassword = String(body.newPassword ?? body.password ?? '');
+    if (!email || !username) return error('Enter both your account email address and username to verify your account.');
+    if (newPassword.length < 8) return error('New password must be at least 8 characters.');
+    const row = await db.prepare('SELECT * FROM users WHERE email_key = ? AND username_key = ? LIMIT 1').bind(email, username).first<Row>();
+    if (!row) return error('No account matched that email address and username.', 404);
+    if (Number(row.active ?? 0) !== 1) return error('This account is disabled. Contact the admin.', 403);
+    const userId = String(row.id);
+    await db.batch([
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(newPassword), now(), userId),
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    ]);
+    return response({ ok: true, message: 'Password updated. You can now sign in with your new password.' });
+  }
+  if (method === 'POST' && path === '/api/auth/change-password') {
+    const auth = await requireAuth(request, env);
+    if (!hasAuth(auth)) return auth;
+    const body = await bodyOf(request);
+    const currentPassword = String(body.currentPassword ?? '');
+    const newPassword = String(body.newPassword ?? '');
+    if (!currentPassword) return error('Enter your current password.');
+    if (newPassword.length < 8) return error('New password must be at least 8 characters.');
+    const row = await db.prepare('SELECT password_hash FROM users WHERE id = ?').bind(auth.user.id).first<{ password_hash: string }>();
+    if (!row || !(await verifyPassword(currentPassword, String(row.password_hash)))) return error('Current password is incorrect.', 401);
+    await db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(newPassword), now(), auth.user.id).run();
+    await addHistory(db, auth, 'PASSWORD_CHANGED', auth.user.username);
+    return response({ ok: true });
+  }
+  if (method === 'GET' && path === '/api/auth/me') {
+    const auth = await requireAuth(request, env);
+    if (!hasAuth(auth)) return auth;
+    const profileRow = await db.prepare('SELECT profile_json FROM user_profiles WHERE user_id = ?').bind(auth.user.id).first<{ profile_json: string }>();
+    return response({ user: publicUser(auth.user), profile: json(profileRow?.profile_json, { name: auth.user.name, email: auth.user.email, photo: '' }), activeBusinessId: auth.businessId, businesses: await visibleBusinesses(db, auth.user) });
+  }
+  if (method === 'POST' && path === '/api/session/business') {
+    const auth = await requireAuth(request, env);
+    if (!hasAuth(auth)) return auth;
+    const body = await bodyOf(request); const businessId = String(body.businessId ?? '');
+    if (!(await ownsBusiness(db, auth, businessId))) return error('You do not have access to that business.', 403);
+    await db.prepare('UPDATE sessions SET active_business_id = ? WHERE token_hash = ?').bind(businessId, await digestToken(auth.token)).run();
+    return response({ activeBusinessId: businessId });
+  }
+
+  if (method === 'POST' && path === '/api/setup/admin') {
+    if (!env.BOOTSTRAP_SECRET || request.headers.get('x-bootstrap-secret') !== env.BOOTSTRAP_SECRET) return error('Setup is not available.', 404);
+    const count = await db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'Admin'").first<{ count: number }>();
+    if (Number(count?.count ?? 0) > 0) return error('Initial admin setup is already complete.', 409);
+    const body = await bodyOf(request);
+    const name = String(body.name ?? '').trim(); const username = String(body.username ?? '').trim(); const email = String(body.email ?? '').trim().toLowerCase(); const password = String(body.password ?? '');
+    const businessName = String(body.businessName ?? 'Town Mart').trim();
+    let business = await db.prepare('SELECT id FROM businesses ORDER BY sort_order LIMIT 1').first<{ id: string }>();
+    if (!name || username.length < 3 || !/^\S+@\S+\.\S+$/.test(email) || password.length < 12 || businessName.length < 2 || businessName.length > 40) return error('Provide a name, username, valid email, password of at least 12 characters, and a business name from 2 to 40 characters.');
+    if (!business) {
+      const businessId = 'townmart'; const timestamp = now();
+      await db.prepare('INSERT INTO businesses (id, name, name_key, accent, sort_order, created_at) VALUES (?, ?, ?, ?, 0, ?)').bind(businessId, businessName, businessName.toLowerCase(), '#e77c1f', timestamp).run();
+      business = { id: businessId };
+    }
+    const userId = id();
+    try {
+      await db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
+        .bind(userId, username, username.toLowerCase(), name, email, email, await hashPassword(password), 'Admin', JSON.stringify([business.id]), now(), now()).run();
+    } catch { return error('That username or email is already in use.'); }
+    return response({ ok: true, userId }, 201);
+  }
+
+  const auth = await requireAuth(request, env);
+  if (!hasAuth(auth)) {
+    // Owner console routes have their own separate, short-lived session.
+    if (parts[0] === 'api' && parts[1] === 'owner') return await handleOwner(request, env, parts, path, method);
+    return auth;
+  }
+
+  if (method === 'GET' && path === '/api/businesses') return response({ businesses: await visibleBusinesses(db, auth.user) });
+  if (method === 'DELETE' && parts.length === 3 && parts[0] === 'api' && parts[1] === 'businesses') {
+    const businessId = parts[2];
+    if (!can(auth.user, 'business.delete')) return error("You don't have access to delete businesses.", 403);
+    if (!(await ownsBusiness(db, auth, businessId))) return error('Business not found.', 404);
+    const existing = await db.prepare('SELECT id FROM businesses WHERE id = ?').bind(businessId).first<Row>();
+    if (!existing) return error('Business not found.', 404);
+    const total = await db.prepare('SELECT COUNT(*) AS count FROM businesses').first<{ count: number }>();
+    if (Number(total?.count ?? 0) <= 1) return error('The last business cannot be deleted. Add another business first.');
+    if (auth.user.role !== 'Admin' && auth.user.businessIds.length <= 1) {
+      return error('You must keep at least one business assigned to your account.');
+    }
+    const accounts = await db.prepare('SELECT id, role, active, business_ids_json FROM users').all<Row>();
+    const statements: D1PreparedStatement[] = [];
+    for (const row of accounts.results ?? []) {
+      const businessIds = json<string[]>(row.business_ids_json, []);
+      if (!businessIds.includes(businessId)) continue;
+      const remaining = businessIds.filter((idValue) => idValue !== businessId);
+      const disable = String(row.role) !== 'Admin' && remaining.length === 0;
+      statements.push(db.prepare('UPDATE users SET business_ids_json = ?, active = ?, updated_at = ? WHERE id = ?')
+        .bind(JSON.stringify(remaining), disable ? 0 : Number(row.active), now(), String(row.id)));
+      if (disable) {
+        statements.push(db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(String(row.id)));
+      } else {
+        statements.push(db.prepare("UPDATE sessions SET active_business_id = (SELECT id FROM businesses WHERE id <> ? ORDER BY sort_order, created_at, name LIMIT 1) WHERE user_id = ? AND active_business_id = ?")
+          .bind(businessId, String(row.id), businessId));
+      }
+    }
+    statements.push(db.prepare('DELETE FROM businesses WHERE id = ?').bind(businessId));
+    await db.batch(statements);
+    return response({ ok: true });
+  }
+
+  if (method === 'GET' && parts.length === 3 && parts[0] === 'api' && parts[1] === 'businesses') {
+    const businessId = parts[2];
+    if (!(await ownsBusiness(db, auth, businessId))) return error('Business not found.', 404);
+    const row = await db.prepare('SELECT * FROM businesses WHERE id = ?').bind(businessId).first<Row>();
+    if (!row) return error('Business not found.', 404);
+    const business = mapBusiness(row);
+    const [items, sales, stockMovements, history, requests] = await Promise.all([
+      rowPayloads(db, 'products', businessId, 'ORDER BY created_at DESC'),
+      rowPayloads(db, 'sales', businessId, 'ORDER BY timestamp ASC'),
+      rowPayloads(db, 'stock_movements', businessId, 'ORDER BY timestamp ASC'),
+      rowPayloads(db, 'history', businessId, 'ORDER BY timestamp DESC'),
+      rowPayloads(db, 'requests', businessId, 'ORDER BY created_at ASC'),
+    ]);
+    return response({ business: { ...business, items, sales, stockMovements, history, requests } });
+  }
+  if (method === 'POST' && path === '/api/businesses') {
+    if (!can(auth.user, 'business.add')) return error("You don't have access to add businesses.", 403);
+    const body = await bodyOf(request); const name = String(body.name ?? '').trim();
+    if (name.length < 2 || name.length > 40) return error('Business names must be 2 to 40 characters.');
+    const businessId = String(body.id ?? `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${id().slice(0, 6)}`);
+    const categories = Array.isArray(body.categories) ? body.categories.map((entry) => typeof entry === 'string' ? entry : String((entry as Row).name ?? '')).filter(Boolean) : [];
+    const preferences = body.preferences && typeof body.preferences === 'object' ? body.preferences as Row : { compactCards: false, lowStockThreshold: 5 };
+    const record = { id: businessId, name, accent: String(body.accent ?? ''), photo: String(body.photo ?? ''), createdAt: now(), sortOrder: Number((await db.prepare('SELECT COUNT(*) AS count FROM businesses').first<{ count: number }>())?.count ?? 0), categories, preferences };
+    if (record.photo && (!record.photo.startsWith('data:image/') || record.photo.length > 700000)) return error('Choose a smaller business profile image.');
+    try { await db.prepare('INSERT INTO businesses (id, name, name_key, accent, sort_order, created_at, categories_json, preferences_json, photo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(businessId, name, name.toLowerCase(), record.accent, record.sortOrder, record.createdAt, JSON.stringify(categories), JSON.stringify(record.preferences), record.photo).run(); }
+    catch { return error('That business name is already in use.'); }
+    if (auth.user.role === 'Admin' || auth.user.role === 'Owner') {
+      if (!auth.user.businessIds.includes(businessId)) auth.user.businessIds.push(businessId);
+      await db.prepare('UPDATE users SET business_ids_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(auth.user.businessIds), now(), auth.user.id).run();
+    }
+    await addHistory(db, auth, 'BUSINESS_ADDED', name, businessId);
+    return response({ business: record }, 201);
+  }
+  if (method === 'PATCH' && parts.length === 3 && parts[0] === 'api' && parts[1] === 'businesses') {
+    if (!can(auth.user, 'business.rename')) return error("You don't have access to rename businesses.", 403);
+    const businessId = parts[2]; const body = await bodyOf(request);
+    const existing = await db.prepare('SELECT name, accent, photo FROM businesses WHERE id = ?').bind(businessId).first<Row>();
+    if (!existing) return error('Business not found.', 404);
+    const name = String(body.name ?? existing.name).trim();
+    const accent = String(body.accent ?? existing.accent ?? '');
+    const photo = String(body.photo ?? existing.photo ?? '');
+    if (name.length < 2 || name.length > 40) return error('Business names must be 2 to 40 characters.');
+    if (accent && !/^#[0-9a-f]{6}$/i.test(accent)) return error('Choose a valid business color.');
+    if (photo && (!photo.startsWith('data:image/') || photo.length > 700000)) return error('Choose a smaller business profile image.');
+    try { const result = await db.prepare('UPDATE businesses SET name = ?, name_key = ?, accent = ?, photo = ? WHERE id = ?').bind(name, name.toLowerCase(), accent, photo, businessId).run(); if (!result.meta.changes) return error('Business not found.', 404); }
+    catch { return error('That business name is already in use.'); }
+    await addHistory(db, auth, 'BUSINESS_RENAMED', name, businessId);
+    return response({ business: await (async () => { const row = await db.prepare('SELECT * FROM businesses WHERE id = ?').bind(businessId).first<Row>(); return row ? mapBusiness(row) : null; })() });
+  }
+
+  if (method === 'GET' && path === '/api/preferences') {
+    const row = await db.prepare('SELECT preferences_json FROM businesses WHERE id = ?').bind(auth.businessId).first<{ preferences_json: string }>();
+    return response({ preferences: json(row?.preferences_json, { compactCards: false, lowStockThreshold: 5 }) });
+  }
+  if (method === 'PATCH' && path === '/api/preferences') {
+    const body = await bodyOf(request); const row = await db.prepare('SELECT preferences_json FROM businesses WHERE id = ?').bind(auth.businessId).first<{ preferences_json: string }>();
+    if (!row) return error('Business not found.', 404);
+    const prefs = json<Row>(row.preferences_json, { compactCards: false, lowStockThreshold: 5 });
+    if ('compactCards' in body) prefs.compactCards = body.compactCards === true;
+    if ('lowStockThreshold' in body) prefs.lowStockThreshold = Math.max(0, Math.min(100000, Math.floor(Number(body.lowStockThreshold) || 0)));
+    await db.prepare('UPDATE businesses SET preferences_json = ? WHERE id = ?').bind(JSON.stringify(prefs), auth.businessId).run();
+    return response({ preferences: prefs });
+  }
+  if (method === 'GET' && path === '/api/categories') {
+    const row = await db.prepare('SELECT categories_json FROM businesses WHERE id = ?').bind(auth.businessId).first<{ categories_json: string }>();
+    const stored = json<string[]>(row?.categories_json, []);
+    return response({ categories: [...new Set(['Food', 'Drinks', 'Grocery', 'Household', 'Personal care', 'Other', ...stored])].sort() });
+  }
+
+  if (method === 'GET' && path === '/api/products') return response({ products: await rowPayloads(db, 'products', auth.businessId, 'ORDER BY created_at DESC') });
+  if (method === 'GET' && path === '/api/sales') return response({ sales: await rowPayloads(db, 'sales', auth.businessId, 'ORDER BY timestamp ASC') });
+  if (method === 'GET' && path === '/api/history') {
+    const rows = await rowPayloads(db, 'history', auth.businessId, 'ORDER BY timestamp DESC');
+    const users = [...new Set(rows.map((entry) => String(entry.userName ?? '')))].filter(Boolean).sort();
+    const actions = [...new Set(rows.map((entry) => String(entry.action ?? '')))].filter(Boolean).sort();
+    const search = (url.searchParams.get('search') ?? '').trim().toLowerCase();
+    const userFilter = url.searchParams.get('user') ?? ''; const actionFilter = url.searchParams.get('action') ?? '';
+    const from = url.searchParams.get('from') ?? ''; const to = url.searchParams.get('to') ?? '';
+    let entries = rows.filter((entry) => {
+      const timestamp = Date.parse(String(entry.timestamp ?? ''));
+      if (search && !`${entry.userName} ${entry.details} ${entry.action} ${entry.role}`.toLowerCase().includes(search)) return false;
+      if (userFilter && entry.userName !== userFilter) return false;
+      if (actionFilter && entry.action !== actionFilter) return false;
+      if (from && timestamp < Date.parse(`${from}T00:00:00+08:00`)) return false;
+      if (to && timestamp >= Date.parse(`${to}T00:00:00+08:00`) + 86400000) return false;
+      return true;
+    });
+    const total = entries.length; const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') ?? 25) || 25));
+    entries = entries.slice(0, limit);
+    return response({ entries, history: entries, total, hasMore: total > entries.length, filters: { users, actions } });
+  }
+  if (method === 'GET' && path === '/api/requests') return response({ requests: await rowPayloads(db, 'requests', auth.businessId, 'ORDER BY created_at DESC') });
+  if (method === 'GET' && path === '/api/users') {
+    if (!can(auth.user, 'account.manage')) return error("You don't have access to manage accounts.", 403);
+    const rows = await db.prepare("SELECT * FROM users WHERE role <> 'Admin' ORDER BY name COLLATE NOCASE").all<Row>();
+    const users = (rows.results ?? []).map(mapUser).filter((user) => auth.user.role === 'Admin' || user.businessIds.some((businessId) => auth.user.businessIds.includes(businessId))).map(publicUser);
+    return response({ users, accounts: users });
+  }
+  if (method === 'POST' && path === '/api/users') return createStaffUser(request, env, auth);
+  if (parts[0] === 'api' && parts[1] === 'users' && parts.length === 3 && method === 'PATCH') return setUserActive(request, env, auth, parts[2]);
+  if (parts[0] === 'api' && parts[1] === 'users' && parts[3] === 'password-reset' && method === 'POST') return resetUserPassword(request, env, auth, parts[2]);
+
+  if (method === 'POST' && parts[0] === 'api' && parts[1] === 'products' && parts[2] === 'remove') return removeProducts(request, env, auth);
+  if (parts[0] === 'api' && parts[1] === 'products' && parts.length >= 3) {
+    const productId = parts[2];
+    if (method === 'POST' && parts[3] === 'stock-movements') return stockMovement(request, env, auth, productId);
+    if (method === 'POST' && parts[3] === 'remove-expired') return removeExpiredStock(request, env, auth, productId);
+    if (method === 'POST' && parts[3] === 'catalog') return publishProduct(request, env, auth, productId);
+    if (method === 'POST' && parts[3] === 'catalog-movements') return catalogMovement(request, env, auth, productId);
+    if (method === 'PATCH' && parts.length === 3) return editProduct(request, env, auth, productId);
+    if (method === 'DELETE' && parts.length === 3) return removeProducts(request, env, auth, [productId]);
+  }
+  if (method === 'POST' && path === '/api/products') return createProduct(request, env, auth);
+  if (method === 'POST' && parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'products') {
+    if (!(await ownsBusiness(db, auth, parts[2]))) return error('Business not found.', 404);
+    return createProduct(request, env, { ...auth, businessId: parts[2] });
+  }
+  if (method === 'POST' && path === '/api/sales') return createSale(request, env, auth);
+  if (method === 'POST' && parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'sales') {
+    if (!(await ownsBusiness(db, auth, parts[2]))) return error('Business not found.', 404);
+    return createSale(request, env, { ...auth, businessId: parts[2] });
+  }
+  if (method === 'POST' && path === '/api/requests') return createRequest(request, env, auth);
+  if (method === 'POST' && parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'requests') {
+    if (!(await ownsBusiness(db, auth, parts[2]))) return error('Business not found.', 404);
+    return createRequest(request, env, { ...auth, businessId: parts[2] });
+  }
+  if (method === 'PATCH' && parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'preferences') {
+    if (!(await ownsBusiness(db, auth, parts[2]))) return error('Business not found.', 404);
+    const businessId = parts[2]; const body = await bodyOf(request);
+    const row = await db.prepare('SELECT preferences_json FROM businesses WHERE id = ?').bind(businessId).first<{ preferences_json: string }>();
+    if (!row) return error('Business not found.', 404);
+    const prefs = json<Row>(row.preferences_json, { compactCards: false, lowStockThreshold: 5 });
+    if ('compactCards' in body) prefs.compactCards = body.compactCards === true;
+    if ('lowStockThreshold' in body) prefs.lowStockThreshold = Math.max(0, Math.min(100000, Math.floor(Number(body.lowStockThreshold) || 0)));
+    await db.prepare('UPDATE businesses SET preferences_json = ? WHERE id = ?').bind(JSON.stringify(prefs), businessId).run();
+    return response({ preferences: prefs });
+  }
+  if (method === 'PATCH' && parts[0] === 'api' && parts[1] === 'requests' && parts.length === 3) return resolveRequest(request, env, auth, parts[2]);
+
+  if (method === 'GET' && path === '/api/profile') {
+    const row = await db.prepare('SELECT profile_json FROM user_profiles WHERE user_id = ?').bind(auth.user.id).first<{ profile_json: string }>();
+    return response({ profile: json(row?.profile_json, { name: auth.user.name, email: auth.user.email, photo: '' }) });
+  }
+  if (method === 'PATCH' && path === '/api/profile') {
+    const body = await bodyOf(request); const name = String(body.name ?? '').trim();
+    if (!name) return error('Enter a display name.');
+    const current = await db.prepare('SELECT profile_json FROM user_profiles WHERE user_id = ?').bind(auth.user.id).first<{ profile_json: string }>();
+    const previous = json(current?.profile_json, { photo: '' });
+    const photo = String(body.photo ?? previous.photo ?? '');
+    if (photo.length > 900000) return error('Profile photo is too large. Choose a smaller image.');
+    const profile = { name, email: auth.user.email, photo };
+    await db.batch([
+      db.prepare('INSERT INTO user_profiles (user_id, profile_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET profile_json = excluded.profile_json, updated_at = excluded.updated_at').bind(auth.user.id, JSON.stringify(profile), now()),
+      db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?').bind(name, now(), auth.user.id),
+    ]);
+    return response({ profile });
+  }
+  if (method === 'POST' && path === '/api/history') {
+    const body = await bodyOf(request); const action = String(body.action ?? '').trim(); const details = String(body.details ?? '').trim();
+    if (!action || action.length > 80 || details.length > 500) return error('Enter a valid activity description.');
+    const businessId = String(body.businessId ?? auth.businessId);
+    if (!(await ownsBusiness(db, auth, businessId))) return error('Business not found.', 404);
+    await addHistory(db, auth, action, details, businessId);
+    return response({ ok: true }, 201);
+  }
+  if (method === 'DELETE' && parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'data') {
+    const businessId = parts[2]; const kind = parts[4];
+    if (!(await ownsBusiness(db, auth, businessId)) || !['Admin', 'Owner'].includes(auth.user.role)) return error('You do not have access to clear this business data.', 403);
+    if (kind === 'products') await db.prepare('DELETE FROM products WHERE business_id = ?').bind(businessId).run();
+    else if (kind === 'sales') await db.prepare('DELETE FROM sales WHERE business_id = ?').bind(businessId).run();
+    else if (kind === 'history') await db.prepare('DELETE FROM history WHERE business_id = ?').bind(businessId).run();
+    else if (kind === 'requests') await db.prepare('DELETE FROM requests WHERE business_id = ?').bind(businessId).run();
+    else return error('Choose a supported data collection.');
+    await addHistory(db, auth, 'DATA_CLEARED', kind, businessId);
+    return response({ ok: true });
+  }
+  if (method === 'GET' && path === '/api/reports') return buildReport(db, auth.businessId, url.searchParams.get('period') ?? 'week', Number(url.searchParams.get('offset') ?? 0));
+  if (method === 'GET' && path === '/api/reports/best-day') return buildBestDay(db, auth.businessId, url.searchParams.get('range') ?? '30');
+  return error('Not found.', 404);
+}
+
+async function handleOwner(request: Request, env: Env, parts: string[], path: string, method: string): Promise<Response> {
+  const db = env.DB;
+  if (method === 'POST' && path === '/api/owner/login') {
+    if (!env.OWNER_ACCESS_CODE) return error('Owner console is not configured.', 503);
+    const body = await bodyOf(request); const received = String(body.accessCode ?? '');
+    const encoder = new TextEncoder(); const expected = encoder.encode(env.OWNER_ACCESS_CODE); const supplied = encoder.encode(received);
+    let difference = expected.length ^ supplied.length;
+    for (let i = 0; i < Math.max(expected.length, supplied.length); i++) difference |= (expected[i] ?? 0) ^ (supplied[i] ?? 0);
+    if (difference !== 0) return error('Incorrect owner access code.', 401);
+    const token = newToken(); const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();
+    await db.prepare('INSERT INTO owner_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)').bind(await digestToken(token), now(), expiresAt).run();
+    return response({ token, expiresAt });
+  }
+  const session = await ownerSession(request, env);
+  if (method === 'POST' && path === '/api/owner/logout') {
+    const token = tokenFrom(request); if (token) await db.prepare('DELETE FROM owner_sessions WHERE token_hash = ?').bind(await digestToken(token)).run();
+    return response({ ok: true });
+  }
+  if (!('token' in session)) return session;
+  if (method === 'GET' && path === '/api/owner/me') return response({ ok: true, expiresAt: session.expiresAt });
+  if (method === 'GET' && path === '/api/owner/businesses') {
+    const result = await db.prepare('SELECT id, name, accent, created_at FROM businesses ORDER BY sort_order, created_at, name').all<Row>();
+    return response({ businesses: (result.results ?? []).map((row) => ({ id: String(row.id), name: String(row.name), accent: String(row.accent ?? ''), createdAt: String(row.created_at ?? '') })) });
+  }
+  if (method === 'GET' && path === '/api/owner/accounts') {
+    const result = await db.prepare("SELECT * FROM users WHERE role <> 'Admin' ORDER BY created_at DESC").all<Row>();
+    return response({ accounts: (result.results ?? []).map((row) => publicUser(mapUser(row))) });
+  }
+  if (method === 'POST' && path === '/api/owner/business-owners') return createBusinessOwner(request, env);
+  if (parts[0] === 'api' && parts[1] === 'owner' && parts[2] === 'accounts' && parts[3] && parts[4] === 'password-reset' && method === 'POST') return resetOwnerManagedAccountPassword(request, env, parts[3]);
+  if (parts[0] === 'api' && parts[1] === 'owner' && parts[2] === 'accounts' && parts[3] && method === 'PATCH') return updateOwnerManagedAccount(request, env, parts[3]);
+  if (method === 'GET' && path === '/api/owner/admins') {
+    const result = await db.prepare("SELECT * FROM users WHERE role = 'Admin' ORDER BY name COLLATE NOCASE").all<Row>();
+    return response({ admins: (result.results ?? []).map((row) => publicUser(mapUser(row))) });
+  }
+  if (method === 'POST' && path === '/api/owner/admins') return createAdmin(request, env);
+  if (parts[0] === 'api' && parts[1] === 'owner' && parts[2] === 'admins' && parts[3] && method === 'PATCH') return setAdminActive(request, env, parts[3]);
+  if (parts[0] === 'api' && parts[1] === 'owner' && parts[2] === 'admins' && parts[4] === 'password-reset' && method === 'POST') return resetAdminPassword(request, env, parts[3]);
+  return error('Not found.', 404);
+}
+
+async function createBusinessOwner(request: Request, env: Env): Promise<Response> {
+  const db = env.DB; const body = await bodyOf(request);
+  const username = String(body.username ?? '').trim(); const name = String(body.name ?? '').trim();
+  const email = String(body.email ?? '').trim().toLowerCase(); const password = String(body.password ?? '');
+  const businessName = String(body.businessName ?? '').trim();
+  if (!/^\S{3,20}$/.test(username)) return error('Username must be 3 to 20 characters with no spaces.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid email address.');
+  if (password.length < 8) return error('Password must be at least 8 characters.');
+  if (!name) return error("Enter the account holder's name.");
+  if (businessName.length < 2 || businessName.length > 40) return error('Business names must be 2 to 40 characters.');
+  const businessId = `${businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${id().slice(0, 6)}`;
+  const userId = id(); const timestamp = now();
+  const business = { id: businessId, name: businessName, accent: '', sortOrder: 0, createdAt: timestamp, categories: [], preferences: { compactCards: false, lowStockThreshold: 5 } };
+  const user = { id: userId, username, name, email, role: 'Owner', active: true, businessIds: [businessId] };
+  try {
+    await db.batch([
+      db.prepare('INSERT INTO businesses (id, name, name_key, accent, sort_order, created_at, categories_json, preferences_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(businessId, businessName, businessName.toLowerCase(), '', 0, timestamp, '[]', JSON.stringify(business.preferences)),
+      db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)').bind(userId, username, username.toLowerCase(), name, email, email, await hashPassword(password), 'Owner', JSON.stringify([businessId]), timestamp, timestamp),
+    ]);
+  } catch { return error('That username, email, or business name is already in use.'); }
+  const history = { id: id(), businessId, userId: 'owner-console', userName: 'Town Mart Team', role: 'Admin', action: 'ACCOUNT_CREATED', details: `${username} · Business Owner`, timestamp };
+  await db.prepare('INSERT INTO history (id, business_id, timestamp, payload_json) VALUES (?, ?, ?, ?)').bind(history.id, businessId, timestamp, JSON.stringify(history)).run();
+  return response({ account: { ...user, uid: userId }, business }, 201);
+}
+
+async function updateOwnerManagedAccount(request: Request, env: Env, userId: string): Promise<Response> {
+  const db = env.DB; const row = await db.prepare("SELECT * FROM users WHERE id = ? AND role <> 'Admin'").bind(userId).first<Row>();
+  if (!row) return error('Account could not be found.', 404);
+  const body = await bodyOf(request); const active = body.active === true;
+  await db.prepare('UPDATE users SET active = ?, updated_at = ? WHERE id = ?').bind(active ? 1 : 0, now(), userId).run();
+  const user = await userById(db, userId);
+  return response({ account: user && publicUser(user), user: user && publicUser(user) });
+}
+async function resetOwnerManagedAccountPassword(request: Request, env: Env, userId: string): Promise<Response> {
+  const db = env.DB; const body = await bodyOf(request); const password = String(body.password ?? '');
+  if (password.length < 8) return error('Password must be at least 8 characters.');
+  const row = await db.prepare("SELECT username FROM users WHERE id = ? AND role <> 'Admin'").bind(userId).first<Row>();
+  if (!row) return error('Account could not be found.', 404);
+  await db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(password), now(), userId).run();
+  return response({ ok: true });
+}
+
+async function createStaffUser(request: Request, env: Env, auth: Auth): Promise<Response> {
+  const db = env.DB; if (!can(auth.user, 'account.create')) return error("You don't have access to create accounts.", 403);
+  const body = await bodyOf(request); const username = String(body.username ?? '').trim(); const name = String(body.name ?? '').trim(); const email = String(body.email ?? '').trim(); const password = String(body.password ?? '');
+  const role = body.role === 'Manager' ? 'Manager' : body.role === 'Owner' && auth.user.role === 'Admin' ? 'Owner' : 'Staff';
+  const rawIds = Array.isArray(body.businessIds) ? body.businessIds.map(String) : [];
+  const businessIds = [...new Set(rawIds)];
+  if (!/^\S{3,20}$/.test(username)) return error('Username must be 3 to 20 characters with no spaces.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid email address.');
+  if (password.length < 8) return error('Password must be at least 8 characters.');
+  if (!name) return error("Enter the account holder's name.");
+  if (!businessIds.length || businessIds.some((businessId) => !auth.user.businessIds.includes(businessId) && auth.user.role !== 'Admin')) return error('Assign this account to a business you manage.');
+  const result = await db.prepare(`SELECT id FROM businesses WHERE id IN (${businessIds.map(() => '?').join(',')})`).bind(...businessIds).all<{ id: string }>();
+  if ((result.results ?? []).length !== businessIds.length) return error('Assign this account to at least one valid business.');
+  const userId = id();
+  try { await db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)').bind(userId, username, username.toLowerCase(), name, email, email.toLowerCase(), await hashPassword(password), role, JSON.stringify(businessIds), now(), now()).run(); }
+  catch { return error('That username or email is already in use.'); }
+  await addHistory(db, auth, 'ACCOUNT_CREATED', `${username} · ${role}`);
+  const user = await userById(db, userId);
+  return response({ user: user && publicUser(user), account: user && publicUser(user) }, 201);
+}
+async function setUserActive(request: Request, env: Env, auth: Auth, idValue: string): Promise<Response> {
+  if (!can(auth.user, 'account.manage')) return error("You don't have access to manage accounts.", 403);
+  const row = await env.DB.prepare("SELECT * FROM users WHERE id = ? AND role <> 'Admin'").bind(idValue).first<Row>();
+  if (!row) return error('Account could not be found.', 404);
+  const target = mapUser(row);
+  if (auth.user.role === 'Owner' && (!target.businessIds.length || target.businessIds.some((businessId) => !auth.user.businessIds.includes(businessId)))) return error('You can only manage accounts assigned to your businesses.', 403);
+  const body = await bodyOf(request); const active = 'active' in body ? body.active === true : target.active;
+  const name = String(body.name ?? target.name).trim();
+  if (!name) return error('Enter the account holder\'s name.');
+  let businessIds = target.businessIds;
+  if (Array.isArray(body.businessIds) && auth.user.role === 'Admin') {
+    businessIds = [...new Set(body.businessIds.map(String))];
+    if (!businessIds.length) return error('Assign this account to at least one business.');
+    const valid = await env.DB.prepare(`SELECT id FROM businesses WHERE id IN (${businessIds.map(() => '?').join(',')})`).bind(...businessIds).all<{ id: string }>();
+    if ((valid.results ?? []).length !== businessIds.length) return error('One or more businesses do not exist.');
+  }
+  await env.DB.prepare('UPDATE users SET active = ?, name = ?, business_ids_json = ?, updated_at = ? WHERE id = ?').bind(active ? 1 : 0, name, JSON.stringify(businessIds), now(), idValue).run();
+  if ('active' in body) await addHistory(env.DB, auth, active ? 'ACCOUNT_ENABLED' : 'ACCOUNT_DISABLED', String(row.username));
+  const user = await userById(env.DB, idValue);
+  return response({ account: user && publicUser(user), user: user && publicUser(user) });
+}
+async function resetUserPassword(request: Request, env: Env, auth: Auth, idValue: string): Promise<Response> {
+  if (!can(auth.user, 'account.manage')) return error("You don't have access to reset passwords.", 403);
+  const body = await bodyOf(request); const password = String(body.password ?? '');
+  if (password.length < 8) return error('Password must be at least 8 characters.');
+  const row = await env.DB.prepare("SELECT username FROM users WHERE id = ? AND role <> 'Admin'").bind(idValue).first<Row>();
+  if (!row) return error('Account could not be found.', 404);
+  await env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(password), now(), idValue).run();
+  await addHistory(env.DB, auth, 'PASSWORD_RESET', String(row.username));
+  return response({ ok: true });
+}
+async function createAdmin(request: Request, env: Env): Promise<Response> {
+  const db = env.DB; const body = await bodyOf(request); const username = String(body.username ?? '').trim(); const name = String(body.name ?? '').trim(); const email = String(body.email ?? '').trim(); const password = String(body.password ?? '');
+  const businesses = Array.isArray(body.businessIds) ? [...new Set(body.businessIds.map(String))] : [];
+  if (!/^\S{3,20}$/.test(username)) return error('Username must be 3 to 20 characters with no spaces.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid email address.');
+  if (password.length < 8 || !name) return error('Enter a name and a password of at least 8 characters.');
+  if (businesses.length) {
+    const valid = await db.prepare(`SELECT id FROM businesses WHERE id IN (${businesses.map(() => '?').join(',')})`).bind(...businesses).all<{ id: string }>();
+    if ((valid.results ?? []).length !== businesses.length) return error('One or more businesses do not exist.');
+  }
+  const userId = id();
+  try { await db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, \'Admin\', 1, ?, ?, ?)').bind(userId, username, username.toLowerCase(), name, email, email.toLowerCase(), await hashPassword(password), JSON.stringify(businesses), now(), now()).run(); }
+  catch { return error('That username or email is already in use.'); }
+  const admin = await userById(db, userId);
+  return response({ admin: admin && publicUser(admin) }, 201);
+}
+async function setAdminActive(request: Request, env: Env, adminId: string): Promise<Response> {
+  const row = await env.DB.prepare("SELECT * FROM users WHERE id = ? AND role = 'Admin'").bind(adminId).first<Row>();
+  if (!row) return error('Admin account not found.', 404);
+  const body = await bodyOf(request); const active = body.active === true;
+  if (!active) {
+    const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'Admin' AND active = 1").first<{ count: number }>();
+    if (Number(count?.count ?? 0) <= 1) return error('At least one active admin account is required.');
+  }
+  await env.DB.prepare('UPDATE users SET active = ?, updated_at = ? WHERE id = ?').bind(active ? 1 : 0, now(), adminId).run();
+  const admin = await userById(env.DB, adminId);
+  return response({ admin: admin && publicUser(admin) });
+}
+async function resetAdminPassword(request: Request, env: Env, adminId: string): Promise<Response> {
+  const body = await bodyOf(request); const password = String(body.password ?? '');
+  if (password.length < 8) return error('Password must be at least 8 characters.');
+  const result = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND role = 'Admin'").bind(await hashPassword(password), now(), adminId).run();
+  return result.meta.changes ? response({ ok: true }) : error('Admin account not found.', 404);
+}
+
+async function createProduct(request: Request, env: Env, auth: Auth): Promise<Response> {
+  if (!can(auth.user, 'product.add')) return error("You don't have access to add products.", 403);
+  const db = env.DB; const body = await bodyOf(request); const name = String(body.name ?? '').trim(); const category = String(body.category ?? '').trim(); const price = Number(body.price); const quantity = Number(body.quantity); const expiryDate = String(body.expiryDate ?? '');
+  if (!name || !category || !Number.isFinite(price) || price < 0 || price > 1000000 || !Number.isInteger(quantity) || quantity < 0 || quantity > 100000 || (quantity > 0 && expiryDate && expiryDate < new Date().toISOString().slice(0, 10))) return error('Check the product name, category, price, and stock amount.');
+  const productId = String(body.id ?? id()); const timestamp = now(); const barcode = String(body.barcode ?? '').trim();
+  const catalogListed = body.catalogListed !== false; const checkoutQuantity = catalogListed ? quantity : 0;
+  const subCategory = String(body.subCategory ?? '').trim();
+  const lowStockThreshold = Number.isInteger(Number(body.lowStockThreshold)) && Number(body.lowStockThreshold) >= 0 ? Number(body.lowStockThreshold) : 5;
+  const hasDefect = Boolean(body.hasDefect);
+  const defectDescription = hasDefect ? String(body.defectDescription ?? '').trim().slice(0, 200) : '';
+  const record: Row = { id: productId, businessId: auth.businessId, name, category, subCategory, store: String(body.store ?? ''), emoji: String(body.emoji ?? ''), photo: String(body.photo ?? ''), barcode, hasDefect, defectDescription, price, quantity, catalogListed, checkoutQuantity, priceCents: Math.round(price * 100), createdAt: timestamp, lastStockUpdateAt: quantity ? timestamp : '', batches: quantity ? [{ id: id(), quantity, expiryDate, receivedAt: timestamp }] : [], lowStockThreshold };
+  try {
+    const statements = [db.prepare('INSERT INTO products (id, business_id, name, name_key, barcode_key, quantity, checkout_quantity, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(productId, auth.businessId, name, name.toLowerCase(), barcode.toLowerCase(), quantity, checkoutQuantity, JSON.stringify(record), timestamp, timestamp)];
+    if (quantity) {
+      const batchId = String((record.batches as Row[])[0].id);
+      statements.push(db.prepare('INSERT INTO stock_batches (id, product_id, business_id, expiry_date, received_at, quantity) VALUES (?, ?, ?, ?, ?, ?)').bind(batchId, productId, auth.businessId, expiryDate, timestamp, quantity));
+      const movementId = id();
+      const movement = { id: movementId, businessId: auth.businessId, itemId: productId, direction: 'IN', quantity, userId: auth.user.id, userName: auth.user.name, role: auth.user.role, timestamp };
+      statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)').bind(movementId, auth.businessId, productId, timestamp, JSON.stringify(movement)));
+    }
+    statements.push(db.prepare('UPDATE businesses SET categories_json = json_insert(categories_json, \'$[#]\', ?) WHERE id = ? AND json_array_length(categories_json) >= 0 AND NOT EXISTS (SELECT 1 FROM json_each(categories_json) WHERE value = ?)').bind(category, auth.businessId, category));
+    await db.batch(statements);
+  } catch { return error('A product with this name or barcode already exists.'); }
+  await addHistory(db, auth, 'PRODUCT_ADDED', `${name} · ${quantity} units${quantity && expiryDate ? ` · expires ${expiryDate}` : ''}`);
+  return response({ product: record }, 201);
+}
+async function editProduct(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {
+  if (!can(auth.user, 'product.edit')) return error("You don't have access to edit products.", 403);
+  const db = env.DB; const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
+  if (!row) return error('Product could not be found.', 404);
+  const record = json<Row>(row.payload_json, {}); const body = await bodyOf(request);
+  const name = String(body.name ?? record.name ?? '').trim(); const price = Number(body.price ?? record.price);
+  if (!name || !Number.isFinite(price) || price < 0 || price > 1000000) return error('Enter a product name and valid price.');
+  for (const field of ['category', 'subCategory', 'store', 'emoji', 'photo', 'barcode', 'lowStockThreshold']) if (field in body) record[field] = body[field];
+  if ('hasDefect' in body) {
+    record.hasDefect = Boolean(body.hasDefect);
+    record.defectDescription = record.hasDefect ? String(body.defectDescription ?? record.defectDescription ?? '').trim().slice(0, 200) : '';
+  } else if ('defectDescription' in body && record.hasDefect) {
+    record.defectDescription = String(body.defectDescription ?? '').trim().slice(0, 200);
+  }
+  if ('catalogListed' in body) record.catalogListed = body.catalogListed === true;
+  if ('checkoutQuantity' in body) {
+    const checkoutQuantity = Number(body.checkoutQuantity);
+    if (!Number.isInteger(checkoutQuantity) || checkoutQuantity < 0 || checkoutQuantity > Number(row.quantity)) return error('Enter a valid Products quantity.');
+    record.checkoutQuantity = checkoutQuantity;
+    record.catalogListed = checkoutQuantity > 0;
+  }
+  record.name = name; record.price = price; record.priceCents = Math.round(price * 100); record.barcode = String(record.barcode ?? '').trim();
+  try { await db.prepare('UPDATE products SET name = ?, name_key = ?, barcode_key = ?, checkout_quantity = ?, payload_json = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(name, name.toLowerCase(), String(record.barcode).toLowerCase(), Number(record.checkoutQuantity ?? row.checkout_quantity), JSON.stringify(record), now(), productId, auth.businessId).run(); }
+  catch { return error('A product with this name or barcode already exists.'); }
+  await addHistory(db, auth, 'PRODUCT_EDITED', name);
+  return response({ product: record });
+}
+async function publishProduct(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {
+  if (!can(auth.user, 'product.publish')) return error("You don't have access to publish products.", 403);
+  const db = env.DB; const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
+  if (!row) return error('Product could not be found.', 404);
+  const record = json<Row>(row.payload_json, {}); record.checkoutQuantity = Number(row.quantity); record.catalogListed = true;
+  await db.prepare('UPDATE products SET checkout_quantity = quantity, payload_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(record), now(), productId).run();
+  await addHistory(db, auth, 'PRODUCT_PUBLISHED', `${record.name} added to checkout`);
+  return response({ product: record });
+}
+async function removeProducts(request: Request, env: Env, auth: Auth, directIds?: string[]): Promise<Response> {
+  if (!can(auth.user, 'product.delete')) return error("You don't have access to remove products.", 403);
+  const ids = directIds ?? ((await bodyOf(request)).ids as unknown[] | undefined)?.map(String) ?? [];
+  if (ids.length > 100) return error('Remove at most 100 products at once.');
+  const removed: Row[] = [];
+  for (const productId of ids) {
+    const row = await env.DB.prepare('SELECT payload_json FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<{ payload_json: string }>();
+    if (!row) continue;
+    removed.push(json(row.payload_json, {}));
+  }
+  if (removed.length) await env.DB.batch(removed.map((product) => env.DB.prepare('DELETE FROM products WHERE id = ? AND business_id = ?').bind(String(product.id), auth.businessId)));
+  for (const product of removed) await addHistory(env.DB, auth, 'PRODUCT_DELETED', String(product.name ?? 'Product'));
+  return response({ removed });
+}
+async function catalogMovement(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {
+  if (!can(auth.user, 'product.edit')) return error("You don't have access to move product stock.", 403);
+  const db = env.DB; const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
+  if (!row) return error('Product could not be found.', 404);
+  const body = await bodyOf(request); const amount = Number(body.quantity); const direction = String(body.direction ?? '');
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100000 || !['TO_PRODUCTS', 'TO_INVENTORY'].includes(direction)) return error('Enter a valid stock transfer quantity.');
+  const current = Number(row.quantity); const listed = Number(row.checkout_quantity); const available = direction === 'TO_PRODUCTS' ? current - listed : listed;
+  if (amount > available) return error(`Only ${available} units are available in ${direction === 'TO_PRODUCTS' ? 'Inventory' : 'Products'}.`);
+  const next = direction === 'TO_PRODUCTS' ? listed + amount : listed - amount;
+  const record = await productFromRow(db, row); record.checkoutQuantity = next; record.catalogListed = next > 0;
+  await db.prepare('UPDATE products SET checkout_quantity = ?, payload_json = ?, updated_at = ? WHERE id = ?').bind(next, JSON.stringify(record), now(), productId).run();
+  await addHistory(db, auth, direction === 'TO_PRODUCTS' ? 'MOVED_TO_PRODUCTS' : 'MOVED_TO_INVENTORY', `${record.name} · ${amount} units`);
+  return response({ product: record });
+}
+
+function consumeBatches(source: Row[], amount: number): Row[] {
+  let remaining = amount;
+  const sorted = [...source].sort((a, b) => {
+    const left = String(a.expiryDate ?? ''); const right = String(b.expiryDate ?? '');
+    if (!left) return right ? 1 : 0;
+    if (!right) return -1;
+    return left.localeCompare(right);
+  });
+  return sorted.flatMap((batch) => {
+    const quantity = Number(batch.quantity ?? 0); const used = Math.min(quantity, remaining); remaining -= used;
+    const left = quantity - used; return left > 0 ? [{ ...batch, quantity: left }] : [];
+  });
+}
+async function refreshProductPayload(db: D1Database, productId: string): Promise<Row | null> {
+  const row = await db.prepare('SELECT * FROM products WHERE id = ?').bind(productId).first<Row>();
+  if (!row) return null;
+  const product = await productFromRow(db, row);
+  await db.prepare('UPDATE products SET payload_json = ? WHERE id = ?').bind(JSON.stringify(product), productId).run();
+  return product;
+}
+function movementRecord(auth: Auth, productId: string, direction: string, quantity: number, timestamp: string): Row {
+  return { id: id(), businessId: auth.businessId, itemId: productId, direction, quantity, userId: auth.user.id, userName: auth.user.name || auth.user.username, role: auth.user.role, timestamp };
+}
+function stockBatchUpdates(db: D1Database, batches: Row[], productId: string, amount: number): D1PreparedStatement[] {
+  let remaining = amount;
+  const sorted = [...batches].sort((a, b) => {
+    const left = String(a.expiryDate ?? ''); const right = String(b.expiryDate ?? '');
+    if (!left) return right ? 1 : 0; if (!right) return -1; return left.localeCompare(right);
+  });
+  const statements: D1PreparedStatement[] = [];
+  for (const batch of sorted) {
+    if (remaining <= 0) break;
+    const take = Math.min(Number(batch.quantity ?? 0), remaining); if (take <= 0) continue;
+    statements.push(db.prepare('UPDATE stock_batches SET quantity = quantity - ? WHERE id = ? AND product_id = ?').bind(take, String(batch.id), productId));
+    remaining -= take;
+  }
+  if (remaining > 0) throw new Error('Stock batch totals do not match current stock.');
+  return statements;
+}
+async function stockMovement(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {
+  if (!can(auth.user, 'stock.add')) return error("You don't have access to change stock.", 403);
+  const db = env.DB; const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
+  if (!row) return error('Product could not be found.', 404);
+  const body = await bodyOf(request); const quantity = Number(body.quantity); const direction = String(body.direction ?? 'IN').toUpperCase();
+  if (!['IN', 'OUT'].includes(direction)) return error('Choose whether stock is going in or out.');
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) return error('Enter a whole quantity from 1 to 100,000.');
+  const product = await productFromRow(db, row); const current = Number(product.quantity); const timestamp = now();
+  if (direction === 'OUT' && quantity > current) return error(`Only ${current} left of ${product.name}.`);
+  if (direction === 'IN' && current + quantity > 100000) return error('Stock cannot exceed 100,000 units.');
+  const expiryDate = String(product.category ?? '').trim().toLowerCase() === 'other' ? '' : String(body.expiryDate ?? '');
+  const reason = String(body.reason ?? '').trim().slice(0, 160);
+  const hasThreshold = body.lowStockThreshold !== undefined && body.lowStockThreshold !== '' && Number.isInteger(Number(body.lowStockThreshold)) && Number(body.lowStockThreshold) >= 0;
+  const nextThreshold = hasThreshold ? Number(body.lowStockThreshold) : null;
+  if (direction === 'IN' && expiryDate && (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || expiryDate < new Date().toISOString().slice(0, 10))) return error('Choose a valid expiry date today or later, or leave it blank.');
+  const movement = movementRecord(auth, productId, direction, quantity, timestamp);
+  if (reason) movement.reason = reason;
+  try {
+    const statements: D1PreparedStatement[] = [];
+    if (direction === 'OUT') {
+      statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = MIN(checkout_quantity, quantity - ?), updated_at = ? WHERE id = ? AND business_id = ?').bind(quantity, quantity, timestamp, productId, auth.businessId));
+      statements.push(...stockBatchUpdates(db, product.batches as Row[], productId, quantity));
+    } else {
+      const batchId = id();
+      statements.push(db.prepare('UPDATE products SET quantity = quantity + ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(quantity, timestamp, productId, auth.businessId));
+      statements.push(db.prepare('INSERT INTO stock_batches (id, product_id, business_id, expiry_date, received_at, quantity) VALUES (?, ?, ?, ?, ?, ?)').bind(batchId, productId, auth.businessId, expiryDate, timestamp, quantity));
+    }
+    statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)').bind(movement.id, auth.businessId, productId, timestamp, JSON.stringify(movement)));
+    await db.batch(statements);
+  } catch {
+    return error('Stock changed while this update was being saved. Refresh and try again.', 409);
+  }
+  const updated = await refreshProductPayload(db, productId);
+  if (updated && nextThreshold !== null) {
+    updated.lowStockThreshold = nextThreshold;
+    await db.prepare('UPDATE products SET payload_json = ? WHERE id = ?').bind(JSON.stringify(updated), productId).run();
+  }
+  await addHistory(db, auth, direction === 'IN' ? 'STOCK_ADDED' : 'STOCK_DEDUCTED', `${product.name} · ${quantity} units${direction === 'IN' && expiryDate ? ` · expires ${expiryDate}` : ''}${reason ? ` · Reason: ${reason}` : ''}`);
+  return response({ product: updated });
+}
+
+async function removeExpiredStock(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {
+  if (!can(auth.user, 'stock.add')) return error("You don't have access to change stock.", 403);
+  const db = env.DB;
+  const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
+  if (!row) return error('Product could not be found.', 404);
+  const body = await bodyOf(request);
+  const batchId = body.batchId ? String(body.batchId) : '';
+  const allowExpiring = body.allowExpiring === true;
+  const clientToday = typeof body.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10);
+  const product = await productFromRow(db, row);
+  const activeBatches = (product.batches as Row[] || []).filter((b) => Number(b.quantity ?? 0) > 0);
+  const targetBatches = activeBatches.filter((b) => {
+    const exp = String(b.expiryDate ?? '');
+    if (batchId) {
+      if (String(b.id) !== batchId) return false;
+      return allowExpiring ? true : Boolean(exp && exp < clientToday);
+    }
+    return Boolean(exp && exp < clientToday);
+  });
+  if (!targetBatches.length) return error('No matching stock batches found to remove.');
+  const removedQty = targetBatches.reduce((sum, b) => sum + Number(b.quantity ?? 0), 0);
+  const timestamp = now();
+  const movement = movementRecord(auth, productId, 'OUT', removedQty, timestamp);
+  const statements: D1PreparedStatement[] = [
+    db.prepare('UPDATE products SET quantity = MAX(0, quantity - ?), checkout_quantity = MIN(checkout_quantity, MAX(0, quantity - ?)), updated_at = ? WHERE id = ? AND business_id = ?')
+      .bind(removedQty, removedQty, timestamp, productId, auth.businessId),
+    ...targetBatches.map((b) => db.prepare('UPDATE stock_batches SET quantity = 0 WHERE id = ? AND product_id = ?').bind(String(b.id), productId)),
+    db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)')
+      .bind(movement.id, auth.businessId, productId, timestamp, JSON.stringify(movement)),
+  ];
+  await db.batch(statements);
+  const updated = await refreshProductPayload(db, productId);
+  const dates = [...new Set(targetBatches.map((b) => String(b.expiryDate ?? '')).filter(Boolean))].join(', ');
+  await addHistory(db, auth, 'EXPIRED_STOCK_REMOVED', `${product.name} · ${removedQty} expired/expiring unit(s) removed${dates ? ` (${dates})` : ''}`);
+  return response({ product: updated, removedQuantity: removedQty });
+}
+
+async function createSale(request: Request, env: Env, auth: Auth): Promise<Response> {
+  if (!can(auth.user, 'checkout.create')) return error("You don't have access to checkout.", 403);
+  const db = env.DB; const body = await bodyOf(request);
+  const rawLines = Array.isArray(body.lines) ? body.lines : Array.isArray(body.items) ? body.items : [];
+  const seen = new Set<string>(); const resolved: { product: Row; quantity: number; unitPriceCents: number; subtotalCents: number }[] = [];
+  for (const raw of rawLines) {
+    if (!raw || typeof raw !== 'object') return error('Review the checkout quantities.');
+    const line = raw as Row; const productId = String(line.id ?? line.itemId ?? ''); const quantity = Number(line.quantity ?? line.qty);
+    if (!productId || !Number.isInteger(quantity) || quantity < 1 || seen.has(productId)) return error('Review the checkout quantities.');
+    seen.add(productId);
+    const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
+    if (!row) return error('Review the checkout quantities.');
+    const product = await productFromRow(db, row); const available = Number(product.checkoutQuantity ?? product.quantity);
+    if (quantity > available) return error(`Only ${available} left of ${product.name} in Products.`);
+    const unitPriceCents = Number(product.priceCents ?? Math.round(Number(product.price ?? 0) * 100));
+    resolved.push({ product, quantity, unitPriceCents, subtotalCents: unitPriceCents * quantity });
+  }
+  if (!resolved.length) return error('Add a product to the checkout first.');
+  const timestamp = now(); const saleId = String(body.id ?? id());
+  const totalCents = resolved.reduce((sum, line) => sum + line.subtotalCents, 0);
+  const sale: Row = {
+    id: saleId, businessId: auth.businessId, userId: auth.user.id,
+    userName: auth.user.name || auth.user.username, role: auth.user.role,
+    timestamp, items: resolved.map(({ product, quantity, unitPriceCents, subtotalCents }) => ({
+      itemId: product.id, nameSnapshot: product.name, unitPriceSnapshot: unitPriceCents / 100,
+      unitPriceCents, qty: quantity, subtotal: subtotalCents / 100, subtotalCents,
+    })), total: totalCents / 100, totalCents,
+  };
+  const statements: D1PreparedStatement[] = [];
+  try {
+    for (const line of resolved) {
+      statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = checkout_quantity - ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(line.quantity, line.quantity, timestamp, String(line.product.id), auth.businessId));
+      statements.push(...stockBatchUpdates(db, line.product.batches as Row[], String(line.product.id), line.quantity));
+      const movement = movementRecord(auth, String(line.product.id), 'OUT', line.quantity, timestamp);
+      statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)').bind(movement.id, auth.businessId, String(line.product.id), timestamp, JSON.stringify(movement)));
+    }
+    statements.push(db.prepare('INSERT INTO sales (id, business_id, timestamp, total_cents, payload_json) VALUES (?, ?, ?, ?, ?)').bind(saleId, auth.businessId, timestamp, totalCents, JSON.stringify(sale)));
+    await db.batch(statements);
+  } catch {
+    return error('Stock changed during checkout. Refresh the cart and try again.', 409);
+  }
+  for (const line of resolved) await refreshProductPayload(db, String(line.product.id));
+  const detail = resolved.map((line) => `${line.product.name} × ${line.quantity}`).join(', ');
+  await addHistory(db, auth, 'CHECKOUT', `${detail} · ₱${(totalCents / 100).toFixed(2)}`);
+  return response({ sale }, 201);
+}
+
+async function createRequest(request: Request, env: Env, auth: Auth): Promise<Response> {
+  if (!can(auth.user, 'request.create')) return error("You don't have access to create requests.", 403);
+  const body = await bodyOf(request); const type = String(body.type ?? '').trim();
+  const details = String(body.details ?? body.product ?? '').trim();
+  if (!type || !details) return error('Choose a request type and enter details.');
+  const db = env.DB; const timestamp = now(); const requestId = String(body.id ?? id());
+  const current = await db.prepare('SELECT COUNT(*) AS count FROM requests WHERE business_id = ?').bind(auth.businessId).first<{ count: number }>();
+  const record: Row = { id: requestId, businessId: auth.businessId, userId: auth.user.id, userName: auth.user.name || auth.user.username, name: auth.user.name || auth.user.username, type, product: details, details, quantity: 1, status: 'pending', date: timestamp, queueNumber: Number(current?.count ?? 0) + 1 };
+  await db.prepare('INSERT INTO requests (id, business_id, status, created_at, payload_json) VALUES (?, ?, ?, ?, ?)').bind(requestId, auth.businessId, 'pending', timestamp, JSON.stringify(record)).run();
+  await addHistory(db, auth, 'STOCK_REQUESTED', `${type} · ${details}`);
+  return response({ request: record }, 201);
+}
+async function resolveRequest(request: Request, env: Env, auth: Auth, requestId: string): Promise<Response> {
+  if (!['Admin', 'Owner', 'Manager'].includes(auth.user.role)) return error("You don't have access to resolve requests.", 403);
+  const db = env.DB; const row = await db.prepare('SELECT * FROM requests WHERE id = ? AND business_id = ?').bind(requestId, auth.businessId).first<Row>();
+  if (!row) return error('Request could not be found.', 404);
+  const record = json<Row>(row.payload_json, {}); const body = await bodyOf(request); const status = String(body.status ?? '').toLowerCase();
+  if (!['approved', 'denied'].includes(status)) return error('Choose approve or deny.');
+  if (record.status !== 'pending') return error('This request was already handled.');
+  record.status = status; record.resolvedAt = now();
+  const result = await db.prepare("UPDATE requests SET status = ?, payload_json = ? WHERE id = ? AND business_id = ? AND status = 'pending'").bind(status, JSON.stringify(record), requestId, auth.businessId).run();
+  if (!result.meta.changes) return error('This request was already handled.', 409);
+  await addHistory(db, auth, status === 'approved' ? 'REQUEST_APPROVED' : 'REQUEST_DENIED', `${record.name} · ${record.type} · ${record.product}`);
+  return response({ request: record });
+}
+
+function manilaDate(date: Date): { year: number; month: number; day: number; hour: number; weekday: number } {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23', weekday: 'short' }).formatToParts(date);
+  const value = (name: string) => Number(parts.find((part) => part.type === name)?.value ?? 0);
+  const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return { year: value('year'), month: value('month'), day: value('day'), hour: value('hour'), weekday: dayNames.indexOf(parts.find((part) => part.type === 'weekday')?.value ?? '') };
+}
+function centsOf(sale: Row): number { return Number(sale.totalCents ?? Math.round(Number(sale.total ?? 0) * 100)); }
+async function buildReport(db: D1Database, businessId: string, periodValue: string, offsetValue: number): Promise<Response> {
+  const period = ['day', 'week', 'month', 'year'].includes(periodValue) ? periodValue : 'week';
+  const offset = Number.isFinite(offsetValue) ? Math.trunc(offsetValue) : 0;
+  const sales = await rowPayloads(db, 'sales', businessId, 'ORDER BY timestamp ASC');
+  const current = manilaDate(new Date());
+  const start = new Date(); const end = new Date();
+  const labels: string[] = [];
+  if (period === 'day') {
+    const startWall = new Date(Date.UTC(current.year, current.month - 1, current.day + offset) - 8 * 3600000);
+    start.setTime(startWall.getTime()); end.setTime(startWall.getTime() + 86400000);
+    labels.push(...Array.from({ length: 24 }, (_, hour) => `${hour % 12 || 12}${hour < 12 ? 'a' : 'p'}`));
+  } else if (period === 'week') {
+    const mondayOffset = current.weekday;
+    const startWall = new Date(Date.UTC(current.year, current.month - 1, current.day - mondayOffset + offset * 7) - 8 * 3600000);
+    start.setTime(startWall.getTime()); end.setTime(startWall.getTime() + 7 * 86400000);
+    labels.push('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun');
+  } else if (period === 'month') {
+    const startWall = new Date(Date.UTC(current.year, current.month - 1 + offset, 1) - 8 * 3600000);
+    const endWall = new Date(Date.UTC(current.year, current.month + offset, 1) - 8 * 3600000);
+    start.setTime(startWall.getTime()); end.setTime(endWall.getTime());
+    labels.push(...Array.from({ length: (endWall.getTime() - startWall.getTime()) / 86400000 }, (_, index) => String(index + 1)));
+  } else {
+    const startWall = new Date(Date.UTC(current.year + offset, 0, 1) - 8 * 3600000);
+    const endWall = new Date(Date.UTC(current.year + offset + 1, 0, 1) - 8 * 3600000);
+    start.setTime(startWall.getTime()); end.setTime(endWall.getTime());
+    labels.push('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
+  }
+  const filtered = sales.filter((sale) => { const at = Date.parse(String(sale.timestamp ?? '')); return Number.isFinite(at) && at >= start.getTime() && at < end.getTime(); });
+  const totalSalesCents = filtered.reduce((sum, sale) => sum + centsOf(sale), 0);
+  const buckets = labels.map((label) => ({ label, totalCents: 0 }));
+  const top = new Map<string, { name: string; quantity: number; amountCents: number }>();
+  for (const sale of filtered) {
+    const date = manilaDate(new Date(String(sale.timestamp))); const index = period === 'day' ? date.hour : period === 'week' ? date.weekday : period === 'month' ? date.day - 1 : date.month - 1;
+    if (buckets[index]) buckets[index].totalCents += centsOf(sale);
+    for (const raw of Array.isArray(sale.items) ? sale.items as Row[] : []) {
+      const key = String(raw.itemId ?? raw.nameSnapshot ?? 'Product');
+      const entry = top.get(key) ?? { name: String(raw.nameSnapshot ?? 'Product'), quantity: 0, amountCents: 0 };
+      entry.quantity += Number(raw.qty ?? raw.quantity ?? 1); entry.amountCents += Number(raw.subtotalCents ?? Math.round(Number(raw.subtotal ?? 0) * 100)); top.set(key, entry);
+    }
+  }
+  const topSelling = [...top.values()].sort((a, b) => b.quantity - a.quantity || b.amountCents - a.amountCents).slice(0, 8).map((item, index) => ({ rank: index + 1, ...item }));
+  const orderCount = filtered.length; const currentPeriod = offset === 0;
+  return response({ period, periodLabel: currentPeriod ? `This ${period}` : `${start.toLocaleDateString('en-US', { timeZone: 'Asia/Manila' })} – ${new Date(end.getTime() - 1000).toLocaleDateString('en-US', { timeZone: 'Asia/Manila' })}`, caption: currentPeriod ? `Sales this ${period}` : `Sales for selected ${period}`, canGoNext: offset < 0, totalSalesCents, orderCount, summaryText: orderCount ? `Average order value: ₱${(totalSalesCents / orderCount / 100).toFixed(2)}` : 'No checkout sales recorded for this period yet.', topSelling, buckets, hasSales: orderCount > 0 });
+}
+async function buildBestDay(db: D1Database, businessId: string, rangeValue: string): Promise<Response> {
+  const range = ['7', '30', 'month', 'all'].includes(rangeValue) ? rangeValue : '30';
+  const sales = await rowPayloads(db, 'sales', businessId, 'ORDER BY timestamp DESC'); const nowDate = new Date();
+  const filtered = sales.filter((sale) => {
+    const at = Date.parse(String(sale.timestamp ?? '')); if (!Number.isFinite(at)) return false;
+    if (range === '7' && at < nowDate.getTime() - 7 * 86400000) return false;
+    if (range === '30' && at < nowDate.getTime() - 30 * 86400000) return false;
+    if (range === 'month') { const wall = manilaDate(new Date(at)); const current = manilaDate(nowDate); if (wall.month !== current.month || wall.year !== current.year) return false; }
+    return true;
+  });
+  const totals = new Map<string, { id: string; name: string; days: number[] }>();
+  for (const sale of filtered) {
+    const weekday = manilaDate(new Date(String(sale.timestamp))).weekday;
+    for (const raw of Array.isArray(sale.items) ? sale.items as Row[] : []) {
+      const productId = String(raw.itemId ?? raw.nameSnapshot ?? 'Product');
+      const product = totals.get(productId) ?? { id: productId, name: String(raw.nameSnapshot ?? 'Product'), days: [0, 0, 0, 0, 0, 0, 0] };
+      product.days[weekday] += Number(raw.qty ?? raw.quantity ?? 1); totals.set(productId, product);
+    }
+  }
+  return response({ products: [...totals.values()].sort((a, b) => b.days.reduce((x, y) => x + y, 0) - a.days.reduce((x, y) => x + y, 0)).slice(0, 5), hasSales: filtered.length > 0 });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    let result: Response;
+    try { result = await handle(request, env); }
+    catch (cause) {
+      console.error('TownMart API request failed', cause);
+      result = error('The request could not be completed. Please retry.', 500);
+    }
+    const headers = new Headers(result.headers);
+    for (const [key, value] of Object.entries(corsHeaders)) headers.set(key, value);
+    headers.set('x-content-type-options', 'nosniff');
+    return new Response(result.body, { status: result.status, statusText: result.statusText, headers });
+  },
+};

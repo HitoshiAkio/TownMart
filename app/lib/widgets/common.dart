@@ -645,22 +645,25 @@ class NavPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bg = active
+        ? Color.lerp(AppColors.orange, Colors.white, 0.24)!
+        : AppColors.orange;
     return Material(
-      color: active ? AppColors.orange : AppColors.gold,
-      borderRadius: BorderRadius.circular(19),
+      color: bg,
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(19),
+        borderRadius: BorderRadius.circular(10),
         child: Container(
-          height: 35,
+          height: 32,
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Text(
             label,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -676,14 +679,14 @@ class ContextControls extends StatelessWidget {
     required this.businesses,
     required this.activeBusinessId,
     required this.onSwitch,
-    required this.onLogout,
+    this.onLogout,
     this.onConfirmSwitch,
   });
 
   final List<BusinessOption> businesses;
   final String activeBusinessId;
   final ValueChanged<String> onSwitch;
-  final VoidCallback onLogout;
+  final VoidCallback? onLogout;
   final Future<bool> Function(String businessId)? onConfirmSwitch;
 
   @override
@@ -730,8 +733,10 @@ class ContextControls extends StatelessWidget {
               ),
             ),
           ),
-        const SizedBox(width: 8),
-        AppButton(label: 'Log out', onPressed: onLogout),
+        if (onLogout != null) ...[
+          const SizedBox(width: 8),
+          AppButton(label: 'Log out', onPressed: onLogout!),
+        ],
       ],
     );
   }

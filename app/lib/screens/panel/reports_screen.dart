@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../core/categories.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
+import '../../models/models.dart';
 import '../../state/app_scope.dart';
 import '../../widgets/common.dart';
 
-/// Sales report for the active business, based on the same recorded sales as checkout.
+/// Sales panel: Top Selling Products (with Date Range + Category filter),
+/// Sales Graph, and Executive Brief (with Date Range, Daily Report default).
+/// Sales Summary and Best Selling Day per Product are removed per Change 5.
 class ReportsPanel extends StatefulWidget {
   const ReportsPanel({super.key});
 
@@ -14,171 +18,251 @@ class ReportsPanel extends StatefulWidget {
 }
 
 class _ReportsPanelState extends State<ReportsPanel> {
-  int _days = 7;
+  String _topRange = '30';
+  String _topCategory = '';
+  String _briefRange = 'day';
+
+  List<Sale> _filterByRange(List<Sale> sales, String range) {
+    if (range == 'all') return sales;
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final cutoff = switch (range) {
+      'day' => todayStart,
+      '7' || 'week' => todayStart.subtract(const Duration(days: 6)),
+      '30' => todayStart.subtract(const Duration(days: 29)),
+      'month' => DateTime(now.year, now.month, 1),
+      _ => todayStart,
+    };
+    return sales.where((sale) {
+      final date = DateTime.tryParse(sale.timestamp);
+      return date != null && !date.isBefore(cutoff);
+    }).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
+    final business = controller.activeBusiness;
     final sales = controller.repo.sales(controller.activeBusinessId);
-    final cutoff = DateTime.now().subtract(Duration(days: _days));
-    final period = sales.where((sale) {
-      final date = DateTime.tryParse(sale.timestamp);
-      return date != null && !date.isBefore(cutoff);
-    }).toList();
-    final total = period.fold<int>(0, (sum, sale) => sum + sale.totalCents);
-    final top = <String, int>{};
-    final byDay = <String, int>{};
-    for (final sale in period) {
-      final date = DateTime.tryParse(sale.timestamp);
-      if (date != null) {
-        final key =
-            '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-        byDay.update(
-          key,
-          (value) => value + sale.totalCents,
-          ifAbsent: () => sale.totalCents,
-        );
-      }
+    final products = controller.repo.products(controller.activeBusinessId);
+    final categoryById = {for (final p in products) p.id: p.category};
+
+    final topSales = _filterByRange(sales, _topRange);
+    final topMap = <String, ({String name, int qty, int cents})>{};
+    for (final sale in topSales) {
       for (final item in sale.items) {
-        top.update(
-          item.nameSnapshot,
-          (value) => value + item.qty,
-          ifAbsent: () => item.qty,
+        final key = item.itemId ?? item.nameSnapshot;
+        final cat = categoryById[key] ?? 'Other';
+        if (_topCategory.isNotEmpty && cat != _topCategory) continue;
+        final prev = topMap[key];
+        topMap[key] = (
+          name: item.nameSnapshot,
+          qty: (prev?.qty ?? 0) + item.qty,
+          cents: (prev?.cents ?? 0) + item.subtotalCents,
         );
       }
     }
-    final ranked = top.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final bestDay = byDay.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    final ranked = topMap.values.toList()
+      ..sort((a, b) => b.qty.compareTo(a.qty));
+
+    final briefSales = _filterByRange(sales, _briefRange);
+    final briefTotalCents = briefSales.fold<int>(
+      0,
+      (sum, sale) => sum + sale.totalCents,
+    );
+    final briefLabel = switch (_briefRange) {
+      'day' => 'Daily Report (Today)',
+      'week' => 'Last 7 Days',
+      'month' => 'This Month',
+      _ => 'All Time',
+    };
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Admin Panel',
-          style: TextStyle(fontSize: 29, color: Color(0xFF625e5a)),
-        ),
-        const Text(
-          'Sales report',
-          style: TextStyle(fontSize: 13, color: AppColors.muted),
+          'Sales Overview',
+          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final option in const [
-              (7, 'This week'),
-              (30, 'This month'),
-              (365, 'This year'),
-            ])
-              ChoiceChip(
-                label: Text(option.$2),
-                selected: _days == option.$1,
-                onSelected: (_) => setState(() => _days = option.$1),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (bestDay.isNotEmpty)
-          Text(
-            'Best day · ${bestDay.first.key} · ${moneyCents(bestDay.first.value)}',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-        if (byDay.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 120,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final entry
-                    in (byDay.entries.toList()
-                      ..sort((a, b) => a.key.compareTo(b.key))))
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: Tooltip(
-                        message: '${entry.key}: ${moneyCents(entry.value)}',
-                        child: Container(
-                          height:
-                              (entry.value /
-                                      byDay.values.reduce(
-                                        (a, b) => a > b ? a : b,
-                                      ) *
-                                      100)
-                                  .clamp(5, 100)
-                                  .toDouble(),
-                          decoration: BoxDecoration(
-                            color: AppColors.orange,
-                            borderRadius: BorderRadius.circular(5),
-                          ),
+                const Text(
+                  'Top Selling Products',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    SizedBox(
+                      width: 170,
+                      child: DropdownButtonFormField<String>(
+                        value: _topRange,
+                        decoration: const InputDecoration(
+                          labelText: 'Date range',
+                          isDense: true,
                         ),
+                        items: const [
+                          DropdownMenuItem(value: 'day', child: Text('Today')),
+                          DropdownMenuItem(
+                            value: '7',
+                            child: Text('Last 7 days'),
+                          ),
+                          DropdownMenuItem(
+                            value: '30',
+                            child: Text('Last 30 days'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'month',
+                            child: Text('This month'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'all',
+                            child: Text('All time'),
+                          ),
+                        ],
+                        onChanged: (v) => setState(() => _topRange = v ?? '30'),
                       ),
                     ),
-                  ),
+                    SizedBox(
+                      width: 200,
+                      child: DropdownButtonFormField<String>(
+                        value: _topCategory,
+                        decoration: const InputDecoration(
+                          labelText: 'Product category',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('All Categories'),
+                          ),
+                          for (final cat in kProductCategories)
+                            DropdownMenuItem(value: cat, child: Text(cat)),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _topCategory = v ?? ''),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (ranked.isEmpty)
+                  const EmptyState(
+                    title: 'No sales in this selection',
+                    message: 'Completed checkouts will appear here.',
+                    icon: Icons.bar_chart_outlined,
+                    compact: true,
+                  )
+                else
+                  for (final row in ranked.take(10))
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(row.name),
+                      subtitle: Text('${row.qty} sold'),
+                      trailing: Text(
+                        moneyCents(row.cents),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
               ],
             ),
           ),
-        ],
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            _metric('Total sales', moneyCents(total), '$_days day period'),
-            _metric('Orders', '${period.length}', 'Completed checkouts'),
-          ],
         ),
-        const SizedBox(height: 18),
-        const Text(
-          'Top selling products',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 8),
-        if (ranked.isEmpty)
-          const EmptyState(
-            title: 'No sales in this period',
-            message: 'Completed checkouts will appear in this report.',
-            icon: Icons.bar_chart_outlined,
-            compact: true,
-          )
-        else
-          for (final row in ranked.take(10))
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(row.key),
-              trailing: Text('${row.value} sold'),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'EXECUTIVE BRIEF',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.muted,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          Text(
+                            'Business Summary Report',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: 160,
+                      child: DropdownButtonFormField<String>(
+                        value: _briefRange,
+                        decoration: const InputDecoration(
+                          labelText: 'Date range',
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'day',
+                            child: Text('Daily Report'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'week',
+                            child: Text('Last 7 days'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'month',
+                            child: Text('This month'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'all',
+                            child: Text('All time'),
+                          ),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _briefRange = v ?? 'day'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '${business.name} · $briefLabel',
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Gross Sales: ${moneyCents(briefTotalCents)} across ${briefSales.length} completed order(s).',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Tracked products: ${products.length} · Out of stock: ${products.where((p) => p.quantity < 1).length}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
             ),
+          ),
+        ),
       ],
     );
   }
-
-  Widget _metric(String title, String value, String caption) => Container(
-    width: 220,
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: const Color(0xFFe5dacd)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 11, color: AppColors.muted),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          value,
-          style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
-        ),
-        Text(
-          caption,
-          style: const TextStyle(fontSize: 10, color: AppColors.muted),
-        ),
-      ],
-    ),
-  );
 }

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
-import '../../models/models.dart';
 import '../../state/app_scope.dart';
 import '../../widgets/common.dart';
 
@@ -14,6 +13,32 @@ class StaffSettingsScreen extends StatefulWidget {
 class _StaffSettingsScreenState extends State<StaffSettingsScreen> {
   bool _seeded = false;
   late bool _reminders;
+
+  Future<void> _confirmLogout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Log out of your account?'),
+        content: const Text('You will be returned to the sign-in screen.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFdc2626),
+            ),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      AppScope.of(context).logout();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,9 +83,28 @@ class _StaffSettingsScreenState extends State<StaffSettingsScreen> {
                   final error = await c.run(
                     () => c.repo.savePreferences(c.activeBusinessId, next),
                   );
-                  if (context.mounted)
+                  if (context.mounted) {
                     showAppToast(context, error ?? 'Preferences saved.');
+                  }
                 },
+              ),
+              const SizedBox(height: 32),
+              const Divider(),
+              const SizedBox(height: 16),
+              const Text(
+                'Account Session',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Sign out of your staff account on this device.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              AppButton(
+                label: 'Log out',
+                variant: AppButtonVariant.remove,
+                onPressed: _confirmLogout,
               ),
             ],
           ),

@@ -5,13 +5,13 @@ import '../../state/app_controller.dart';
 import '../../state/app_scope.dart';
 import '../../widgets/common.dart';
 import '../checkout_screen.dart';
+import '../products_screen.dart';
 import '../staff/staff_dashboard_screen.dart';
 import '../staff/staff_request_screen.dart';
 import '../staff/staff_settings_screen.dart';
 
-/// Staff destinations. `Checkout` disappears from the header on the request
-/// and settings pages, exactly like the original markup.
-enum StaffPage { inventory, request, checkout, settings }
+/// Staff destinations matching web staff navigation uniformly.
+enum StaffPage { inventory, request, checkout, products, settings }
 
 /// Hosts the staff-facing screens and owns their navigation.
 class StaffShell extends StatefulWidget {
@@ -29,41 +29,30 @@ class _StaffShellState extends State<StaffShell> {
     setState(() => _page = page);
   }
 
-  bool get _showCheckout =>
-      _page == StaffPage.inventory || _page == StaffPage.checkout;
+  List<String> get _navItems => const [
+        'Dashboard',
+        'Request',
+        'Checkout',
+        'On Display',
+        'Settings',
+      ];
 
-  List<String> get _navItems => _showCheckout
-      ? const ['Inventory', 'Request', 'Checkout', 'Settings']
-      : const ['Inventory', 'Request', 'Settings'];
-
-  int get _selectedIndex {
-    switch (_page) {
-      case StaffPage.inventory:
-        return 0;
-      case StaffPage.request:
-        return 1;
-      case StaffPage.checkout:
-        return 2;
-      case StaffPage.settings:
-        return _showCheckout ? 3 : 2;
-    }
-  }
+  int get _selectedIndex => switch (_page) {
+        StaffPage.inventory => 0,
+        StaffPage.request => 1,
+        StaffPage.checkout => 2,
+        StaffPage.products => 3,
+        StaffPage.settings => 4,
+      };
 
   void _onSelect(int index) {
-    if (_showCheckout) {
-      _go(const [
-        StaffPage.inventory,
-        StaffPage.request,
-        StaffPage.checkout,
-        StaffPage.settings,
-      ][index]);
-    } else {
-      _go(const [
-        StaffPage.inventory,
-        StaffPage.request,
-        StaffPage.settings,
-      ][index]);
-    }
+    _go(const [
+      StaffPage.inventory,
+      StaffPage.request,
+      StaffPage.checkout,
+      StaffPage.products,
+      StaffPage.settings,
+    ][index]);
   }
 
   @override
@@ -121,6 +110,7 @@ class _StaffShellState extends State<StaffShell> {
                             StaffPage.request =>
                               StaffRequestScreen(onNavigate: _go),
                             StaffPage.checkout => const CheckoutScreen(),
+                            StaffPage.products => const ProductsScreen(),
                             StaffPage.settings => const StaffSettingsScreen(),
                           },
                         ),
@@ -156,7 +146,6 @@ class _StaffShellState extends State<StaffShell> {
         showAppToast(context, 'Switched to ${controller.activeBusiness.name}');
       },
       onConfirmSwitch: (_) => _confirmSwitch(),
-      onLogout: controller.logout,
     );
   }
 

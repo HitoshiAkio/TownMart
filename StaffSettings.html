@@ -5,29 +5,33 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#d7d8ce" />
     <title>Town Mart | Staff Settings</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=townmart-ui-20261209" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/firebase.js?v=9"></script>
-    <script src="js/app.js" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=townmart-ui-20261209"></script>
+    <script src="js/app.js?v=townmart-ui-20261209" defer></script>
   </head>
   <body class="app-body staff-body" data-page="staff-settings">
     <div class="app-frame staff-frame">
       <header class="app-header staff-header">
-        <a class="brand" id="staffSettingsBrandLink" href="StaffDashboard.html"
-          ><span class="brand-seal">TM</span><span>Town Mart</span></a
+        <a
+          class="nav-pill profile-pill profile-link header-profile-brand"
+          href="StaffSettings.html"
+          aria-label="Open staff profile settings"
+          ><span class="profile-avatar" id="headerAvatar">S</span><span class="profile-business-copy"><strong id="headerProfileName">Staff</strong><small id="headerBusinessName">Business</small></span></a
         >
         <nav class="main-nav" aria-label="Staff navigation">
           <a
             class="nav-pill"
             id="settingsInventoryNavLink"
             href="StaffDashboard.html"
-            >Inventory</a
+            >Dashboard</a
           ><a
             class="nav-pill"
             id="settingsRequestNavLink"
             href="StaffRequest.html"
             >Request</a
           ><a class="nav-pill" href="checkout.html">Checkout</a
+          ><a class="nav-pill" href="products.html">On Display</a
           ><a
             class="nav-pill active"
             id="settingsCurrentNavLink"
@@ -87,13 +91,13 @@
                     id="staffEmailInput"
                     type="email"
                     placeholder="staff@example.com"
+                    readonly
                 /></label>
               </div>
             </div>
             <div class="settings-footer">
-              <span class="form-message"
-                >Changes will be saved when staff settings are connected.</span
-              ><button
+              <span class="form-message" id="staffProfileSaveMessage" role="status"></span>
+              <button
                 class="button button-primary"
                 id="saveStaffSettingsButton"
                 type="button"
@@ -131,6 +135,17 @@
                 ></span
               ><input id="staffRequestUpdatesInput" type="checkbox" checked
             /></label>
+          </section>
+          <section class="settings-card staff-settings-card staff-logout-card" aria-labelledby="staffLogoutHeading">
+            <div class="settings-card-heading">
+              <div>
+                <h2 id="staffLogoutHeading">Account Session</h2>
+                <p>Sign out of your staff account on this device.</p>
+              </div>
+              <button class="button button-remove solid-remove" id="staffSettingsLogoutButton" type="button">
+                Log out
+              </button>
+            </div>
           </section>
         </section>
       </main>
