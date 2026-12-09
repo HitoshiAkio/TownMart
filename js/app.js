@@ -4159,7 +4159,7 @@
       const count = document.getElementById("dashboardRequestCount");
       const summary = document.getElementById("dashboardRequestSummary");
       if (count) count.textContent = String(pending.length);
-      if (summary) summary.textContent = pending.length ? pending[0].name + " · " + (pending[0].type || "Request") + (pending.length > 1 ? " · +" + (pending.length - 1) + " more" : "") : "No pending requests";
+      if (summary) summary.textContent = pending.length ? pending[0].name + " · " + (pending[0].type || "Report") + (pending.length > 1 ? " · +" + (pending.length - 1) + " more" : "") : "No pending reports";
       const requestCard = document.getElementById("dashboardRequestCard");
       if (requestCard && !["Admin", "Owner"].includes(getCurrentUser()?.role)) requestCard.hidden = true;
     }
@@ -5420,7 +5420,7 @@
         return;
       }
       if (!can(getCurrentUser()?.role, "request.create")) {
-        notify("You don't have access to create requests.");
+        notify("You don't have access to submit reports.");
         return;
       }
       requestSaving = true;
@@ -5430,7 +5430,7 @@
         .getElementById("staffRequestDetailsInput")
         .value.trim();
       if (!type || !details) {
-        notify("Choose a request type and enter details.");
+        notify("Choose a report type and enter details.");
         requestSaving = false;
         button.disabled = false;
         return;
@@ -5461,9 +5461,9 @@
         }
         appendAction("STOCK_REQUESTED", type + " · " + details, user);
         form.reset();
-        notify("Request received.");
+        notify("Report sent.");
       } catch (error) {
-        notify(error.message || "Could not send the request. Check your connection and try again.");
+        notify(error.message || "Could not send the report. Check your connection and try again.");
       } finally {
         requestSaving = false;
         button.disabled = false;
@@ -7565,7 +7565,7 @@
         actions.push("Prioritize " + expiringBatches.length + " batch(es) expiring within 14 days, starting with " + expiringBatches[0].name + ".");
       }
       if (requests.length) {
-        actions.push("Review " + requests.length + " pending staff request(s) in the Requests tab.");
+        actions.push("Review " + requests.length + " pending staff report(s) in the Reports tab.");
       }
       if (!actions.length) {
         actions.push("Maintain current inventory levels and continue monitoring daily sales trends.");
@@ -7596,7 +7596,7 @@
           bullets: [
             "Stock Health: " + outOfStockItems.length + " out-of-stock item(s) and " + lowStockItems.length + " low-stock item(s).",
             "Expiry Watch (14 Days): " + (expiringBatches.length ? expiringBatches.length + " batch(es) require attention." : "All tracked batches are within safe dates."),
-            "Team Requests: " + requests.length + " pending staff request(s) awaiting owner review.",
+            "Team Reports: " + requests.length + " pending staff report(s) awaiting owner review.",
           ],
         },
         {
@@ -8525,11 +8525,11 @@
     toggleRequestHistoryBtn?.addEventListener("click", function () {
       showRequestHistory = !showRequestHistory;
       toggleRequestHistoryBtn.setAttribute("aria-pressed", String(showRequestHistory));
-      toggleRequestHistoryBtn.textContent = showRequestHistory ? "Pending Requests" : "Request History";
+      toggleRequestHistoryBtn.textContent = showRequestHistory ? "Pending Reports" : "Report History";
       if (requestsSubtitle) {
         requestsSubtitle.textContent = showRequestHistory
-          ? "Viewing resolved (approved and denied) staff requests."
-          : "Click any request preview to view details, approve, or deny.";
+          ? "Viewing resolved (approved and denied) staff reports."
+          : "Click any report preview to view details, approve, or deny.";
       }
       renderRequests();
     });
@@ -8562,17 +8562,17 @@
       if (requestEmpty) {
         const h2 = requestEmpty.querySelector("h2");
         const p = requestEmpty.querySelector("p");
-        if (h2) h2.textContent = showRequestHistory ? "No request history yet" : "No pending requests";
+        if (h2) h2.textContent = showRequestHistory ? "No report history yet" : "No pending reports";
         if (p) p.textContent = showRequestHistory
-          ? "Approved and denied staff requests will appear here."
-          : "Staff requests appear here in the order they were sent.";
+          ? "Approved and denied staff reports will appear here."
+          : "Staff reports appear here in the order they were sent.";
       }
       matches.forEach(function (request) {
         const row = document.createElement("article");
         row.className = "request-row request-preview-row";
         row.setAttribute("tabindex", "0");
         row.setAttribute("role", "button");
-        row.setAttribute("aria-label", "Open request from " + request.name);
+        row.setAttribute("aria-label", "Open report from " + request.name);
 
         const dateText = request.date && Number.isFinite(new Date(request.date).getTime())
           ? new Date(request.date).toLocaleString()
@@ -8585,7 +8585,7 @@
         name.textContent = request.name;
         const typeBadge = document.createElement("span");
         typeBadge.className = "request-queue-number";
-        typeBadge.textContent = request.type || "Staff request";
+        typeBadge.textContent = request.type || "Staff report";
         const date = document.createElement("time");
         date.textContent = dateText;
         header.append(name, typeBadge, date);
@@ -8606,11 +8606,11 @@
           const heading = document.createElement("div");
           heading.className = "dialog-heading";
           const title = document.createElement("h2");
-          title.textContent = (request.type || "Staff") + " request";
+          title.textContent = (request.type || "Staff") + " report";
           const close = document.createElement("button");
           close.className = "dialog-close";
           close.type = "button";
-          close.setAttribute("aria-label", "Close request details");
+          close.setAttribute("aria-label", "Close report details");
           close.textContent = "×";
           close.addEventListener("click", function () { dialog.close(); });
           heading.append(title, close);
@@ -8638,9 +8638,9 @@
               action.textContent = label;
               action.addEventListener("click", async function () {
                 const ok = await showConfirmModal({
-                  eyebrow: "STAFF REQUEST",
-                  title: label + " request from " + request.name + "?",
-                  message: (request.type || "Request") + ": " + request.product,
+                  eyebrow: "STAFF REPORT",
+                  title: label + " report from " + request.name + "?",
+                  message: (request.type || "Report") + ": " + request.product,
                   confirmLabel: label,
                   danger: label === "Deny",
                 });
@@ -8657,7 +8657,7 @@
                     renderRequests();
                   }
                   dialog.close();
-                  notify(label === "Approve" ? "Request approved." : "Request denied.");
+                  notify(label === "Approve" ? "Report approved." : "Report denied.");
                 } catch (error) {
                   action.disabled = false;
                   notify(error.message || "Could not update the request. Refresh and try again.");
@@ -9254,7 +9254,7 @@
       if (newlyResolved.length) {
         const latest = newlyResolved[0];
         const label = latest.status === "approved" ? "APPROVED" : "DENIED";
-        const msg = "Request " + label + ": " + (latest.type || "Stock request") + " — " + (latest.product || "");
+        const msg = "Report " + label + ": " + (latest.type || "Staff report") + " — " + (latest.product || "");
         notify(msg);
         if (banner) {
           banner.textContent = msg;
@@ -9273,7 +9273,7 @@
           row.className = "staff-my-request-row";
           const copy = document.createElement("div");
           const title = document.createElement("strong");
-          title.textContent = req.type || "Stock request";
+          title.textContent = req.type || "Staff report";
           const detail = document.createElement("p");
           detail.textContent = req.product || "";
           const when = document.createElement("small");

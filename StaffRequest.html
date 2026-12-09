@@ -4,11 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#d7d8ce" />
-    <title>Town Mart | Staff Request</title>
-    <link rel="stylesheet" href="styles.css?v=townmart-ui-20261209" />
+    <title>Town Mart | Staff Report</title>
+    <link rel="stylesheet" href="styles.css?v=townmart-reports-20261209" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=townmart-ui-20261209"></script>
-    <script src="js/app.js?v=townmart-ui-20261209" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=townmart-reports-20261209"></script>
+    <script src="js/app.js?v=townmart-reports-20261209" defer></script>
   </head>
   <body class="app-body staff-body" data-page="staff-request">
     <div class="app-frame staff-frame">
@@ -30,7 +30,7 @@
             id="requestCurrentNavLink"
             href="StaffRequest.html"
             aria-current="page"
-            >Request</a
+            >Report</a
           ><a class="nav-pill" href="checkout.html">Checkout</a
           ><a class="nav-pill" href="products.html">On Display</a
           ><a
@@ -48,24 +48,25 @@
           aria-labelledby="staffRequestHeading"
         >
           <div class="staff-form-heading">
-            <p class="eyebrow">STAFF STOCK REQUEST</p>
-            <h1 id="staffRequestHeading">Request stock</h1>
-            <p>Send an item request to the store owner.</p>
+            <p class="eyebrow">STAFF REPORT</p>
+            <h1 id="staffRequestHeading">Submit Report</h1>
+            <p>Send a report to the store owner.</p>
           </div>
           <form class="staff-request-form staff-request-form-single">
             <div class="staff-request-fields">
               <label class="form-field" for="staffRequestTypeSelect"
-                >Request type<select id="staffRequestTypeSelect">
-                  <option value="">Choose request type</option>
+                >Report type<select id="staffRequestTypeSelect">
+                  <option value="">Choose report type</option>
                   <option>Restock product</option>
                   <option>Add a new product</option>
+                  <option>Damaged / Defective item</option>
                   <option>Other</option>
                 </select></label
               ><label class="form-field" for="staffRequestDetailsInput"
-                >Request<textarea
+                >Report details<textarea
                   id="staffRequestDetailsInput"
                   rows="4"
-                  placeholder="Describe the item and quantity you need"
+                  placeholder="Describe the item, issue, or stock needed"
                 ></textarea>
               </label>
             </div>
@@ -93,12 +94,12 @@
         </section>
         <section class="staff-request-card staff-request-updates-card" id="staffRequestUpdatesSection" aria-labelledby="staffRequestUpdatesHeading">
           <div class="staff-form-heading">
-            <p class="eyebrow">REQUEST STATUS &amp; UPDATES</p>
-            <h2 id="staffRequestUpdatesHeading">Your recent requests</h2>
-            <p>You will receive a notification whenever a request is approved or denied.</p>
+            <p class="eyebrow">REPORT STATUS &amp; UPDATES</p>
+            <h2 id="staffRequestUpdatesHeading">Your recent reports</h2>
+            <p>You will receive a notification whenever a report is approved or denied.</p>
           </div>
           <div class="staff-my-requests-list" id="staffMyRequestsList" aria-live="polite"></div>
-          <p class="form-note" id="staffMyRequestsEmpty">No requests submitted yet.</p>
+          <p class="form-note" id="staffMyRequestsEmpty">No reports submitted yet.</p>
         </section>
       </main>
     </div>

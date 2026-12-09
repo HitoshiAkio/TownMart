@@ -1001,10 +1001,10 @@ async function createSale(request: Request, env: Env, auth: Auth): Promise<Respo
 }
 
 async function createRequest(request: Request, env: Env, auth: Auth): Promise<Response> {
-  if (!can(auth.user, 'request.create')) return error("You don't have access to create requests.", 403);
+  if (!can(auth.user, 'request.create')) return error("You don't have access to submit reports.", 403);
   const body = await bodyOf(request); const type = String(body.type ?? '').trim();
   const details = String(body.details ?? body.product ?? '').trim();
-  if (!type || !details) return error('Choose a request type and enter details.');
+  if (!type || !details) return error('Choose a report type and enter details.');
   const db = env.DB; const timestamp = now(); const requestId = String(body.id ?? id());
   const existing = await db.prepare('SELECT status, created_at, payload_json FROM requests WHERE business_id = ? ORDER BY created_at DESC').bind(auth.businessId).all<Row>();
   const rows = existing.results ?? [];
@@ -1023,16 +1023,16 @@ async function createRequest(request: Request, env: Env, auth: Auth): Promise<Re
       const sameType = String(payload.type ?? '').trim().toLowerCase() === type.toLowerCase();
       const sameDetails = String(payload.details ?? payload.product ?? '').trim().toLowerCase() === details.toLowerCase();
       if (sameType && sameDetails) {
-        return error('You already have a pending request with the same details.', 409);
+        return error('You already have a pending report with the same details.', 409);
       }
     }
   }
   if (latestUserRequestMs > 0 && nowMs - latestUserRequestMs < STAFF_REQUEST_COOLDOWN_MS) {
     const waitMs = STAFF_REQUEST_COOLDOWN_MS - (nowMs - latestUserRequestMs);
-    return error(`Please wait ${formatWaitDuration(waitMs)} before sending another request.`, 429);
+    return error(`Please wait ${formatWaitDuration(waitMs)} before sending another report.`, 429);
   }
   if (userPendingCount >= STAFF_REQUEST_MAX_PENDING) {
-    return error(`You already have ${STAFF_REQUEST_MAX_PENDING} pending requests. Wait for an owner to review them first.`, 429);
+    return error(`You already have ${STAFF_REQUEST_MAX_PENDING} pending reports. Wait for an owner to review them first.`, 429);
   }
   const record: Row = { id: requestId, businessId: auth.businessId, userId: auth.user.id, userName: auth.user.name || auth.user.username, name: auth.user.name || auth.user.username, type, product: details, details, quantity: 1, status: 'pending', date: timestamp, queueNumber: rows.length + 1 };
   await db.prepare('INSERT INTO requests (id, business_id, status, created_at, payload_json) VALUES (?, ?, ?, ?, ?)').bind(requestId, auth.businessId, 'pending', timestamp, JSON.stringify(record)).run();
@@ -1040,15 +1040,15 @@ async function createRequest(request: Request, env: Env, auth: Auth): Promise<Re
   return response({ request: record }, 201);
 }
 async function resolveRequest(request: Request, env: Env, auth: Auth, requestId: string): Promise<Response> {
-  if (!['Admin', 'Owner', 'Manager'].includes(auth.user.role)) return error("You don't have access to resolve requests.", 403);
+  if (!['Admin', 'Owner', 'Manager'].includes(auth.user.role)) return error("You don't have access to resolve reports.", 403);
   const db = env.DB; const row = await db.prepare('SELECT * FROM requests WHERE id = ? AND business_id = ?').bind(requestId, auth.businessId).first<Row>();
-  if (!row) return error('Request could not be found.', 404);
+  if (!row) return error('Report could not be found.', 404);
   const record = json<Row>(row.payload_json, {}); const body = await bodyOf(request); const status = String(body.status ?? '').toLowerCase();
   if (!['approved', 'denied'].includes(status)) return error('Choose approve or deny.');
-  if (record.status !== 'pending') return error('This request was already handled.');
+  if (record.status !== 'pending') return error('This report was already handled.');
   record.status = status; record.resolvedAt = now();
   const result = await db.prepare("UPDATE requests SET status = ?, payload_json = ? WHERE id = ? AND business_id = ? AND status = 'pending'").bind(status, JSON.stringify(record), requestId, auth.businessId).run();
-  if (!result.meta.changes) return error('This request was already handled.', 409);
+  if (!result.meta.changes) return error('This report was already handled.', 409);
   await addHistory(db, auth, status === 'approved' ? 'REQUEST_APPROVED' : 'REQUEST_DENIED', `${record.name} · ${record.type} · ${record.product}`);
   return response({ request: record });
 }
