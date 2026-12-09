@@ -3360,50 +3360,173 @@
     const forgotForm = document.getElementById("forgotPasswordForm");
     const forgotMsg = document.getElementById("forgotPasswordMessage");
     const forgotSubmit = document.getElementById("submitForgotPasswordButton");
+    const forgotVerifyFields = document.getElementById("forgotVerifyFields");
+    const forgotSubtitle = document.getElementById("forgotPasswordSubtitle");
+    const forgotResendBtn = document.getElementById("resendForgotCodeButton");
+    const forgotEmailInput = document.getElementById("forgotEmailInput");
+    const forgotCodeInput = document.getElementById("forgotCodeInput");
+    const forgotNewPasswordInput = document.getElementById("forgotNewPasswordInput");
+    const forgotConfirmPasswordInput = document.getElementById("forgotConfirmPasswordInput");
     if (forgotLink && forgotDialog && forgotForm) {
+      let forgotStep = 1;
+      let resendTimer = null;
+      let resendRemaining = 0;
+
+      function clearResendTimer() {
+        if (resendTimer) {
+          window.clearInterval(resendTimer);
+          resendTimer = null;
+        }
+        resendRemaining = 0;
+        if (forgotResendBtn) {
+          forgotResendBtn.disabled = false;
+          forgotResendBtn.textContent = "Resend code";
+        }
+      }
+
+      function startResendCooldown(seconds) {
+        clearResendTimer();
+        resendRemaining = seconds;
+        if (forgotResendBtn) {
+          forgotResendBtn.disabled = true;
+          forgotResendBtn.textContent = "Resend in " + resendRemaining + "s";
+        }
+        resendTimer = window.setInterval(function () {
+          resendRemaining -= 1;
+          if (resendRemaining <= 0) {
+            clearResendTimer();
+          } else if (forgotResendBtn) {
+            forgotResendBtn.textContent = "Resend in " + resendRemaining + "s";
+          }
+        }, 1000);
+      }
+
+      function setForgotStep(step) {
+        forgotStep = step;
+        const isVerify = step === 2;
+        if (forgotVerifyFields) forgotVerifyFields.hidden = !isVerify;
+        if (forgotEmailInput) forgotEmailInput.readOnly = isVerify;
+        if (forgotCodeInput) forgotCodeInput.required = isVerify;
+        if (forgotNewPasswordInput) forgotNewPasswordInput.required = isVerify;
+        if (forgotConfirmPasswordInput) forgotConfirmPasswordInput.required = isVerify;
+        if (forgotSubmit) {
+          forgotSubmit.textContent = isVerify ? "Verify & Reset Password" : "Send verification code";
+        }
+        if (forgotSubtitle) {
+          forgotSubtitle.textContent = isVerify
+            ? "Enter the 6-digit verification code sent to your email and choose a new password."
+            : "Enter your account Gmail/email address and we will send a 6-digit verification code.";
+        }
+      }
+
+      function closeForgotDialog() {
+        clearResendTimer();
+        forgotDialog.close();
+      }
+
       forgotLink.addEventListener("click", function (event) {
         event.preventDefault();
+        clearResendTimer();
         forgotForm.reset();
+        setForgotStep(1);
         if (forgotMsg) forgotMsg.textContent = "";
-        const emailField = document.getElementById("forgotEmailInput");
-        if (emailField && username.value.includes("@")) emailField.value = username.value.trim();
+        if (forgotEmailInput && username.value.includes("@")) forgotEmailInput.value = username.value.trim();
         forgotDialog.showModal();
+        forgotEmailInput?.focus();
       });
-      document.getElementById("closeForgotPasswordDialog")?.addEventListener("click", function () { forgotDialog.close(); });
-      document.getElementById("cancelForgotPasswordButton")?.addEventListener("click", function () { forgotDialog.close(); });
+      document.getElementById("closeForgotPasswordDialog")?.addEventListener("click", closeForgotDialog);
+      document.getElementById("cancelForgotPasswordButton")?.addEventListener("click", closeForgotDialog);
+      forgotCodeInput?.addEventListener("input", function () {
+        forgotCodeInput.value = forgotCodeInput.value.replace(/\D/g, "").slice(0, 6);
+      });
+
+      async function requestResetCode(emailVal) {
+        if (typeof window.requestPasswordResetCode !== "function") {
+          throw new Error("Password reset service is unavailable. Reload and try again.");
+        }
+        const res = await window.requestPasswordResetCode(emailVal);
+        setForgotStep(2);
+        startResendCooldown(60);
+        if (forgotMsg) {
+          forgotMsg.textContent = res?.message || "If an active account exists for that email, a 6-digit verification code has been sent.";
+        }
+        forgotCodeInput?.focus();
+      }
+
+      forgotResendBtn?.addEventListener("click", async function () {
+        const emailVal = (forgotEmailInput?.value || "").trim();
+        if (!emailVal || resendRemaining > 0) return;
+        if (forgotMsg) forgotMsg.textContent = "";
+        forgotResendBtn.disabled = true;
+        try {
+          await requestResetCode(emailVal);
+        } catch (err) {
+          if (forgotMsg) forgotMsg.textContent = err.message || "Could not resend verification code.";
+          forgotResendBtn.disabled = false;
+        }
+      });
+
       forgotForm.addEventListener("submit", async function (event) {
         event.preventDefault();
         if (forgotMsg) forgotMsg.textContent = "";
-        const emailVal = (document.getElementById("forgotEmailInput")?.value || "").trim();
-        const userVal = (document.getElementById("forgotUsernameInput")?.value || "").trim();
-        const nextPass = document.getElementById("forgotNewPasswordInput")?.value || "";
-        const confirmPass = document.getElementById("forgotConfirmPasswordInput")?.value || "";
-        if (!emailVal || !userVal) {
-          if (forgotMsg) forgotMsg.textContent = "Enter both your account email address and username.";
+        const emailVal = (forgotEmailInput?.value || "").trim();
+        if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+          if (forgotMsg) forgotMsg.textContent = "Enter a valid account email address.";
+          return;
+        }
+        if (forgotStep === 1) {
+          if (forgotSubmit) {
+            forgotSubmit.disabled = true;
+            forgotSubmit.textContent = "Sending code...";
+          }
+          try {
+            await requestResetCode(emailVal);
+          } catch (reqError) {
+            if (forgotMsg) forgotMsg.textContent = reqError.message || "Could not send verification code.";
+            setForgotStep(1);
+          } finally {
+            if (forgotSubmit) forgotSubmit.disabled = false;
+          }
+          return;
+        }
+
+        const codeVal = (forgotCodeInput?.value || "").trim();
+        const nextPass = forgotNewPasswordInput?.value || "";
+        const confirmPass = forgotConfirmPasswordInput?.value || "";
+        if (!/^\d{6}$/.test(codeVal)) {
+          if (forgotMsg) forgotMsg.textContent = "Enter the 6-digit verification code sent to your email.";
+          forgotCodeInput?.focus();
           return;
         }
         if (nextPass.length < 8) {
           if (forgotMsg) forgotMsg.textContent = "New password must be at least 8 characters.";
+          forgotNewPasswordInput?.focus();
           return;
         }
         if (nextPass !== confirmPass) {
           if (forgotMsg) forgotMsg.textContent = "Passwords do not match.";
+          forgotConfirmPasswordInput?.focus();
           return;
         }
-        if (forgotSubmit) forgotSubmit.disabled = true;
+        if (forgotSubmit) {
+          forgotSubmit.disabled = true;
+          forgotSubmit.textContent = "Verifying...";
+        }
         try {
-          if (typeof window.sendAccountPasswordReset !== "function") {
+          if (typeof window.verifyPasswordResetCode !== "function") {
             throw new Error("Password reset service is unavailable. Reload and try again.");
           }
-          await window.sendAccountPasswordReset(emailVal, userVal, nextPass);
+          await window.verifyPasswordResetCode(emailVal, codeVal, nextPass);
           if (forgotMsg) forgotMsg.textContent = "Password updated! You can now sign in with your new password.";
           username.value = emailVal;
           password.value = "";
+          clearResendTimer();
           window.setTimeout(function () {
             forgotDialog.close();
           }, 1200);
         } catch (resetError) {
-          if (forgotMsg) forgotMsg.textContent = resetError.message || "Could not reset password. Check your email and username.";
+          if (forgotMsg) forgotMsg.textContent = resetError.message || "Invalid or expired verification code.";
+          if (forgotSubmit) forgotSubmit.textContent = "Verify & Reset Password";
         } finally {
           if (forgotSubmit) forgotSubmit.disabled = false;
         }

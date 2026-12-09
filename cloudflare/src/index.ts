@@ -2,6 +2,10 @@ interface Env {
   DB: D1Database;
   OWNER_ACCESS_CODE?: string;
   BOOTSTRAP_SECRET?: string;
+  BREVO_API_KEY?: string;
+  RESEND_API_KEY?: string;
+  MAIL_FROM_EMAIL?: string;
+  MAIL_FROM_NAME?: string;
 }
 
 type Row = Record<string, unknown>;
@@ -95,6 +99,115 @@ function formatWaitDuration(ms: number): string {
   if (sec < 60) return `${sec} second${sec === 1 ? '' : 's'}`;
   const mins = Math.ceil(sec / 60);
   return `${mins} minute${mins === 1 ? '' : 's'}`;
+}
+
+const RESET_CODE_TTL_MS = 10 * 60 * 1000;
+const RESET_REQUEST_COOLDOWN_MS = 60 * 1000;
+const RESET_MAX_ATTEMPTS = 5;
+let passwordResetTableReady = false;
+
+async function ensurePasswordResetCodesTable(db: D1Database): Promise<void> {
+  if (passwordResetTableReady) return;
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS password_reset_codes (' +
+    'id TEXT PRIMARY KEY, ' +
+    'user_id TEXT NOT NULL, ' +
+    'email_key TEXT NOT NULL, ' +
+    'code_hash TEXT NOT NULL, ' +
+    'attempts INTEGER NOT NULL DEFAULT 0, ' +
+    'created_at INTEGER NOT NULL, ' +
+    'expires_at INTEGER NOT NULL, ' +
+    'used_at INTEGER NOT NULL DEFAULT 0)'
+  ).run();
+  passwordResetTableReady = true;
+}
+
+function generateSixDigitCode(): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(arr[0] % 1000000).padStart(6, '0');
+}
+
+async function hashResetCode(userId: string, code: string): Promise<string> {
+  return digestToken(`townmart-reset:${userId}:${code}`);
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const ab = encoder.encode(a);
+  const bb = encoder.encode(b);
+  let diff = ab.length ^ bb.length;
+  for (let i = 0; i < Math.max(ab.length, bb.length); i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+async function sendResetCodeEmail(env: Env, toEmail: string, toName: string, code: string): Promise<{ ok: boolean; error?: string }> {
+  const fromEmail = String(env.MAIL_FROM_EMAIL ?? '').trim();
+  const fromName = String(env.MAIL_FROM_NAME ?? 'Town Mart').trim() || 'Town Mart';
+  const subject = `${code} is your Town Mart password reset code`;
+  const htmlContent =
+    `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:14px;background:#ffffff;color:#1e293b;">` +
+      `<p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:1.2px;color:#e77c1f;">TOWN MART ACCOUNT RECOVERY</p>` +
+      `<h2 style="margin:0 0 12px;font-size:20px;">Password Reset Verification Code</h2>` +
+      `<p style="margin:0 0 18px;font-size:14px;line-height:1.5;color:#475569;">Hi ${toName || 'there'}, use the 6-digit code below to reset your Town Mart password. This code expires in <strong>10 minutes</strong>.</p>` +
+      `<div style="text-align:center;padding:16px;margin:0 0 18px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;font-size:32px;font-weight:800;letter-spacing:8px;color:#c2410c;">${code}</div>` +
+      `<p style="margin:0;font-size:12px;color:#64748b;">If you did not request a password reset, you can safely ignore this email. Never share this code with anyone.</p>` +
+    `</div>`;
+  const textContent = `Town Mart Password Reset Code: ${code}\n\nThis code expires in 10 minutes. If you did not request this, ignore this email.`;
+
+  if (env.BREVO_API_KEY) {
+    if (!fromEmail) return { ok: false, error: 'Email sender (MAIL_FROM_EMAIL) is not configured.' };
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'content-type': 'application/json',
+        'api-key': env.BREVO_API_KEY,
+      },
+      body: JSON.stringify({
+        sender: { name: fromName, email: fromEmail },
+        to: [{ email: toEmail, name: toName || toEmail }],
+        subject,
+        htmlContent,
+        textContent,
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      return { ok: false, error: `Could not send verification email (${res.status}). ${detail.slice(0, 120)}`.trim() };
+    }
+    return { ok: true };
+  }
+
+  if (env.RESEND_API_KEY) {
+    const sender = fromEmail ? `${fromName} <${fromEmail}>` : 'Town Mart <onboarding@resend.dev>';
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'authorization': `Bearer ${env.RESEND_API_KEY}`,
+      },
+      body: JSON.stringify({
+        from: sender,
+        to: [toEmail],
+        subject,
+        html: htmlContent,
+        text: textContent,
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      return { ok: false, error: `Could not send verification email (${res.status}). ${detail.slice(0, 120)}`.trim() };
+    }
+    return { ok: true };
+  }
+
+  return {
+    ok: false,
+    error: 'Email verification is not configured yet. Ask the administrator to set BREVO_API_KEY (free) or RESEND_API_KEY on the server.',
+  };
 }
 async function bodyOf(request: Request): Promise<Row> {
   try {
@@ -286,22 +399,88 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await digestToken(token)).run();
     return response({ ok: true });
   }
-  if (method === 'POST' && path === '/api/auth/forgot-password') {
+  if (method === 'POST' && path === '/api/auth/forgot-password/request') {
+    if (!env.BREVO_API_KEY && !env.RESEND_API_KEY) {
+      return error('Email verification is not configured yet. Ask the administrator to set BREVO_API_KEY (free) or RESEND_API_KEY on the server.', 503);
+    }
     const body = await bodyOf(request);
     const email = String(body.email ?? '').trim().toLowerCase();
-    const username = String(body.username ?? '').trim().toLowerCase();
-    const newPassword = String(body.newPassword ?? body.password ?? '');
-    if (!email || !username) return error('Enter both your account email address and username to verify your account.');
-    if (newPassword.length < 8) return error('New password must be at least 8 characters.');
-    const row = await db.prepare('SELECT * FROM users WHERE email_key = ? AND username_key = ? LIMIT 1').bind(email, username).first<Row>();
-    if (!row) return error('No account matched that email address and username.', 404);
-    if (Number(row.active ?? 0) !== 1) return error('This account is disabled. Contact the admin.', 403);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return error('Enter a valid account email address.');
+    }
+    await ensurePasswordResetCodesTable(db);
+    const nowMs = Date.now();
+    const recent = await db.prepare('SELECT created_at FROM password_reset_codes WHERE email_key = ? ORDER BY created_at DESC LIMIT 1')
+      .bind(email).first<{ created_at: number }>();
+    if (recent && nowMs - Number(recent.created_at || 0) < RESET_REQUEST_COOLDOWN_MS) {
+      const waitMs = RESET_REQUEST_COOLDOWN_MS - (nowMs - Number(recent.created_at || 0));
+      return error(`Please wait ${formatWaitDuration(waitMs)} before requesting another verification code.`, 429);
+    }
+    const genericMsg = 'If an active account exists for that email, a 6-digit verification code has been sent. Check your inbox and spam folder.';
+    const row = await db.prepare('SELECT * FROM users WHERE email_key = ? LIMIT 1').bind(email).first<Row>();
+    if (!row || Number(row.active ?? 0) !== 1) {
+      return response({ ok: true, message: genericMsg });
+    }
     const userId = String(row.id);
+    const code = generateSixDigitCode();
+    const codeHash = await hashResetCode(userId, code);
+    const sent = await sendResetCodeEmail(env, email, String(row.name ?? row.username ?? ''), code);
+    if (!sent.ok) {
+      return error(sent.error || 'Could not send verification email. Please try again later.', 502);
+    }
     await db.batch([
+      db.prepare('UPDATE password_reset_codes SET used_at = ? WHERE user_id = ? AND used_at = 0').bind(nowMs, userId),
+      db.prepare('INSERT INTO password_reset_codes (id, user_id, email_key, code_hash, attempts, created_at, expires_at, used_at) VALUES (?, ?, ?, ?, 0, ?, ?, 0)')
+        .bind(id(), userId, email, codeHash, nowMs, nowMs + RESET_CODE_TTL_MS),
+    ]);
+    return response({ ok: true, message: genericMsg });
+  }
+  if (method === 'POST' && path === '/api/auth/forgot-password/verify') {
+    const body = await bodyOf(request);
+    const email = String(body.email ?? '').trim().toLowerCase();
+    const code = String(body.code ?? '').trim();
+    const newPassword = String(body.newPassword ?? body.password ?? '');
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid account email address.');
+    if (!/^\d{6}$/.test(code)) return error('Enter the 6-digit verification code sent to your email.');
+    if (newPassword.length < 8) return error('New password must be at least 8 characters.');
+    await ensurePasswordResetCodesTable(db);
+    const row = await db.prepare('SELECT * FROM users WHERE email_key = ? LIMIT 1').bind(email).first<Row>();
+    if (!row || Number(row.active ?? 0) !== 1) return error('Invalid or expired verification code.', 400);
+    const userId = String(row.id);
+    const codeRow = await db.prepare(
+      'SELECT * FROM password_reset_codes WHERE user_id = ? AND used_at = 0 ORDER BY created_at DESC LIMIT 1'
+    ).bind(userId).first<Row>();
+    const nowMs = Date.now();
+    if (!codeRow || Number(codeRow.expires_at ?? 0) < nowMs) {
+      return error('Verification code is invalid or has expired. Please request a new code.', 400);
+    }
+    const attempts = Number(codeRow.attempts ?? 0);
+    if (attempts >= RESET_MAX_ATTEMPTS) {
+      await db.prepare('UPDATE password_reset_codes SET used_at = ? WHERE id = ?').bind(nowMs, String(codeRow.id)).run();
+      return error('Too many incorrect code attempts. Please request a new verification code.', 429);
+    }
+    const expectedHash = String(codeRow.code_hash ?? '');
+    const suppliedHash = await hashResetCode(userId, code);
+    if (!constantTimeEqual(expectedHash, suppliedHash)) {
+      const nextAttempts = attempts + 1;
+      if (nextAttempts >= RESET_MAX_ATTEMPTS) {
+        await db.prepare('UPDATE password_reset_codes SET attempts = ?, used_at = ? WHERE id = ?').bind(nextAttempts, nowMs, String(codeRow.id)).run();
+        return error('Too many incorrect code attempts. Please request a new verification code.', 429);
+      }
+      await db.prepare('UPDATE password_reset_codes SET attempts = ? WHERE id = ?').bind(nextAttempts, String(codeRow.id)).run();
+      return error(`Incorrect verification code. ${RESET_MAX_ATTEMPTS - nextAttempts} attempt(s) remaining.`, 400);
+    }
+    await db.batch([
+      db.prepare('UPDATE password_reset_codes SET used_at = ? WHERE user_id = ? AND used_at = 0').bind(nowMs, userId),
       db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(await hashPassword(newPassword), now(), userId),
       db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
     ]);
-    return response({ ok: true, message: 'Password updated. You can now sign in with your new password.' });
+    await clearLoginFailures(db, loginRateKey(request, email));
+    if (row.username_key) await clearLoginFailures(db, loginRateKey(request, String(row.username_key)));
+    return response({ ok: true, message: 'Password updated! You can now sign in with your new password.' });
+  }
+  if (method === 'POST' && path === '/api/auth/forgot-password') {
+    return error('Please use the 6-digit email verification code to reset your password.', 410);
   }
   if (method === 'POST' && path === '/api/auth/change-password') {
     const auth = await requireAuth(request, env);

@@ -101,8 +101,14 @@ window.updateAuthAccountProfile = async function (uid, updates) {
   return result.user || result.account || true;
 };
 window.recordAuthAccountActivity = async function () { return true; };
-window.sendAccountPasswordReset = async function (email, username, newPassword) {
-  return api("/api/auth/forgot-password", "POST", { email, username, newPassword });
+window.requestPasswordResetCode = async function (email) {
+  return api("/api/auth/forgot-password/request", "POST", { email });
+};
+window.verifyPasswordResetCode = async function (email, code, newPassword) {
+  return api("/api/auth/forgot-password/verify", "POST", { email, code, newPassword });
+};
+window.sendAccountPasswordReset = async function (email, code, newPassword) {
+  return api("/api/auth/forgot-password/verify", "POST", { email, code, newPassword });
 };
 window.changeOwnAccountPassword = async function (currentPassword, newPassword) {
   return api("/api/auth/change-password", "POST", { currentPassword, newPassword });

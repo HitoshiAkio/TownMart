@@ -13,10 +13,10 @@
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Town Mart | Team Sign In</title>
-    <link rel="stylesheet" href="styles.css?v=townmart-logo-20261209" />
-    <script type="module" src="js/cloudflare-client.js?v=townmart-mobile-20261209"></script>
+    <link rel="stylesheet" href="styles.css?v=townmart-reset-20261210" />
+    <script type="module" src="js/cloudflare-client.js?v=townmart-reset-20261210"></script>
     <script src="js/mock-data.js" defer></script>
-    <script src="js/app.js?v=townmart-mobile-20261209" defer></script>
+    <script src="js/app.js?v=townmart-reset-20261210" defer></script>
     <script src="js/install-app.js?v=townmart-mobile-20261209" defer></script>
   </head>
   <body class="login-body" data-login-portal="team">
@@ -128,46 +128,53 @@
               ×
             </button>
           </div>
-          <p class="form-note">Verify your account email address and username to set a new password.</p>
+          <p class="form-note" id="forgotPasswordSubtitle">Enter your account Gmail/email address and we will send a 6-digit verification code.</p>
           <div class="form-fields">
             <label class="form-field" for="forgotEmailInput"
               >Account email address<input
                 id="forgotEmailInput"
                 name="email"
                 type="email"
-                placeholder="you@example.com"
+                placeholder="you@gmail.com"
                 autocomplete="email"
                 required
             /></label>
-            <label class="form-field" for="forgotUsernameInput"
-              >Username<input
-                id="forgotUsernameInput"
-                name="username"
-                type="text"
-                placeholder="Enter your username"
-                autocomplete="username"
-                required
-            /></label>
-            <label class="form-field" for="forgotNewPasswordInput"
-              >New password<input
-                id="forgotNewPasswordInput"
-                name="newPassword"
-                type="password"
-                minlength="8"
-                placeholder="At least 8 characters"
-                autocomplete="new-password"
-                required
-            /></label>
-            <label class="form-field" for="forgotConfirmPasswordInput"
-              >Confirm new password<input
-                id="forgotConfirmPasswordInput"
-                name="confirmPassword"
-                type="password"
-                minlength="8"
-                placeholder="Re-enter new password"
-                autocomplete="new-password"
-                required
-            /></label>
+            <div class="forgot-verify-fields" id="forgotVerifyFields" hidden>
+              <div class="forgot-step-bar">
+                <span class="forgot-step-pill">Code sent · expires in 10 min</span>
+                <button class="button button-soft button-xs" id="resendForgotCodeButton" type="button">Resend code</button>
+              </div>
+              <label class="form-field" for="forgotCodeInput"
+                >6-digit verification code<input
+                  id="forgotCodeInput"
+                  name="code"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="\d{6}"
+                  maxlength="6"
+                  placeholder="000000"
+                  autocomplete="one-time-code"
+                  class="forgot-code-input"
+              /></label>
+              <label class="form-field" for="forgotNewPasswordInput"
+                >New password<input
+                  id="forgotNewPasswordInput"
+                  name="newPassword"
+                  type="password"
+                  minlength="8"
+                  placeholder="At least 8 characters"
+                  autocomplete="new-password"
+              /></label>
+              <label class="form-field" for="forgotConfirmPasswordInput"
+                >Confirm new password<input
+                  id="forgotConfirmPasswordInput"
+                  name="confirmPassword"
+                  type="password"
+                  minlength="8"
+                  placeholder="Re-enter new password"
+                  autocomplete="new-password"
+              /></label>
+            </div>
           </div>
           <p class="form-message" id="forgotPasswordMessage" role="status"></p>
           <div class="dialog-actions">
@@ -183,7 +190,7 @@
               id="submitForgotPasswordButton"
               type="submit"
             >
-              Reset password
+              Send verification code
             </button>
           </div>
         </form>
