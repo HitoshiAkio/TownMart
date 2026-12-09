@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#d7d8ce" />
     <title>Town Mart | Staff Dashboard</title>
-    <link rel="stylesheet" href="styles.css?v=townmart-ui-20261209" />
+    <link rel="stylesheet" href="styles.css?v=townmart-export-20261209" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=townmart-ui-20261209"></script>
-    <script src="js/app.js?v=townmart-ui-20261209" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=townmart-export-20261209"></script>
+    <script src="js/app.js?v=townmart-export-20261209" defer></script>
   </head>
   <body class="app-body staff-body" data-page="staff-dashboard">
     <div class="app-frame staff-frame">
@@ -42,6 +42,16 @@
         </nav>
       </header>
       <main class="staff-dashboard-content" id="staffInventory">
+        <div class="dashboard-export-bar">
+          <button
+            class="button button-soft with-icon dashboard-download-btn"
+            id="openStockReportExportButton"
+            type="button"
+          >
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download Restock List</span>
+          </button>
+        </div>
         <section class="dashboard-quick-row stock-watch-strip staff-quick-row" aria-label="Stock watch alerts">
           <button class="stock-alert-pill expiry-priority-card" id="expiryPriorityCard" type="button" aria-label="Open products nearing expiry">
             <span class="expiry-priority-layers" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -312,6 +322,65 @@
             Cancel</button
           ><button class="button button-primary" type="submit">
             Add
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog stock-export-dialog" id="stockReportExportDialog" aria-labelledby="stockReportExportHeading">
+      <form class="dialog-form" id="stockReportExportForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">EXCEL EXPORT</p>
+            <h2 id="stockReportExportHeading">Download Restock &amp; Stock List</h2>
+          </div>
+          <button class="dialog-close" id="closeStockReportExportButton" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="form-note">Choose which product lists to include in your organized Excel workbook so you can easily plan what to buy or restock.</p>
+        <div class="export-select-toolbar">
+          <span class="export-select-hint">Select lists to include</span>
+          <button class="button button-soft button-xs" id="toggleAllStockExportButton" type="button">Unselect all</button>
+        </div>
+        <div class="export-options-grid">
+          <label class="export-option-card" for="exportOptExpired">
+            <input type="checkbox" id="exportOptExpired" value="expired" checked />
+            <span class="export-option-copy">
+              <strong>Expired Products</strong>
+              <small>Batches already past their expiry date</small>
+            </span>
+            <span class="export-option-count is-danger" id="exportCountExpired">0</span>
+          </label>
+          <label class="export-option-card" for="exportOptNearExpiry">
+            <input type="checkbox" id="exportOptNearExpiry" value="nearExpiry" checked />
+            <span class="export-option-copy">
+              <strong>Near Expiry Products</strong>
+              <small>Expiring within the next 30 days</small>
+            </span>
+            <span class="export-option-count is-warning" id="exportCountNearExpiry">0</span>
+          </label>
+          <label class="export-option-card" for="exportOptOutOfStock">
+            <input type="checkbox" id="exportOptOutOfStock" value="outOfStock" checked />
+            <span class="export-option-copy">
+              <strong>Out of Stock Products</strong>
+              <small>0 units left — needs immediate restock</small>
+            </span>
+            <span class="export-option-count is-danger" id="exportCountOutOfStock">0</span>
+          </label>
+          <label class="export-option-card" for="exportOptLowStock">
+            <input type="checkbox" id="exportOptLowStock" value="lowStock" checked />
+            <span class="export-option-copy">
+              <strong>Low on Stock Products</strong>
+              <small>At or below low stock reminder level</small>
+            </span>
+            <span class="export-option-count is-accent" id="exportCountLowStock">0</span>
+          </label>
+        </div>
+        <p class="form-message" id="stockReportExportError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="button button-cancel" id="cancelStockReportExportButton" type="button">Cancel</button>
+          <button class="button button-primary with-icon" id="confirmStockReportExportButton" type="submit">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download Excel</span>
           </button>
         </div>
       </form>

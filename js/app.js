@@ -9413,6 +9413,543 @@
     });
   }
 
+  function initStockReportExport() {
+    const openBtn = document.getElementById("openStockReportExportButton");
+    const dialog = document.getElementById("stockReportExportDialog");
+    const form = document.getElementById("stockReportExportForm");
+    if (!openBtn || !dialog || !form) return;
+
+    const closeBtn = document.getElementById("closeStockReportExportButton");
+    const cancelBtn = document.getElementById("cancelStockReportExportButton");
+    const toggleAllBtn = document.getElementById("toggleAllStockExportButton");
+    const confirmBtn = document.getElementById("confirmStockReportExportButton");
+    const errorEl = document.getElementById("stockReportExportError");
+
+    const optExpired = document.getElementById("exportOptExpired");
+    const optNearExpiry = document.getElementById("exportOptNearExpiry");
+    const optOutOfStock = document.getElementById("exportOptOutOfStock");
+    const optLowStock = document.getElementById("exportOptLowStock");
+    const checkboxes = [optExpired, optNearExpiry, optOutOfStock, optLowStock].filter(Boolean);
+
+    const countExpiredEl = document.getElementById("exportCountExpired");
+    const countNearExpiryEl = document.getElementById("exportCountNearExpiry");
+    const countOutOfStockEl = document.getElementById("exportCountOutOfStock");
+    const countLowStockEl = document.getElementById("exportCountLowStock");
+
+    function collectStockReportData() {
+      const allProducts = read(keys.inventory, []).filter(function (item) {
+        return !item.businessId || item.businessId === activeBusinessId();
+      });
+      const savedThreshold = Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
+      const expired = [];
+      const nearExpiry = [];
+      const outOfStock = [];
+      const lowStock = [];
+
+      allProducts.forEach(function (product, idx) {
+        const code = product.code || "TM-" + String(idx + 1).padStart(3, "0");
+        const qty = Number(product.quantity || 0);
+        const onDisplay = checkoutAvailableQuantity(product);
+        const inInventory = Math.max(0, qty - onDisplay);
+        const limit = Number(product.lowStockThreshold ?? savedThreshold);
+        const pricePhp = Number(
+          (
+            product.price != null
+              ? Number(product.price)
+              : Number(product.priceCents || 0) / 100
+          ).toFixed(2),
+        );
+
+        currentStockBatches(product).forEach(function (batch) {
+          const bQty = Number(batch.quantity || 0);
+          if (bQty <= 0 || !batch.expiryDate) return;
+          const days = daysUntilDate(batch.expiryDate);
+          if (!Number.isFinite(days)) return;
+          const entry = {
+            code: code,
+            name: product.name || "Product",
+            category: product.category || "Uncategorized",
+            subCategory: product.subCategory || "",
+            batchQty: bQty,
+            expiryDate: batch.expiryDate,
+            days: days,
+            pricePhp: pricePhp,
+          };
+          if (days < 0) expired.push(entry);
+          else if (days <= 30) nearExpiry.push(entry);
+        });
+
+        if (qty < 1) {
+          outOfStock.push({
+            code: code,
+            name: product.name || "Product",
+            category: product.category || "Uncategorized",
+            subCategory: product.subCategory || "",
+            quantity: qty,
+            lowStockThreshold: limit,
+            suggestedRestock: Math.max(limit * 2, 10),
+            pricePhp: pricePhp,
+          });
+        } else if (qty <= limit) {
+          lowStock.push({
+            code: code,
+            name: product.name || "Product",
+            category: product.category || "Uncategorized",
+            subCategory: product.subCategory || "",
+            quantity: qty,
+            onDisplay: onDisplay,
+            inInventory: inInventory,
+            lowStockThreshold: limit,
+            suggestedRestock: Math.max(limit * 2 - qty, 1),
+            pricePhp: pricePhp,
+          });
+        }
+      });
+
+      expired.sort(function (a, b) { return a.days - b.days; });
+      nearExpiry.sort(function (a, b) { return a.days - b.days; });
+      outOfStock.sort(function (a, b) { return a.name.localeCompare(b.name); });
+      lowStock.sort(function (a, b) { return a.quantity - b.quantity || a.name.localeCompare(b.name); });
+
+      return { expired: expired, nearExpiry: nearExpiry, outOfStock: outOfStock, lowStock: lowStock };
+    }
+
+    function syncExportSelectionState() {
+      const checkedCount = checkboxes.filter(function (cb) { return cb.checked; }).length;
+      if (toggleAllBtn) {
+        toggleAllBtn.textContent = checkedCount === checkboxes.length ? "Unselect all" : "Select all";
+      }
+      if (confirmBtn) confirmBtn.disabled = checkedCount === 0;
+      if (errorEl) errorEl.textContent = checkedCount === 0 ? "Select at least one list to download." : "";
+      checkboxes.forEach(function (cb) {
+        cb.closest(".export-option-card")?.classList.toggle("is-selected", cb.checked);
+      });
+    }
+
+    function refreshCounts() {
+      const data = collectStockReportData();
+      if (countExpiredEl) countExpiredEl.textContent = String(data.expired.length);
+      if (countNearExpiryEl) countNearExpiryEl.textContent = String(data.nearExpiry.length);
+      if (countOutOfStockEl) countOutOfStockEl.textContent = String(data.outOfStock.length);
+      if (countLowStockEl) countLowStockEl.textContent = String(data.lowStock.length);
+    }
+
+    function escapeXml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    }
+
+    function buildStyledSheet(sheetName, bannerTitle, subtitle, columns, rows) {
+      const safeName = String(sheetName).replace(/[\\/*?:[\]]/g, " ").slice(0, 31) || "Sheet";
+      const colTags = columns.map(function (col) {
+        return '<Column ss:Width="' + (col.width || 110) + '"/>';
+      }).join("");
+      const mergeAcross = Math.max(0, columns.length - 1);
+
+      const bannerRow =
+        '<Row ss:Height="26"><Cell ss:StyleID="TitleBanner" ss:MergeAcross="' +
+        mergeAcross +
+        '"><Data ss:Type="String">' +
+        escapeXml(bannerTitle) +
+        "</Data></Cell></Row>";
+      const subRow =
+        '<Row ss:Height="18"><Cell ss:StyleID="Subtitle" ss:MergeAcross="' +
+        mergeAcross +
+        '"><Data ss:Type="String">' +
+        escapeXml(subtitle) +
+        "</Data></Row>";
+      const spacerRow = '<Row ss:Height="10"/>';
+      const headerRow =
+        '<Row ss:Height="24">' +
+        columns.map(function (col) {
+          return '<Cell ss:StyleID="Header"><Data ss:Type="String">' + escapeXml(col.label) + "</Data></Cell>";
+        }).join("") +
+        "</Row>";
+
+      let bodyRows = "";
+      if (!rows.length) {
+        bodyRows =
+          '<Row ss:Height="22"><Cell ss:StyleID="EmptyRow" ss:MergeAcross="' +
+          mergeAcross +
+          '"><Data ss:Type="String">No products in this list right now.</Data></Cell></Row>';
+      } else {
+        bodyRows = rows.map(function (row, rIdx) {
+          const isAlt = rIdx % 2 === 1;
+          return (
+            '<Row ss:Height="21">' +
+            row.map(function (cell, cIdx) {
+              const col = columns[cIdx] || {};
+              const rawVal = cell && typeof cell === "object" && "value" in cell ? cell.value : cell;
+              const customStyle = cell && typeof cell === "object" && cell.style ? cell.style : "";
+              const isNum = typeof rawVal === "number" && Number.isFinite(rawVal);
+              let styleId = customStyle;
+              if (!styleId) {
+                if (col.format === "currency") styleId = isAlt ? "CurrencyAlt" : "Currency";
+                else if (isNum) styleId = isAlt ? "NumberAlt" : "Number";
+                else styleId = isAlt ? "CellAlt" : "Cell";
+              }
+              return (
+                '<Cell ss:StyleID="' +
+                styleId +
+                '"><Data ss:Type="' +
+                (isNum ? "Number" : "String") +
+                '">' +
+                escapeXml(rawVal) +
+                "</Data></Cell>"
+              );
+            }).join("") +
+            "</Row>"
+          );
+        }).join("\n");
+      }
+
+      return (
+        '<Worksheet ss:Name="' +
+        escapeXml(safeName) +
+        '"><Table>' +
+        colTags +
+        "\n" +
+        bannerRow +
+        "\n" +
+        subRow +
+        "\n" +
+        spacerRow +
+        "\n" +
+        headerRow +
+        "\n" +
+        bodyRows +
+        "\n</Table></Worksheet>"
+      );
+    }
+
+    openBtn.addEventListener("click", function () {
+      refreshCounts();
+      syncExportSelectionState();
+      dialog.showModal();
+    });
+
+    function closeExportDialog() {
+      dialog.close();
+      if (errorEl) errorEl.textContent = "";
+    }
+    closeBtn?.addEventListener("click", closeExportDialog);
+    cancelBtn?.addEventListener("click", closeExportDialog);
+    checkboxes.forEach(function (cb) {
+      cb.addEventListener("change", syncExportSelectionState);
+    });
+    toggleAllBtn?.addEventListener("click", function () {
+      const allChecked = checkboxes.every(function (cb) { return cb.checked; });
+      checkboxes.forEach(function (cb) { cb.checked = !allChecked; });
+      syncExportSelectionState();
+    });
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const includeExpired = Boolean(optExpired && optExpired.checked);
+      const includeNearExpiry = Boolean(optNearExpiry && optNearExpiry.checked);
+      const includeOutOfStock = Boolean(optOutOfStock && optOutOfStock.checked);
+      const includeLowStock = Boolean(optLowStock && optLowStock.checked);
+      if (!includeExpired && !includeNearExpiry && !includeOutOfStock && !includeLowStock) {
+        if (errorEl) errorEl.textContent = "Select at least one list to download.";
+        return;
+      }
+
+      const business = getActiveBusiness();
+      const bizName = business?.name || "Town Mart";
+      const generatedAt = formatDateManila(new Date().toISOString());
+      const subtitle = "Store: " + bizName + "  |  Generated: " + generatedAt;
+      const data = collectStockReportData();
+
+      const summaryRows = [];
+      const selectedLabels = [];
+
+      if (includeOutOfStock) {
+        selectedLabels.push("Out of Stock (" + data.outOfStock.length + ")");
+        data.outOfStock.forEach(function (item) {
+          summaryRows.push([
+            { value: "URGENT - OUT OF STOCK", style: "StatusDanger" },
+            item.code,
+            item.name,
+            item.category,
+            item.quantity,
+            item.lowStockThreshold,
+            item.suggestedRestock,
+            item.pricePhp,
+            "—",
+            "Buy / Restock immediately",
+          ]);
+        });
+      }
+      if (includeExpired) {
+        selectedLabels.push("Expired (" + data.expired.length + ")");
+        data.expired.forEach(function (item) {
+          summaryRows.push([
+            { value: "URGENT - EXPIRED", style: "StatusDanger" },
+            item.code,
+            item.name,
+            item.category,
+            item.batchQty,
+            "—",
+            item.batchQty,
+            item.pricePhp,
+            item.expiryDate,
+            "Pull expired batch (" + Math.abs(item.days) + "d overdue) & replace",
+          ]);
+        });
+      }
+      if (includeLowStock) {
+        selectedLabels.push("Low on Stock (" + data.lowStock.length + ")");
+        data.lowStock.forEach(function (item) {
+          summaryRows.push([
+            { value: "LOW ON STOCK", style: "StatusWarn" },
+            item.code,
+            item.name,
+            item.category,
+            item.quantity,
+            item.lowStockThreshold,
+            item.suggestedRestock,
+            item.pricePhp,
+            "—",
+            "Add to restock order",
+          ]);
+        });
+      }
+      if (includeNearExpiry) {
+        selectedLabels.push("Near Expiry (" + data.nearExpiry.length + ")");
+        data.nearExpiry.forEach(function (item) {
+          summaryRows.push([
+            { value: "NEAR EXPIRY", style: "StatusWarn" },
+            item.code,
+            item.name,
+            item.category,
+            item.batchQty,
+            "—",
+            "—",
+            item.pricePhp,
+            item.expiryDate,
+            item.days === 0 ? "Expires today — prioritize sale/check" : "Expires in " + item.days + " day(s) — monitor",
+          ]);
+        });
+      }
+
+      const sheets = [];
+      sheets.push(
+        buildStyledSheet(
+          "Restock Summary",
+          bizName + " — Restock & Stock Watch Summary",
+          subtitle + "  |  Included: " + selectedLabels.join(", "),
+          [
+            { label: "Priority / Status", width: 155 },
+            { label: "Code", width: 75 },
+            { label: "Product Name", width: 185 },
+            { label: "Category", width: 130 },
+            { label: "Current / Batch Qty", width: 115 },
+            { label: "Low Stock Level", width: 105 },
+            { label: "Suggested Qty to Buy", width: 125 },
+            { label: "Unit Price (PHP)", width: 110, format: "currency" },
+            { label: "Expiry Date", width: 95 },
+            { label: "Action Needed", width: 225 },
+          ],
+          summaryRows,
+        ),
+      );
+
+      if (includeOutOfStock) {
+        sheets.push(
+          buildStyledSheet(
+            "Out of Stock",
+            bizName + " — Out of Stock Products",
+            subtitle + "  |  Total items: " + data.outOfStock.length,
+            [
+              { label: "Code", width: 80 },
+              { label: "Product Name", width: 195 },
+              { label: "Category", width: 135 },
+              { label: "Sub-Category", width: 125 },
+              { label: "Current Stock", width: 95 },
+              { label: "Low Stock Level", width: 105 },
+              { label: "Suggested Qty to Buy", width: 130 },
+              { label: "Unit Price (PHP)", width: 110, format: "currency" },
+              { label: "Status", width: 120 },
+            ],
+            data.outOfStock.map(function (item) {
+              return [
+                item.code,
+                item.name,
+                item.category,
+                item.subCategory || "—",
+                item.quantity,
+                item.lowStockThreshold,
+                item.suggestedRestock,
+                item.pricePhp,
+                { value: "Out of Stock", style: "StatusDanger" },
+              ];
+            }),
+          ),
+        );
+      }
+
+      if (includeLowStock) {
+        sheets.push(
+          buildStyledSheet(
+            "Low on Stock",
+            bizName + " — Low on Stock Products",
+            subtitle + "  |  Total items: " + data.lowStock.length,
+            [
+              { label: "Code", width: 80 },
+              { label: "Product Name", width: 195 },
+              { label: "Category", width: 135 },
+              { label: "Sub-Category", width: 125 },
+              { label: "Total Stock", width: 90 },
+              { label: "On Display", width: 85 },
+              { label: "In Inventory", width: 90 },
+              { label: "Low Stock Level", width: 105 },
+              { label: "Suggested Qty to Buy", width: 130 },
+              { label: "Unit Price (PHP)", width: 110, format: "currency" },
+              { label: "Status", width: 115 },
+            ],
+            data.lowStock.map(function (item) {
+              return [
+                item.code,
+                item.name,
+                item.category,
+                item.subCategory || "—",
+                item.quantity,
+                item.onDisplay,
+                item.inInventory,
+                item.lowStockThreshold,
+                item.suggestedRestock,
+                item.pricePhp,
+                { value: "Low Stock", style: "StatusWarn" },
+              ];
+            }),
+          ),
+        );
+      }
+
+      if (includeExpired) {
+        sheets.push(
+          buildStyledSheet(
+            "Expired Products",
+            bizName + " — Expired Products",
+            subtitle + "  |  Total expired batches: " + data.expired.length,
+            [
+              { label: "Code", width: 80 },
+              { label: "Product Name", width: 195 },
+              { label: "Category", width: 135 },
+              { label: "Sub-Category", width: 125 },
+              { label: "Batch Qty", width: 85 },
+              { label: "Expiry Date", width: 100 },
+              { label: "Days Overdue", width: 95 },
+              { label: "Unit Price (PHP)", width: 110, format: "currency" },
+              { label: "Status", width: 120 },
+            ],
+            data.expired.map(function (item) {
+              return [
+                item.code,
+                item.name,
+                item.category,
+                item.subCategory || "—",
+                item.batchQty,
+                item.expiryDate,
+                Math.abs(item.days),
+                item.pricePhp,
+                { value: "Expired", style: "StatusDanger" },
+              ];
+            }),
+          ),
+        );
+      }
+
+      if (includeNearExpiry) {
+        sheets.push(
+          buildStyledSheet(
+            "Near Expiry",
+            bizName + " — Near Expiry Products (Next 30 Days)",
+            subtitle + "  |  Total expiring batches: " + data.nearExpiry.length,
+            [
+              { label: "Code", width: 80 },
+              { label: "Product Name", width: 195 },
+              { label: "Category", width: 135 },
+              { label: "Sub-Category", width: 125 },
+              { label: "Batch Qty", width: 85 },
+              { label: "Expiry Date", width: 100 },
+              { label: "Days Left", width: 85 },
+              { label: "Unit Price (PHP)", width: 110, format: "currency" },
+              { label: "Status", width: 130 },
+            ],
+            data.nearExpiry.map(function (item) {
+              return [
+                item.code,
+                item.name,
+                item.category,
+                item.subCategory || "—",
+                item.batchQty,
+                item.expiryDate,
+                item.days,
+                item.pricePhp,
+                {
+                  value: item.days === 0 ? "Expires Today" : item.days <= 7 ? "Expiring Soon" : "Near Expiry",
+                  style: item.days <= 3 ? "StatusDanger" : "StatusWarn",
+                },
+              ];
+            }),
+          ),
+        );
+      }
+
+      const borders =
+        '<Borders>' +
+        '<Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
+        '<Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
+        '<Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
+        '<Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
+        "</Borders>";
+
+      const workbook =
+        '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<?mso-application progid="Excel.Sheet"?>\n' +
+        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ' +
+        'xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+        'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
+        'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
+        "<Styles>" +
+        '<Style ss:ID="TitleBanner"><Font ss:FontName="Calibri" ss:Size="14" ss:Bold="1" ss:Color="#1E293B"/><Alignment ss:Vertical="Center"/></Style>' +
+        '<Style ss:ID="Subtitle"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#64748B"/><Alignment ss:Vertical="Center"/></Style>' +
+        '<Style ss:ID="Header"><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#E77C1F" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Left"/>' + borders + "</Style>" +
+        '<Style ss:ID="Cell"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Alignment ss:Vertical="Center"/>' + borders + "</Style>" +
+        '<Style ss:ID="CellAlt"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Interior ss:Color="#FFF9F3" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/>' + borders + "</Style>" +
+        '<Style ss:ID="Number"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
+        '<Style ss:ID="NumberAlt"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Interior ss:Color="#FFF9F3" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
+        '<Style ss:ID="Currency"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><NumberFormat ss:Format="#,##0.00"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
+        '<Style ss:ID="CurrencyAlt"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Interior ss:Color="#FFF9F3" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0.00"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
+        '<Style ss:ID="StatusDanger"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#B42318"/><Interior ss:Color="#FEE4E2" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Center"/>' + borders + "</Style>" +
+        '<Style ss:ID="StatusWarn"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#B54708"/><Interior ss:Color="#FEF0C7" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Center"/>' + borders + "</Style>" +
+        '<Style ss:ID="EmptyRow"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Italic="1" ss:Color="#64748B"/><Alignment ss:Vertical="Center" ss:Horizontal="Center"/>' + borders + "</Style>" +
+        "</Styles>\n" +
+        sheets.join("\n") +
+        "\n</Workbook>";
+
+      const blob = new Blob([workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const slug = bizName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "store";
+      link.href = url;
+      link.download = slug + "-restock-list-" + localDateString() + ".xls";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+
+      appendAction("STOCK_REPORT_DOWNLOADED", "Downloaded Excel list: " + selectedLabels.join(", "), getCurrentUser());
+      closeExportDialog();
+      notify("Restock Excel list downloaded (" + selectedLabels.join(", ") + ").");
+    });
+  }
+
   function bootApplication() {
   const pageName = location.pathname.split("/").pop().toLowerCase().replace(/\.html$/, "");
   if (pageName === "owner") {
@@ -9442,6 +9979,7 @@
   initStaffRequestNotifications(currentUser);
   initInventory();
   initDashboardInsights();
+  initStockReportExport();
   initProducts();
   initCheckout();
   initHistory();

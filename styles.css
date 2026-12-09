@@ -9670,3 +9670,152 @@ body.staff-body {
   .business-setting-row { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .business-setting-row > .button { min-width: 0; padding-inline: 8px; font-size: 10px; }
 }
+
+/* Dashboard Restock / Stock Watch Excel export bar & modal */
+.dashboard-export-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+.dashboard-download-btn {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 13px;
+  background: #fff;
+  border: 1px solid #dfe5ef;
+  color: #2b364a;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgb(28 51 83 / 6%);
+}
+.dashboard-download-btn:hover {
+  border-color: var(--brand-accent);
+  color: var(--brand-accent);
+  background: color-mix(in srgb, var(--brand-accent) 6%, #fff);
+  transform: translateY(-1px);
+}
+.stock-export-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.export-select-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+.export-select-hint {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #5c6678;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.export-options-grid {
+  display: grid;
+  gap: 10px;
+}
+.export-option-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1.5px solid #e4e9f2;
+  border-radius: 14px;
+  background: #f9fafd;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+.export-option-card:hover {
+  border-color: color-mix(in srgb, var(--brand-accent) 45%, #cbd5e1);
+}
+.export-option-card.is-selected {
+  border-color: var(--brand-accent);
+  background: color-mix(in srgb, var(--brand-accent) 7%, #fff);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--brand-accent) 12%, transparent);
+}
+.export-option-card input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand-accent);
+  cursor: pointer;
+}
+.export-option-copy {
+  display: grid;
+  gap: 2px;
+}
+.export-option-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e293b;
+}
+.export-option-copy small {
+  font-size: 11px;
+  color: #64748b;
+}
+.export-option-count {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  background: #e2e8f0;
+  color: #334155;
+}
+.export-option-count.is-danger {
+  background: #fee4e2;
+  color: #b42318;
+}
+.export-option-count.is-warning {
+  background: #fef0c7;
+  color: #b54708;
+}
+.export-option-count.is-accent {
+  background: color-mix(in srgb, var(--brand-accent) 16%, #fff);
+  color: #b45309;
+}
+:root[data-theme="dark"] .dashboard-download-btn {
+  background: #242c3c !important;
+  border-color: #354157 !important;
+  color: #eef2f7 !important;
+}
+:root[data-theme="dark"] .dashboard-download-btn:hover {
+  border-color: var(--brand-accent) !important;
+  color: #ffb870 !important;
+}
+:root[data-theme="dark"] .export-select-hint {
+  color: #9aa7bc;
+}
+:root[data-theme="dark"] .export-option-card {
+  background: #232b3a;
+  border-color: #354157;
+}
+:root[data-theme="dark"] .export-option-card.is-selected {
+  border-color: var(--brand-accent);
+  background: color-mix(in srgb, var(--brand-accent) 14%, #232b3a);
+}
+:root[data-theme="dark"] .export-option-copy strong {
+  color: #f4f7fb;
+}
+:root[data-theme="dark"] .export-option-copy small {
+  color: #9aa7bc;
+}
+:root[data-theme="dark"] .export-option-count.is-danger {
+  background: #471d20;
+  color: #ffb4ae;
+}
+:root[data-theme="dark"] .export-option-count.is-warning {
+  background: #423015;
+  color: #fcd37b;
+}
+:root[data-theme="dark"] .export-option-count.is-accent {
+  background: #402714;
+  color: #ffb870;
+}
