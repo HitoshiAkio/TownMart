@@ -9534,96 +9534,14 @@
       if (countLowStockEl) countLowStockEl.textContent = String(data.lowStock.length);
     }
 
-    function escapeXml(value) {
-      return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&apos;");
-    }
-
     function buildStyledSheet(sheetName, bannerTitle, subtitle, columns, rows) {
-      const safeName = String(sheetName).replace(/[\\/*?:[\]]/g, " ").slice(0, 31) || "Sheet";
-      const colTags = columns.map(function (col) {
-        return '<Column ss:Width="' + (col.width || 110) + '"/>';
-      }).join("");
-      const mergeAcross = Math.max(0, columns.length - 1);
-
-      const bannerRow =
-        '<Row ss:Height="26"><Cell ss:StyleID="TitleBanner" ss:MergeAcross="' +
-        mergeAcross +
-        '"><Data ss:Type="String">' +
-        escapeXml(bannerTitle) +
-        "</Data></Cell></Row>";
-      const subRow =
-        '<Row ss:Height="18"><Cell ss:StyleID="Subtitle" ss:MergeAcross="' +
-        mergeAcross +
-        '"><Data ss:Type="String">' +
-        escapeXml(subtitle) +
-        "</Data></Row>";
-      const spacerRow = '<Row ss:Height="10"/>';
-      const headerRow =
-        '<Row ss:Height="24">' +
-        columns.map(function (col) {
-          return '<Cell ss:StyleID="Header"><Data ss:Type="String">' + escapeXml(col.label) + "</Data></Cell>";
-        }).join("") +
-        "</Row>";
-
-      let bodyRows = "";
-      if (!rows.length) {
-        bodyRows =
-          '<Row ss:Height="22"><Cell ss:StyleID="EmptyRow" ss:MergeAcross="' +
-          mergeAcross +
-          '"><Data ss:Type="String">No products in this list right now.</Data></Cell></Row>';
-      } else {
-        bodyRows = rows.map(function (row, rIdx) {
-          const isAlt = rIdx % 2 === 1;
-          return (
-            '<Row ss:Height="21">' +
-            row.map(function (cell, cIdx) {
-              const col = columns[cIdx] || {};
-              const rawVal = cell && typeof cell === "object" && "value" in cell ? cell.value : cell;
-              const customStyle = cell && typeof cell === "object" && cell.style ? cell.style : "";
-              const isNum = typeof rawVal === "number" && Number.isFinite(rawVal);
-              let styleId = customStyle;
-              if (!styleId) {
-                if (col.format === "currency") styleId = isAlt ? "CurrencyAlt" : "Currency";
-                else if (isNum) styleId = isAlt ? "NumberAlt" : "Number";
-                else styleId = isAlt ? "CellAlt" : "Cell";
-              }
-              return (
-                '<Cell ss:StyleID="' +
-                styleId +
-                '"><Data ss:Type="' +
-                (isNum ? "Number" : "String") +
-                '">' +
-                escapeXml(rawVal) +
-                "</Data></Cell>"
-              );
-            }).join("") +
-            "</Row>"
-          );
-        }).join("\n");
-      }
-
-      return (
-        '<Worksheet ss:Name="' +
-        escapeXml(safeName) +
-        '"><Table>' +
-        colTags +
-        "\n" +
-        bannerRow +
-        "\n" +
-        subRow +
-        "\n" +
-        spacerRow +
-        "\n" +
-        headerRow +
-        "\n" +
-        bodyRows +
-        "\n</Table></Worksheet>"
-      );
+      return {
+        name: sheetName,
+        bannerTitle: bannerTitle,
+        subtitle: subtitle,
+        columns: columns,
+        rows: rows,
+      };
     }
 
     openBtn.addEventListener("click", function () {
@@ -9901,52 +9819,24 @@
         );
       }
 
-      const borders =
-        '<Borders>' +
-        '<Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
-        '<Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
-        '<Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
-        '<Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>' +
-        "</Borders>";
-
-      const workbook =
-        '<?xml version="1.0" encoding="UTF-8"?>\n' +
-        '<?mso-application progid="Excel.Sheet"?>\n' +
-        '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ' +
-        'xmlns:o="urn:schemas-microsoft-com:office:office" ' +
-        'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
-        'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
-        "<Styles>" +
-        '<Style ss:ID="TitleBanner"><Font ss:FontName="Calibri" ss:Size="14" ss:Bold="1" ss:Color="#1E293B"/><Alignment ss:Vertical="Center"/></Style>' +
-        '<Style ss:ID="Subtitle"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#64748B"/><Alignment ss:Vertical="Center"/></Style>' +
-        '<Style ss:ID="Header"><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#E77C1F" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Left"/>' + borders + "</Style>" +
-        '<Style ss:ID="Cell"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Alignment ss:Vertical="Center"/>' + borders + "</Style>" +
-        '<Style ss:ID="CellAlt"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Interior ss:Color="#FFF9F3" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/>' + borders + "</Style>" +
-        '<Style ss:ID="Number"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
-        '<Style ss:ID="NumberAlt"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Interior ss:Color="#FFF9F3" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
-        '<Style ss:ID="Currency"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><NumberFormat ss:Format="#,##0.00"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
-        '<Style ss:ID="CurrencyAlt"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#1E293B"/><Interior ss:Color="#FFF9F3" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0.00"/><Alignment ss:Vertical="Center" ss:Horizontal="Right"/>' + borders + "</Style>" +
-        '<Style ss:ID="StatusDanger"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#B42318"/><Interior ss:Color="#FEE4E2" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Center"/>' + borders + "</Style>" +
-        '<Style ss:ID="StatusWarn"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#B54708"/><Interior ss:Color="#FEF0C7" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:Horizontal="Center"/>' + borders + "</Style>" +
-        '<Style ss:ID="EmptyRow"><Font ss:FontName="Calibri" ss:Size="10.5" ss:Italic="1" ss:Color="#64748B"/><Alignment ss:Vertical="Center" ss:Horizontal="Center"/>' + borders + "</Style>" +
-        "</Styles>\n" +
-        sheets.join("\n") +
-        "\n</Workbook>";
-
-      const blob = new Blob([workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
+      if (typeof window.buildTownMartXlsxBlob !== "function") {
+        notify("Excel export helper is still loading. Refresh and try again.");
+        return;
+      }
+      const blob = window.buildTownMartXlsxBlob(sheets);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       const slug = bizName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "store";
       link.href = url;
-      link.download = slug + "-restock-list-" + localDateString() + ".xls";
+      link.download = slug + "-restock-list-" + localDateString() + ".xlsx";
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 
-      appendAction("STOCK_REPORT_DOWNLOADED", "Downloaded Excel list: " + selectedLabels.join(", "), getCurrentUser());
+      appendAction("STOCK_REPORT_DOWNLOADED", "Downloaded Excel (.xlsx) list: " + selectedLabels.join(", "), getCurrentUser());
       closeExportDialog();
-      notify("Restock Excel list downloaded (" + selectedLabels.join(", ") + ").");
+      notify("Restock Excel (.xlsx) downloaded (" + selectedLabels.join(", ") + ").");
     });
   }
 
