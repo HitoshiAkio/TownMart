@@ -8754,8 +8754,12 @@ body.staff-body {
   }
 
   /* Slim, proportional horizontal nav pills that fit without looking fat */
-  .app-header .main-nav,
-  .admin-topbar .main-nav {
+  .app-header .main-nav[hidden],
+  .admin-topbar .main-nav[hidden] {
+    display: none !important;
+  }
+  .app-header .main-nav:not([hidden]),
+  .admin-topbar .main-nav:not([hidden]) {
     width: 100% !important;
     margin-left: 0 !important;
     display: flex !important;
@@ -8779,20 +8783,24 @@ body.staff-body {
     flex: 0 0 auto !important;
     box-shadow: 0 2px 6px color-mix(in srgb, var(--brand-accent, #e77c1f) 20%, transparent) !important;
   }
+  .app-header .header-profile-brand,
   .main-nav .profile-pill,
   .workspace-switcher-trigger {
     height: 32px !important;
     min-height: 32px !important;
+    min-width: 0 !important;
     padding: 0 9px 0 5px !important;
     font-size: 11.5px !important;
     border-radius: 9px !important;
     flex: 0 0 auto !important;
   }
+  .app-header .header-profile-brand .profile-avatar,
   .main-nav .profile-pill .profile-avatar {
     width: 22px !important;
     height: 22px !important;
     font-size: 10px !important;
   }
+  .app-header .header-profile-brand .profile-business-copy small,
   .main-nav .profile-business-copy small {
     display: none !important;
   }
@@ -9818,4 +9826,69 @@ body.staff-body {
 :root[data-theme="dark"] .export-option-count.is-accent {
   background: #402714;
   color: #ffb870;
+}
+
+/* iPad / iPhone PWA Install Guide inside install-app-dialog */
+.install-steps-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.install-step-item {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #1e293b;
+}
+.install-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--brand-accent, #e77c1f);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.install-step-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #fff3e6;
+  border: 1px solid #f5cba0;
+  color: #b45309;
+  font-weight: 700;
+  font-size: 11.5px;
+}
+.install-app-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.45;
+}
+:root[data-theme="dark"] .install-step-item {
+  background: #232b3a;
+  border-color: #354157;
+  color: #eef2f7;
+}
+:root[data-theme="dark"] .install-step-badge {
+  background: #3f2814;
+  border-color: #7c4d24;
+  color: #ffb870;
+}
+:root[data-theme="dark"] .install-app-note {
+  color: #9aa7bc;
 }
