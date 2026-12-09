@@ -36,6 +36,66 @@ function response(body: unknown, status = 200): Response {
 function error(message: string, status = 400): Response {
   return response({ error: message }, status);
 }
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCKOUT_MS = 5 * 60 * 1000;
+const STAFF_REQUEST_COOLDOWN_MS = 10 * 1000;
+const STAFF_REQUEST_MAX_PENDING = 10;
+
+let loginRateLimitTableReady = false;
+async function ensureLoginRateLimitTable(db: D1Database): Promise<void> {
+  if (loginRateLimitTableReady) return;
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS login_rate_limits (rate_key TEXT PRIMARY KEY, failures INTEGER NOT NULL, window_start INTEGER NOT NULL, locked_until INTEGER NOT NULL)'
+  ).run();
+  loginRateLimitTableReady = true;
+}
+
+function loginRateKey(request: Request, identifier: string): string {
+  const ip =
+    request.headers.get('cf-connecting-ip') ||
+    (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
+    'unknown';
+  return `${ip}|${identifier.toLowerCase()}`;
+}
+
+async function checkLoginLockout(db: D1Database, rateKey: string): Promise<number> {
+  await ensureLoginRateLimitTable(db);
+  const row = await db.prepare('SELECT locked_until FROM login_rate_limits WHERE rate_key = ?').bind(rateKey).first<{ locked_until: number }>();
+  if (!row) return 0;
+  const remaining = Number(row.locked_until || 0) - Date.now();
+  return remaining > 0 ? remaining : 0;
+}
+
+async function recordLoginFailure(db: D1Database, rateKey: string): Promise<number> {
+  await ensureLoginRateLimitTable(db);
+  const nowMs = Date.now();
+  const row = await db.prepare('SELECT failures, window_start, locked_until FROM login_rate_limits WHERE rate_key = ?').bind(rateKey).first<{ failures: number; window_start: number; locked_until: number }>();
+  let failures = 1;
+  let windowStart = nowMs;
+  if (row && nowMs - Number(row.window_start || 0) <= LOGIN_WINDOW_MS) {
+    failures = Number(row.failures || 0) + 1;
+    windowStart = Number(row.window_start || nowMs);
+  }
+  const lockedUntil = failures >= LOGIN_MAX_FAILURES ? nowMs + LOGIN_LOCKOUT_MS : 0;
+  await db.prepare(
+    'INSERT INTO login_rate_limits (rate_key, failures, window_start, locked_until) VALUES (?, ?, ?, ?) ' +
+    'ON CONFLICT(rate_key) DO UPDATE SET failures = excluded.failures, window_start = excluded.window_start, locked_until = excluded.locked_until'
+  ).bind(rateKey, failures, windowStart, lockedUntil).run();
+  return lockedUntil > nowMs ? lockedUntil - nowMs : 0;
+}
+
+async function clearLoginFailures(db: D1Database, rateKey: string): Promise<void> {
+  await ensureLoginRateLimitTable(db);
+  await db.prepare('DELETE FROM login_rate_limits WHERE rate_key = ?').bind(rateKey).run();
+}
+
+function formatWaitDuration(ms: number): string {
+  const sec = Math.max(1, Math.ceil(ms / 1000));
+  if (sec < 60) return `${sec} second${sec === 1 ? '' : 's'}`;
+  const mins = Math.ceil(sec / 60);
+  return `${mins} minute${mins === 1 ? '' : 's'}`;
+}
 async function bodyOf(request: Request): Promise<Row> {
   try {
     const value: unknown = await request.json();
@@ -191,8 +251,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const username = String(body.username ?? '').trim();
     const password = String(body.password ?? '');
     const loginRole = String(body.loginRole ?? body.role ?? 'Admin');
+    const rateKey = loginRateKey(request, username || 'blank');
+    const lockedMs = await checkLoginLockout(db, rateKey);
+    if (lockedMs > 0) {
+      return error(`Too many failed sign-in attempts. Please wait ${formatWaitDuration(lockedMs)} and try again.`, 429);
+    }
     const row = await db.prepare('SELECT * FROM users WHERE username_key = ? OR email_key = ? LIMIT 1').bind(username.toLowerCase(), username.toLowerCase()).first<Row>();
-    if (!row || !(await verifyPassword(password, String(row.password_hash)))) return error('Incorrect username or password', 401);
+    if (!row || !(await verifyPassword(password, String(row.password_hash)))) {
+      const nextLockMs = await recordLoginFailure(db, rateKey);
+      if (nextLockMs > 0) {
+        return error(`Too many failed sign-in attempts. Please wait ${formatWaitDuration(nextLockMs)} and try again.`, 429);
+      }
+      return error('Incorrect username or password', 401);
+    }
+    await clearLoginFailures(db, rateKey);
     const user = mapUser(row);
     if ((loginRole === 'Admin' && user.role !== 'Admin') || (loginRole === 'Staff' && user.role === 'Admin')) {
       return error(user.role === 'Admin' ? 'This account is not a staff account. Choose Admin login instead.' : 'This account is not an admin account. Choose Staff login instead.', 403);
@@ -934,8 +1006,35 @@ async function createRequest(request: Request, env: Env, auth: Auth): Promise<Re
   const details = String(body.details ?? body.product ?? '').trim();
   if (!type || !details) return error('Choose a request type and enter details.');
   const db = env.DB; const timestamp = now(); const requestId = String(body.id ?? id());
-  const current = await db.prepare('SELECT COUNT(*) AS count FROM requests WHERE business_id = ?').bind(auth.businessId).first<{ count: number }>();
-  const record: Row = { id: requestId, businessId: auth.businessId, userId: auth.user.id, userName: auth.user.name || auth.user.username, name: auth.user.name || auth.user.username, type, product: details, details, quantity: 1, status: 'pending', date: timestamp, queueNumber: Number(current?.count ?? 0) + 1 };
+  const existing = await db.prepare('SELECT status, created_at, payload_json FROM requests WHERE business_id = ? ORDER BY created_at DESC').bind(auth.businessId).all<Row>();
+  const rows = existing.results ?? [];
+  const nowMs = Date.now();
+  let userPendingCount = 0;
+  let latestUserRequestMs = 0;
+  for (const r of rows) {
+    const payload = json<Row>(r.payload_json, {});
+    if (String(payload.userId ?? '') !== auth.user.id) continue;
+    const createdMs = Date.parse(String(r.created_at ?? payload.date ?? ''));
+    if (Number.isFinite(createdMs) && createdMs > latestUserRequestMs) {
+      latestUserRequestMs = createdMs;
+    }
+    if (String(r.status ?? payload.status ?? '') === 'pending') {
+      userPendingCount += 1;
+      const sameType = String(payload.type ?? '').trim().toLowerCase() === type.toLowerCase();
+      const sameDetails = String(payload.details ?? payload.product ?? '').trim().toLowerCase() === details.toLowerCase();
+      if (sameType && sameDetails) {
+        return error('You already have a pending request with the same details.', 409);
+      }
+    }
+  }
+  if (latestUserRequestMs > 0 && nowMs - latestUserRequestMs < STAFF_REQUEST_COOLDOWN_MS) {
+    const waitMs = STAFF_REQUEST_COOLDOWN_MS - (nowMs - latestUserRequestMs);
+    return error(`Please wait ${formatWaitDuration(waitMs)} before sending another request.`, 429);
+  }
+  if (userPendingCount >= STAFF_REQUEST_MAX_PENDING) {
+    return error(`You already have ${STAFF_REQUEST_MAX_PENDING} pending requests. Wait for an owner to review them first.`, 429);
+  }
+  const record: Row = { id: requestId, businessId: auth.businessId, userId: auth.user.id, userName: auth.user.name || auth.user.username, name: auth.user.name || auth.user.username, type, product: details, details, quantity: 1, status: 'pending', date: timestamp, queueNumber: rows.length + 1 };
   await db.prepare('INSERT INTO requests (id, business_id, status, created_at, payload_json) VALUES (?, ?, ?, ?, ?)').bind(requestId, auth.businessId, 'pending', timestamp, JSON.stringify(record)).run();
   await addHistory(db, auth, 'STOCK_REQUESTED', `${type} · ${details}`);
   return response({ request: record }, 201);
