@@ -8702,6 +8702,13 @@ body.staff-body {
 
 /* 2. Mobile & PWA Clean Layout, Slim Navigation Pills & Proper Slide-Over Drawer */
 @media (max-width: 760px) {
+  html,
+  body.app-body,
+  body.panel-body,
+  body.staff-body {
+    max-width: 100% !important;
+    overflow-x: clip !important;
+  }
   body.app-body,
   body.panel-body,
   body.staff-body {
@@ -8710,11 +8717,17 @@ body.staff-body {
   .app-frame,
   .admin-shell {
     width: 100% !important;
+    max-width: 100% !important;
     min-height: 100dvh !important;
     border-radius: 0 !important;
     border: 0 !important;
     box-shadow: none !important;
-    overflow: visible !important;
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+  }
+  .app-frame::before,
+  .app-frame::after {
+    display: none !important;
   }
 
   /* Compact, non-bloated sticky header on mobile (z-index below drawer) */
