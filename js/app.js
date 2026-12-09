@@ -9595,10 +9595,8 @@
             item.category,
             item.quantity,
             item.lowStockThreshold,
-            item.suggestedRestock,
             item.pricePhp,
             "—",
-            "Buy / Restock immediately",
           ]);
         });
       }
@@ -9612,10 +9610,8 @@
             item.category,
             item.batchQty,
             "—",
-            item.batchQty,
             item.pricePhp,
             item.expiryDate,
-            "Pull expired batch (" + Math.abs(item.days) + "d overdue) & replace",
           ]);
         });
       }
@@ -9629,10 +9625,8 @@
             item.category,
             item.quantity,
             item.lowStockThreshold,
-            item.suggestedRestock,
             item.pricePhp,
             "—",
-            "Add to restock order",
           ]);
         });
       }
@@ -9646,10 +9640,8 @@
             item.category,
             item.batchQty,
             "—",
-            "—",
             item.pricePhp,
             item.expiryDate,
-            item.days === 0 ? "Expires today — prioritize sale/check" : "Expires in " + item.days + " day(s) — monitor",
           ]);
         });
       }
@@ -9665,12 +9657,10 @@
             { label: "Code", width: 75 },
             { label: "Product Name", width: 185 },
             { label: "Category", width: 130 },
-            { label: "Current / Batch Qty", width: 115 },
-            { label: "Low Stock Level", width: 105 },
-            { label: "Suggested Qty to Buy", width: 125 },
-            { label: "Unit Price (PHP)", width: 110, format: "currency" },
-            { label: "Expiry Date", width: 95 },
-            { label: "Action Needed", width: 225 },
+            { label: "Current / Batch Qty", width: 120 },
+            { label: "Low Stock Level", width: 110 },
+            { label: "Unit Price (PHP)", width: 115, format: "currency" },
+            { label: "Expiry Date", width: 100 },
           ],
           summaryRows,
         ),
@@ -9688,9 +9678,8 @@
               { label: "Category", width: 135 },
               { label: "Sub-Category", width: 125 },
               { label: "Current Stock", width: 95 },
-              { label: "Low Stock Level", width: 105 },
-              { label: "Suggested Qty to Buy", width: 130 },
-              { label: "Unit Price (PHP)", width: 110, format: "currency" },
+              { label: "Low Stock Level", width: 110 },
+              { label: "Unit Price (PHP)", width: 115, format: "currency" },
               { label: "Status", width: 120 },
             ],
             data.outOfStock.map(function (item) {
@@ -9701,7 +9690,6 @@
                 item.subCategory || "—",
                 item.quantity,
                 item.lowStockThreshold,
-                item.suggestedRestock,
                 item.pricePhp,
                 { value: "Out of Stock", style: "StatusDanger" },
               ];
@@ -9724,9 +9712,8 @@
               { label: "Total Stock", width: 90 },
               { label: "On Display", width: 85 },
               { label: "In Inventory", width: 90 },
-              { label: "Low Stock Level", width: 105 },
-              { label: "Suggested Qty to Buy", width: 130 },
-              { label: "Unit Price (PHP)", width: 110, format: "currency" },
+              { label: "Low Stock Level", width: 110 },
+              { label: "Unit Price (PHP)", width: 115, format: "currency" },
               { label: "Status", width: 115 },
             ],
             data.lowStock.map(function (item) {
@@ -9739,7 +9726,6 @@
                 item.onDisplay,
                 item.inInventory,
                 item.lowStockThreshold,
-                item.suggestedRestock,
                 item.pricePhp,
                 { value: "Low Stock", style: "StatusWarn" },
               ];
