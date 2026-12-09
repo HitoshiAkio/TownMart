@@ -6519,7 +6519,7 @@ button:active, .button:active { transform: translateY(1px); }
 .login-art-copy .eyebrow { color:var(--brand-accent); }
 .login-art-copy h2 { color:#20283a; text-shadow:none; font-size:clamp(28px,4vw,46px); }
 .login-art-copy>p:last-child { color:#52627a; text-shadow:none; font-size:15px; }
-.townmart-login-logo { width:100px; height:100px; display:block; margin:0 auto 12px; object-fit:contain; border-radius:24px; box-shadow:0 12px 30px rgb(36 61 98 / 14%); }
+.townmart-login-logo { width:100px; height:100px; display:block; margin:0 auto 12px; padding:6px; background:#fff; object-fit:contain; border-radius:24px; box-shadow:0 12px 30px rgb(36 61 98 / 14%); }
 .login-credit { right:50%; bottom:18px; transform:translateX(50%); flex-direction:column; gap:4px; padding:0; border:0; border-radius:0; background:transparent; color:#47546b; box-shadow:none; text-align:center; }
 .login-credit img { width:74px; height:74px; flex-basis:74px; border:0; border-radius:0; object-fit:contain; }
 .login-credit span { justify-items:center; }
@@ -9904,4 +9904,24 @@ body.staff-body {
 }
 :root[data-theme="dark"] .install-app-note {
   color: #9aa7bc;
+}
+
+/* Keep Staff / Business Owner login header & tabs locked in place (no vertical jump on toggle) */
+.login-panel h1 {
+  line-height: 1.25;
+  min-height: 30px;
+  max-width: 340px;
+}
+.login-intro {
+  line-height: 1.45;
+  min-height: 36px;
+  max-width: 340px;
+}
+.login-mode-switch {
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+.login-mode-switch .button {
+  min-height: 40px;
+  white-space: nowrap;
 }

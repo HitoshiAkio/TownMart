@@ -1,4 +1,4 @@
-const CACHE_NAME = "townmart-shell-v55";
+const CACHE_NAME = "townmart-shell-v56";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const SHELL_FILES = [
   "./styles.css",
   "./manifest.webmanifest",
   "./assets/townmart-app-icon.svg",
+  "./assets/townmart-favicon.png",
   "./assets/townmart-app-icon-192.png",
   "./assets/townmart-app-icon-512.png",
   "./assets/sleepydevs-coding-cat-logo.png",
