@@ -578,13 +578,21 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
 async function handleOwner(request: Request, env: Env, parts: string[], path: string, method: string): Promise<Response> {
   const db = env.DB;
+  const verifyOwnerCode = (received: string): boolean => {
+    if (!env.OWNER_ACCESS_CODE) return false;
+    const encoder = new TextEncoder();
+    const expected = encoder.encode(env.OWNER_ACCESS_CODE);
+    const supplied = encoder.encode(received);
+    let difference = expected.length ^ supplied.length;
+    for (let i = 0; i < Math.max(expected.length, supplied.length); i++) {
+      difference |= (expected[i] ?? 0) ^ (supplied[i] ?? 0);
+    }
+    return difference === 0;
+  };
   if (method === 'POST' && path === '/api/owner/login') {
     if (!env.OWNER_ACCESS_CODE) return error('Owner console is not configured.', 503);
     const body = await bodyOf(request); const received = String(body.accessCode ?? '');
-    const encoder = new TextEncoder(); const expected = encoder.encode(env.OWNER_ACCESS_CODE); const supplied = encoder.encode(received);
-    let difference = expected.length ^ supplied.length;
-    for (let i = 0; i < Math.max(expected.length, supplied.length); i++) difference |= (expected[i] ?? 0) ^ (supplied[i] ?? 0);
-    if (difference !== 0) return error('Incorrect owner access code.', 401);
+    if (!verifyOwnerCode(received)) return error('Incorrect owner access code.', 401);
     const token = newToken(); const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();
     await db.prepare('INSERT INTO owner_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)').bind(await digestToken(token), now(), expiresAt).run();
     return response({ token, expiresAt });
@@ -606,6 +614,23 @@ async function handleOwner(request: Request, env: Env, parts: string[], path: st
   }
   if (method === 'POST' && path === '/api/owner/business-owners') return createBusinessOwner(request, env);
   if (parts[0] === 'api' && parts[1] === 'owner' && parts[2] === 'accounts' && parts[3] && parts[4] === 'password-reset' && method === 'POST') return resetOwnerManagedAccountPassword(request, env, parts[3]);
+  if (parts[0] === 'api' && parts[1] === 'owner' && parts[2] === 'accounts' && parts[3] && parts[4] === 'delete' && method === 'POST') {
+    if (!env.OWNER_ACCESS_CODE) return error('Owner console is not configured.', 503);
+    const body = await bodyOf(request);
+    const received = String(body.accessCode ?? '');
+    if (!received || !verifyOwnerCode(received)) return error('Incorrect Admin Panel access code.', 401);
+    const targetId = parts[3];
+    const target = await db.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first<Row>();
+    if (!target) return error('Account could not be found.', 404);
+    if (String(target.role ?? '') === 'Admin') return error('Team Admin accounts cannot be deleted from Account Monitoring.', 403);
+    await db.batch([
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId),
+      db.prepare('DELETE FROM user_profiles WHERE user_id = ?').bind(targetId),
+      db.prepare('DELETE FROM user_businesses WHERE user_id = ?').bind(targetId),
+      db.prepare('DELETE FROM users WHERE id = ?').bind(targetId),
+    ]);
+    return response({ ok: true, deletedId: targetId, username: String(target.username ?? '') });
+  }
   if (parts[0] === 'api' && parts[1] === 'owner' && parts[2] === 'accounts' && parts[3] && method === 'PATCH') return updateOwnerManagedAccount(request, env, parts[3]);
   if (method === 'GET' && path === '/api/owner/admins') {
     const result = await db.prepare("SELECT * FROM users WHERE role = 'Admin' ORDER BY name COLLATE NOCASE").all<Row>();

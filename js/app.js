@@ -3027,7 +3027,123 @@
             if (notice) notice.textContent = "Password updated for " + (account.name || account.username || "the business owner") + ".";
           });
           actionsCell.appendChild(resetButton);
-        } else {
+        }
+        if (account.role !== "Admin") {
+          actionsCell.className = "owner-row-actions";
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "button button-remove";
+          removeBtn.textContent = "Remove";
+          removeBtn.addEventListener("click", function () {
+            const dialog = document.createElement("dialog");
+            dialog.className = "app-dialog";
+            const formEl = document.createElement("form");
+            formEl.className = "dialog-form";
+
+            const head = document.createElement("div");
+            head.className = "dialog-heading";
+            const headCopy = document.createElement("div");
+            const eyebrow = document.createElement("p");
+            eyebrow.className = "eyebrow";
+            eyebrow.textContent = "PERMANENT ACCOUNT REMOVAL";
+            const title = document.createElement("h2");
+            title.textContent = "Remove " + (account.name || account.username || "account") + "?";
+            headCopy.append(eyebrow, title);
+            const closeBtn = document.createElement("button");
+            closeBtn.type = "button";
+            closeBtn.className = "dialog-close";
+            closeBtn.setAttribute("aria-label", "Close");
+            closeBtn.textContent = "×";
+            closeBtn.addEventListener("click", function () { dialog.close(); });
+            head.append(headCopy, closeBtn);
+
+            const warn = document.createElement("p");
+            warn.className = "form-note";
+            warn.textContent =
+              "This permanently deletes @" +
+              (account.username || "") +
+              " (" +
+              (account.email || "no email") +
+              ") and signs them out of all sessions. Enter the Admin Panel access code to confirm.";
+
+            const codeField = document.createElement("label");
+            codeField.className = "form-field";
+            codeField.textContent = "Admin Panel access code";
+            const codeInput = document.createElement("input");
+            codeInput.type = "password";
+            codeInput.autocomplete = "current-password";
+            codeInput.placeholder = "Enter access code";
+            codeInput.required = true;
+            codeField.appendChild(codeInput);
+
+            const errEl = document.createElement("p");
+            errEl.className = "form-message";
+            errEl.setAttribute("role", "alert");
+
+            const actions = document.createElement("div");
+            actions.className = "dialog-actions";
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "button button-cancel";
+            cancelBtn.textContent = "Cancel";
+            cancelBtn.addEventListener("click", function () { dialog.close(); });
+            const confirmBtn = document.createElement("button");
+            confirmBtn.type = "submit";
+            confirmBtn.className = "button button-remove solid-remove";
+            confirmBtn.textContent = "Remove Account";
+            actions.append(cancelBtn, confirmBtn);
+
+            formEl.append(head, warn, codeField, errEl, actions);
+            formEl.addEventListener("submit", async function (ev) {
+              ev.preventDefault();
+              errEl.textContent = "";
+              const accessCode = codeInput.value;
+              if (!accessCode) {
+                errEl.textContent = "Enter the Admin Panel access code.";
+                codeInput.focus();
+                return;
+              }
+              confirmBtn.disabled = true;
+              confirmBtn.textContent = "Removing...";
+              try {
+                if (config.apiBaseUrl && sessionStorage.getItem("inventoryOwnerApiToken")) {
+                  await ownerApi(
+                    "/api/owner/accounts/" + encodeURIComponent(account.id || account.uid) + "/delete",
+                    "POST",
+                    { accessCode: accessCode },
+                  );
+                } else {
+                  const localCode = String(config.accessCode || "");
+                  if (localCode && accessCode !== localCode) {
+                    throw new Error("Incorrect Admin Panel access code.");
+                  }
+                }
+                const st = getState();
+                st.users = (st.users || []).filter(function (u) {
+                  return u.id !== account.id && u.uid !== account.uid;
+                });
+                managedAccountsCache = managedAccountsCache.filter(function (u) {
+                  return u.id !== account.id && u.uid !== account.uid;
+                });
+                persistState();
+                dialog.close();
+                showSuccess("Removed account " + (account.name || account.username || "") + ".");
+                renderManagedOwners(true);
+              } catch (error) {
+                errEl.textContent = error.message || "Could not remove this account.";
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = "Remove Account";
+              }
+            });
+
+            dialog.appendChild(formEl);
+            document.body.appendChild(dialog);
+            dialog.addEventListener("close", function () { dialog.remove(); });
+            dialog.showModal();
+            codeInput.focus();
+          });
+          actionsCell.appendChild(removeBtn);
+        } else if (!actionsCell.childElementCount) {
           actionsCell.textContent = "—";
         }
         row.append(identity, role, accessCell, lastCell, status, actionsCell);

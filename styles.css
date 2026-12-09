@@ -9925,3 +9925,9 @@ body.staff-body {
   min-height: 40px;
   white-space: nowrap;
 }
+.owner-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
