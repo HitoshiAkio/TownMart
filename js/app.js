@@ -9593,10 +9593,6 @@
             item.code,
             item.name,
             item.category,
-            item.quantity,
-            item.lowStockThreshold,
-            item.pricePhp,
-            "—",
           ]);
         });
       }
@@ -9608,10 +9604,6 @@
             item.code,
             item.name,
             item.category,
-            item.batchQty,
-            "—",
-            item.pricePhp,
-            item.expiryDate,
           ]);
         });
       }
@@ -9623,10 +9615,6 @@
             item.code,
             item.name,
             item.category,
-            item.quantity,
-            item.lowStockThreshold,
-            item.pricePhp,
-            "—",
           ]);
         });
       }
@@ -9638,10 +9626,6 @@
             item.code,
             item.name,
             item.category,
-            item.batchQty,
-            "—",
-            item.pricePhp,
-            item.expiryDate,
           ]);
         });
       }
@@ -9653,14 +9637,10 @@
           bizName + " — Restock & Stock Watch Summary",
           subtitle + "  |  Included: " + selectedLabels.join(", "),
           [
-            { label: "Priority / Status", width: 155 },
-            { label: "Code", width: 75 },
-            { label: "Product Name", width: 185 },
-            { label: "Category", width: 130 },
-            { label: "Current / Batch Qty", width: 120 },
-            { label: "Low Stock Level", width: 110 },
-            { label: "Unit Price (PHP)", width: 115, format: "currency" },
-            { label: "Expiry Date", width: 100 },
+            { label: "Priority / Status", width: 165 },
+            { label: "Code", width: 85 },
+            { label: "Product Name", width: 210 },
+            { label: "Category", width: 150 },
           ],
           summaryRows,
         ),
@@ -9673,14 +9653,11 @@
             bizName + " — Out of Stock Products",
             subtitle + "  |  Total items: " + data.outOfStock.length,
             [
-              { label: "Code", width: 80 },
-              { label: "Product Name", width: 195 },
-              { label: "Category", width: 135 },
-              { label: "Sub-Category", width: 125 },
-              { label: "Current Stock", width: 95 },
-              { label: "Low Stock Level", width: 110 },
-              { label: "Unit Price (PHP)", width: 115, format: "currency" },
-              { label: "Status", width: 120 },
+              { label: "Code", width: 85 },
+              { label: "Product Name", width: 210 },
+              { label: "Category", width: 145 },
+              { label: "Sub-Category", width: 135 },
+              { label: "Status", width: 130 },
             ],
             data.outOfStock.map(function (item) {
               return [
@@ -9688,9 +9665,6 @@
                 item.name,
                 item.category,
                 item.subCategory || "—",
-                item.quantity,
-                item.lowStockThreshold,
-                item.pricePhp,
                 { value: "Out of Stock", style: "StatusDanger" },
               ];
             }),
@@ -9705,16 +9679,11 @@
             bizName + " — Low on Stock Products",
             subtitle + "  |  Total items: " + data.lowStock.length,
             [
-              { label: "Code", width: 80 },
-              { label: "Product Name", width: 195 },
-              { label: "Category", width: 135 },
-              { label: "Sub-Category", width: 125 },
-              { label: "Total Stock", width: 90 },
-              { label: "On Display", width: 85 },
-              { label: "In Inventory", width: 90 },
-              { label: "Low Stock Level", width: 110 },
-              { label: "Unit Price (PHP)", width: 115, format: "currency" },
-              { label: "Status", width: 115 },
+              { label: "Code", width: 85 },
+              { label: "Product Name", width: 210 },
+              { label: "Category", width: 145 },
+              { label: "Sub-Category", width: 135 },
+              { label: "Status", width: 130 },
             ],
             data.lowStock.map(function (item) {
               return [
@@ -9722,11 +9691,6 @@
                 item.name,
                 item.category,
                 item.subCategory || "—",
-                item.quantity,
-                item.onDisplay,
-                item.inInventory,
-                item.lowStockThreshold,
-                item.pricePhp,
                 { value: "Low Stock", style: "StatusWarn" },
               ];
             }),
@@ -9741,15 +9705,11 @@
             bizName + " — Expired Products",
             subtitle + "  |  Total expired batches: " + data.expired.length,
             [
-              { label: "Code", width: 80 },
-              { label: "Product Name", width: 195 },
-              { label: "Category", width: 135 },
-              { label: "Sub-Category", width: 125 },
-              { label: "Batch Qty", width: 85 },
-              { label: "Expiry Date", width: 100 },
-              { label: "Days Overdue", width: 95 },
-              { label: "Unit Price (PHP)", width: 110, format: "currency" },
-              { label: "Status", width: 120 },
+              { label: "Code", width: 85 },
+              { label: "Product Name", width: 210 },
+              { label: "Category", width: 145 },
+              { label: "Sub-Category", width: 135 },
+              { label: "Status", width: 130 },
             ],
             data.expired.map(function (item) {
               return [
@@ -9757,10 +9717,6 @@
                 item.name,
                 item.category,
                 item.subCategory || "—",
-                item.batchQty,
-                item.expiryDate,
-                Math.abs(item.days),
-                item.pricePhp,
                 { value: "Expired", style: "StatusDanger" },
               ];
             }),
@@ -9775,15 +9731,11 @@
             bizName + " — Near Expiry Products (Next 30 Days)",
             subtitle + "  |  Total expiring batches: " + data.nearExpiry.length,
             [
-              { label: "Code", width: 80 },
-              { label: "Product Name", width: 195 },
-              { label: "Category", width: 135 },
-              { label: "Sub-Category", width: 125 },
-              { label: "Batch Qty", width: 85 },
-              { label: "Expiry Date", width: 100 },
-              { label: "Days Left", width: 85 },
-              { label: "Unit Price (PHP)", width: 110, format: "currency" },
-              { label: "Status", width: 130 },
+              { label: "Code", width: 85 },
+              { label: "Product Name", width: 210 },
+              { label: "Category", width: 145 },
+              { label: "Sub-Category", width: 135 },
+              { label: "Status", width: 135 },
             ],
             data.nearExpiry.map(function (item) {
               return [
@@ -9791,10 +9743,6 @@
                 item.name,
                 item.category,
                 item.subCategory || "—",
-                item.batchQty,
-                item.expiryDate,
-                item.days,
-                item.pricePhp,
                 {
                   value: item.days === 0 ? "Expires Today" : item.days <= 7 ? "Expiring Soon" : "Near Expiry",
                   style: item.days <= 3 ? "StatusDanger" : "StatusWarn",
