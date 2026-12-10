@@ -10271,86 +10271,95 @@
     return;
   }
   function syncAuthenticatedAccountState() {
-    const remoteUser = window.auth?.currentUser;
-    if (!window.townMartD1Ready || !remoteUser || !remoteUser.uid) return;
-    const state = getState();
-    const remoteBusinesses = Array.isArray(window.auth.businesses) ? window.auth.businesses : [];
-    remoteBusinesses.forEach(function (remoteBiz) {
-      if (!remoteBiz || !remoteBiz.id) return;
-      const existingBiz = state.businesses[remoteBiz.id];
-      if (existingBiz) {
-        if (remoteBiz.name) existingBiz.name = remoteBiz.name;
-        if (remoteBiz.accent !== undefined) existingBiz.accent = remoteBiz.accent;
-        if (remoteBiz.photo !== undefined) existingBiz.photo = remoteBiz.photo;
-        if (remoteBiz.preferences) existingBiz.preferences = remoteBiz.preferences;
-        if (Array.isArray(remoteBiz.categories) && remoteBiz.categories.length) {
-          existingBiz.categories = remoteBiz.categories;
+    try {
+      const remoteUser = window.auth?.currentUser;
+      if (!window.townMartD1Ready || !remoteUser || !remoteUser.uid) return;
+      const state = getState();
+      const remoteBusinesses = Array.isArray(window.auth.businesses) ? window.auth.businesses : [];
+      remoteBusinesses.forEach(function (remoteBiz) {
+        if (!remoteBiz || !remoteBiz.id) return;
+        const existingBiz = state.businesses[remoteBiz.id];
+        if (existingBiz) {
+          if (remoteBiz.name) existingBiz.name = remoteBiz.name;
+          if (remoteBiz.accent !== undefined) existingBiz.accent = remoteBiz.accent;
+          if (remoteBiz.photo !== undefined) existingBiz.photo = remoteBiz.photo;
+          if (remoteBiz.preferences) existingBiz.preferences = remoteBiz.preferences;
+          if (Array.isArray(remoteBiz.categories) && remoteBiz.categories.length) {
+            existingBiz.categories = remoteBiz.categories;
+          }
+        } else {
+          state.businesses[remoteBiz.id] = {
+            id: remoteBiz.id,
+            name: remoteBiz.name || remoteBiz.id,
+            createdAt: remoteBiz.createdAt || new Date().toISOString(),
+            accent: remoteBiz.accent || "",
+            photo: remoteBiz.photo || "",
+            ownerUid: remoteBiz.ownerUid || "",
+            categories: remoteBiz.categories || [],
+            items: [],
+            sales: [],
+            stockMovements: [],
+            history: [],
+            requests: [],
+            preferences: remoteBiz.preferences || { compactCards: false, lowStockThreshold: 5 },
+          };
         }
-      } else {
-        state.businesses[remoteBiz.id] = {
-          id: remoteBiz.id,
-          name: remoteBiz.name || remoteBiz.id,
-          createdAt: remoteBiz.createdAt || new Date().toISOString(),
-          accent: remoteBiz.accent || "",
-          photo: remoteBiz.photo || "",
-          ownerUid: remoteBiz.ownerUid || "",
-          categories: remoteBiz.categories || [],
-          items: [],
-          sales: [],
-          stockMovements: [],
-          history: [],
-          requests: [],
-          preferences: remoteBiz.preferences || { compactCards: false, lowStockThreshold: 5 },
-        };
-      }
-    });
-    const session = getSession();
-    let localUser = state.users.find(function (entry) {
-      return entry.uid === remoteUser.uid;
-    });
-    if (!localUser && session?.userId) {
-      localUser = state.users.find(function (entry) {
-        return entry.id === session.userId;
       });
-    }
-    const syncedBusinessIds = Array.isArray(remoteUser.businessIds)
-      ? remoteUser.businessIds.slice()
-      : [];
-    const syncedFields = {
-      uid: remoteUser.uid,
-      username: remoteUser.username || localUser?.username || "",
-      name: remoteUser.name || localUser?.name || "",
-      email: remoteUser.email || localUser?.email || "",
-      photo: remoteUser.photo !== undefined ? remoteUser.photo : (localUser?.photo || ""),
-      role: remoteUser.role || localUser?.role || "Staff",
-      active: remoteUser.active !== false,
-      businessIds: syncedBusinessIds,
-    };
-    if (localUser) {
-      Object.assign(localUser, syncedFields);
-    } else {
-      localUser = Object.assign({ id: remoteUser.uid }, syncedFields);
-      state.users.push(localUser);
-    }
-    if (remoteUser.name) {
-      const localProfile = readLocalAccountProfile(localUser);
-      if (localProfile.name && localProfile.name !== remoteUser.name) {
-        writeLocalAccountProfile(localUser, { name: remoteUser.name });
+      const session = readSession();
+      let localUser = state.users.find(function (entry) {
+        return entry.uid === remoteUser.uid;
+      });
+      if (!localUser && session?.userId) {
+        localUser = state.users.find(function (entry) {
+          return entry.id === session.userId;
+        });
       }
+      const syncedBusinessIds = Array.isArray(remoteUser.businessIds)
+        ? remoteUser.businessIds.slice()
+        : [];
+      const syncedFields = {
+        uid: remoteUser.uid,
+        username: remoteUser.username || localUser?.username || "",
+        name: remoteUser.name || localUser?.name || "",
+        email: remoteUser.email || localUser?.email || "",
+        photo: remoteUser.photo !== undefined ? remoteUser.photo : (localUser?.photo || ""),
+        role: remoteUser.role || localUser?.role || "Staff",
+        active: remoteUser.active !== false,
+        businessIds: syncedBusinessIds,
+      };
+      if (localUser) {
+        Object.assign(localUser, syncedFields);
+      } else {
+        localUser = Object.assign({ id: remoteUser.uid }, syncedFields);
+        state.users.push(localUser);
+      }
+      if (remoteUser.name) {
+        const localProfile = readLocalAccountProfile(localUser);
+        if (localProfile.name && localProfile.name !== remoteUser.name) {
+          saveLocalAccountProfile(localUser, {
+            name: remoteUser.name,
+            photo: Object.prototype.hasOwnProperty.call(localProfile, "photo")
+              ? localProfile.photo
+              : (remoteUser.photo || ""),
+          });
+        }
+      }
+      if (session && session.userId !== localUser.id) {
+        memorySession = { ...session, userId: localUser.id };
+        try { localStorage.setItem(sessionKey, JSON.stringify(memorySession)); } catch (e) {}
+      }
+      if (
+        localUser.role !== "Admin" &&
+        syncedBusinessIds.length &&
+        !syncedBusinessIds.includes(activeBusinessId())
+      ) {
+        memoryBusinessId = syncedBusinessIds[0];
+        try { localStorage.setItem("inventoryActiveBusiness", memoryBusinessId); } catch (e) {}
+      }
+      persistState();
+    } catch (error) {
+      console.warn("Could not sync authenticated account state:", error);
     }
-    if (session && session.userId !== localUser.id) {
-      memorySession = { ...session, userId: localUser.id };
-      try { localStorage.setItem(sessionKey, JSON.stringify(memorySession)); } catch (e) {}
-    }
-    if (
-      localUser.role !== "Admin" &&
-      syncedBusinessIds.length &&
-      !syncedBusinessIds.includes(activeBusinessId())
-    ) {
-      memoryBusinessId = syncedBusinessIds[0];
-      try { localStorage.setItem("inventoryActiveBusiness", memoryBusinessId); } catch (e) {}
-    }
-    persistState();
   }
 
   syncAuthenticatedAccountState();
