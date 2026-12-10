@@ -330,7 +330,21 @@ async function productFromRow(db: D1Database, row: Row): Promise<Row> {
   const result = await db.prepare('SELECT id, quantity, expiry_date, received_at FROM stock_batches WHERE product_id = ? AND quantity > 0 ORDER BY CASE WHEN expiry_date = \'\' THEN 1 ELSE 0 END, expiry_date, received_at').bind(String(row.id)).all<Row>();
   product.id = String(row.id); product.businessId = String(row.business_id);
   const qty = Number(row.quantity);
-  const batches = (result.results ?? []).map((batch) => ({ id: String(batch.id), quantity: Number(batch.quantity), expiryDate: String(batch.expiry_date), receivedAt: String(batch.received_at) }));
+  const priorBatches = Array.isArray(product.batches) ? (product.batches as Row[]) : [];
+  const metaById = new Map(priorBatches.map((b) => [String(b.id ?? ''), b]));
+  const batches = (result.results ?? []).map((batch) => {
+    const batchId = String(batch.id);
+    const meta = metaById.get(batchId);
+    const hasDefect = Boolean(meta?.hasDefect);
+    const defectDescription = hasDefect ? String(meta?.defectDescription ?? '').trim().slice(0, 200) : '';
+    return {
+      id: batchId,
+      quantity: Number(batch.quantity),
+      expiryDate: String(batch.expiry_date),
+      receivedAt: String(batch.received_at),
+      ...(hasDefect ? { hasDefect: true, defectDescription } : {}),
+    };
+  });
   product.quantity = qty; product.checkoutQuantity = Number(row.checkout_quantity);
   product.catalogListed = product.catalogListed !== false;
   product.batches = batches;
@@ -1032,7 +1046,10 @@ async function createProduct(request: Request, env: Env, auth: Auth): Promise<Re
   const lowStockThreshold = Number.isInteger(Number(body.lowStockThreshold)) && Number(body.lowStockThreshold) >= 0 ? Number(body.lowStockThreshold) : 5;
   const hasDefect = Boolean(body.hasDefect);
   const defectDescription = hasDefect ? String(body.defectDescription ?? '').trim().slice(0, 200) : '';
-  const record: Row = { id: productId, businessId: auth.businessId, name, category, subCategory, store: String(body.store ?? ''), emoji: String(body.emoji ?? ''), photo: String(body.photo ?? ''), barcode, hasDefect, defectDescription, price, quantity, catalogListed, checkoutQuantity, priceCents: Math.round(price * 100), createdAt: timestamp, lastStockUpdateAt: quantity ? timestamp : '', batches: quantity ? [{ id: id(), quantity, expiryDate, receivedAt: timestamp }] : [], lowStockThreshold };
+  const initialBatch = quantity
+    ? [{ id: id(), quantity, expiryDate, receivedAt: timestamp, ...(hasDefect ? { hasDefect: true, defectDescription } : {}) }]
+    : [];
+  const record: Row = { id: productId, businessId: auth.businessId, name, category, subCategory, store: String(body.store ?? ''), emoji: String(body.emoji ?? ''), photo: String(body.photo ?? ''), barcode, hasDefect, defectDescription, price, quantity, catalogListed, checkoutQuantity, priceCents: Math.round(price * 100), createdAt: timestamp, lastStockUpdateAt: quantity ? timestamp : '', batches: initialBatch, lowStockThreshold };
   try {
     const statements = [db.prepare('INSERT INTO products (id, business_id, name, name_key, barcode_key, quantity, checkout_quantity, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(productId, auth.businessId, name, name.toLowerCase(), barcode.toLowerCase(), quantity, checkoutQuantity, JSON.stringify(record), timestamp, timestamp)];
     if (quantity) {
@@ -1045,7 +1062,7 @@ async function createProduct(request: Request, env: Env, auth: Auth): Promise<Re
     statements.push(db.prepare('UPDATE businesses SET categories_json = json_insert(categories_json, \'$[#]\', ?) WHERE id = ? AND json_array_length(categories_json) >= 0 AND NOT EXISTS (SELECT 1 FROM json_each(categories_json) WHERE value = ?)').bind(category, auth.businessId, category));
     await db.batch(statements);
   } catch { return error('A product with this name or barcode already exists.'); }
-  await addHistory(db, auth, 'PRODUCT_ADDED', `${name} · ${quantity} units${quantity && expiryDate ? ` · expires ${expiryDate}` : ''}`);
+  await addHistory(db, auth, 'PRODUCT_ADDED', `${name} · ${quantity} units${quantity && expiryDate ? ` · expires ${expiryDate}` : ''}${hasDefect ? ` · Defective${defectDescription ? `: ${defectDescription}` : ''}` : ''}`);
   return response({ product: record }, 201);
 }
 async function editProduct(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {
@@ -1072,7 +1089,7 @@ async function editProduct(request: Request, env: Env, auth: Auth, productId: st
   record.name = name; record.price = price; record.priceCents = Math.round(price * 100); record.barcode = String(record.barcode ?? '').trim();
   try { await db.prepare('UPDATE products SET name = ?, name_key = ?, barcode_key = ?, checkout_quantity = ?, payload_json = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(name, name.toLowerCase(), String(record.barcode).toLowerCase(), Number(record.checkoutQuantity ?? row.checkout_quantity), JSON.stringify(record), now(), productId, auth.businessId).run(); }
   catch { return error('A product with this name or barcode already exists.'); }
-  await addHistory(db, auth, 'PRODUCT_EDITED', name);
+  await addHistory(db, auth, 'PRODUCT_EDITED', `${name}${record.hasDefect ? ` · Defective${record.defectDescription ? `: ${record.defectDescription}` : ''}` : ''}`);
   return response({ product: record });
 }
 async function publishProduct(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {

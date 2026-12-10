@@ -9529,6 +9529,99 @@ body.staff-body {
 :root[data-theme="dark"] .product-defect-detail-box p {
   color: #ffd5d0;
 }
+.product-card.is-defective,
+.staff-product-card.is-defective {
+  border-color: #ef9a9a !important;
+  box-shadow: 0 6px 18px rgb(180 35 24 / 12%) !important;
+}
+.stock-batch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.stock-batch-row.is-defective-batch {
+  border-color: #f08a84 !important;
+  background: #fff1f0 !important;
+}
+.stock-batch-defect-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: #fee2e2;
+  border: 1px solid #fca5a5;
+  color: #b42318;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.history-row.is-defect {
+  border-left: 4px solid #dc2626 !important;
+  background: #fff5f5 !important;
+  border-color: #f6c4c0 !important;
+}
+.history-product-badge.is-defect {
+  background: #fee2e2 !important;
+  color: #b42318 !important;
+  border-color: #fca5a5 !important;
+}
+.history-defect-pill,
+.report-defect-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fee2e2;
+  border: 1px solid #fca5a5;
+  color: #b42318;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+tr.is-defect-row td {
+  background: #fff5f5;
+}
+.summary-report-section.is-defect-highlight {
+  background: #fff1f0 !important;
+  border: 1px solid #f6c4c0 !important;
+  border-left: 4px solid #dc2626 !important;
+}
+.summary-report-section.is-defect-highlight h3 {
+  color: #b42318 !important;
+}
+.summary-report-section.is-defect-highlight li {
+  color: #7a271a !important;
+  font-weight: 500;
+}
+:root[data-theme="dark"] .stock-batch-row.is-defective-batch,
+:root[data-theme="dark"] .history-row.is-defect,
+:root[data-theme="dark"] .summary-report-section.is-defect-highlight {
+  background: #3a2326 !important;
+  border-color: #6b3438 !important;
+}
+:root[data-theme="dark"] .stock-batch-defect-note,
+:root[data-theme="dark"] .history-defect-pill,
+:root[data-theme="dark"] .report-defect-pill,
+:root[data-theme="dark"] .history-product-badge.is-defect {
+  background: #512529 !important;
+  border-color: #8c3d44 !important;
+  color: #ffb4ae !important;
+}
+:root[data-theme="dark"] tr.is-defect-row td {
+  background: #3a2326;
+}
+:root[data-theme="dark"] .summary-report-section.is-defect-highlight h3,
+:root[data-theme="dark"] .summary-report-section.is-defect-highlight li {
+  color: #ffd5d0 !important;
+}
 @media (max-width: 600px) {
   .business-setting-row { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .business-setting-row > .button { min-width: 0; padding-inline: 8px; font-size: 10px; }

@@ -1156,6 +1156,10 @@
       const d = batch.expiryDate ? daysUntilDate(batch.expiryDate) : null;
       return d != null && d <= 30;
     });
+    const hasBatchDefectFlags = batches.some(function (batch) { return Boolean(batch.hasDefect); });
+    const defectiveBatches = batches.filter(function (batch) {
+      return Boolean(batch.hasDefect) || (!hasBatchDefectFlags && Boolean(item.hasDefect) && batches.length === 1);
+    });
     const totalExpiredUnits = expiredBatches.reduce(function (sum, b) { return sum + Number(b.quantity || 0); }, 0);
 
     if (allowRemoveExpired && expiredBatches.length > 0) {
@@ -1195,10 +1199,13 @@
     if (batches.length) {
       const details = document.createElement("details");
       details.className = "stock-batch-details";
-      if (allowRemoveExpired && expiringBatches.length > 0) details.open = true;
+      if (allowRemoveExpired && (expiringBatches.length > 0 || defectiveBatches.length > 0)) details.open = true;
       const summary = document.createElement("summary");
-      summary.textContent = batches.length + (batches.length === 1 ? " stock batch" : " stock batches") +
-        (expiredBatches.length ? " · " + expiredBatches.length + " expired" : expiringBatches.length ? " · " + expiringBatches.length + " nearing expiry" : "");
+      const summaryParts = [batches.length + (batches.length === 1 ? " stock batch" : " stock batches")];
+      if (expiredBatches.length) summaryParts.push(expiredBatches.length + " expired");
+      else if (expiringBatches.length) summaryParts.push(expiringBatches.length + " nearing expiry");
+      if (defectiveBatches.length) summaryParts.push("⚠ " + defectiveBatches.length + " defective");
+      summary.textContent = summaryParts.join(" · ");
       const list = document.createElement("ul");
       list.className = "stock-batch-list";
       batches.forEach(function (batch) {
@@ -1206,7 +1213,14 @@
         const days = batch.expiryDate ? daysUntilDate(batch.expiryDate) : null;
         const isExpired = days != null && days < 0;
         const isExpiringSoon = days != null && days >= 0 && days <= 30;
-        line.className = "stock-batch-row" + (isExpired ? " is-expired" : isExpiringSoon ? " is-expiring-soon" : "");
+        const isDefectiveBatch = Boolean(batch.hasDefect) || (!hasBatchDefectFlags && Boolean(item.hasDefect) && batches.length === 1);
+        const batchDefectDesc = batch.defectDescription || (!hasBatchDefectFlags && item.hasDefect ? item.defectDescription : "");
+        line.className =
+          "stock-batch-row" +
+          (isExpired ? " is-expired" : isExpiringSoon ? " is-expiring-soon" : "") +
+          (isDefectiveBatch ? " is-defective-batch" : "");
+        const copyWrap = document.createElement("div");
+        copyWrap.className = "stock-batch-copy";
         const text = document.createElement("span");
         text.className = "stock-batch-text";
         text.textContent = batch.quantity + " units · " + (batch.expiryDate
@@ -1216,7 +1230,16 @@
                 ? "Expires today · " + batch.expiryDate
                 : "expires " + batch.expiryDate + (days <= 30 ? " (in " + days + "d)" : ""))
           : "expiry not recorded");
-        line.appendChild(text);
+        copyWrap.appendChild(text);
+        if (isDefectiveBatch) {
+          const defectNote = document.createElement("span");
+          defectNote.className = "stock-batch-defect-note";
+          defectNote.textContent = batchDefectDesc
+            ? "⚠ Defect: " + batchDefectDesc
+            : "⚠ Marked as defective";
+          copyWrap.appendChild(defectNote);
+        }
+        line.appendChild(copyWrap);
         if (allowRemoveExpired && (isExpired || isExpiringSoon)) {
           const removeBtn = document.createElement("button");
           removeBtn.type = "button";
@@ -1328,7 +1351,7 @@
       priceCents: Math.round(price * 100),
       createdAt: new Date().toISOString(),
       lastStockUpdateAt: quantity > 0 ? new Date().toISOString() : "",
-      batches: quantity > 0 ? [{ id: makeId(), quantity: quantity, expiryDate: cleanExpiry, receivedAt: new Date().toISOString() }] : [],
+      batches: quantity > 0 ? [{ id: makeId(), quantity: quantity, expiryDate: cleanExpiry, receivedAt: new Date().toISOString(), ...(hasDefect ? { hasDefect: true, defectDescription: defectDescription } : {}) }] : [],
       lowStockThreshold: lowStockLevel,
     };
     const createRemote = typeof window.createProductInFirestore === "function"
@@ -4846,7 +4869,9 @@
       pagedVisible.forEach(function (product) {
         const card = document.createElement("article");
         card.className =
-          "product-card" + (selected.has(product.id) ? " selected" : "");
+          "product-card" +
+          (selected.has(product.id) ? " selected" : "") +
+          (product.hasDefect ? " is-defective" : "");
         card.dataset.productId = product.id;
         const top = document.createElement("div");
         top.className = "product-card-top";
@@ -5465,7 +5490,7 @@
         const totalQty = Number(item.quantity || 0);
         const noStock = totalQty < 1;
         const card = document.createElement("article");
-        card.className = "product-card staff-product-card" + (noStock ? " out-of-stock" : "");
+        card.className = "product-card staff-product-card" + (noStock ? " out-of-stock" : "") + (item.hasDefect ? " is-defective" : "");
         const top = document.createElement("div");
         top.className = "product-card-top staff-product-card-top";
         const code = document.createElement("span");
@@ -6013,12 +6038,16 @@
       const visible = filtered.slice(0, limit);
       list.replaceChildren();
       visible.forEach(function (entry) {
+        const isDefect = /\bdefect(?:ive)?\b/i.test(
+          (entry.details || "") + " " + (entry.action || "") + " " + (entry.name || ""),
+        );
         const row = document.createElement("article");
-        row.className = "history-row";
+        row.className = "history-row" + (isDefect ? " is-defect" : "");
         const badge = document.createElement("span");
-        badge.className = "history-product-badge";
-        badge.textContent =
-          entry.action === "CHECKOUT"
+        badge.className = "history-product-badge" + (isDefect ? " is-defect" : "");
+        badge.textContent = isDefect
+          ? "⚠"
+          : entry.action === "CHECKOUT"
             ? "$"
             : entry.action === "STOCK_ADDED" || entry.type === "added"
               ? "+"
@@ -6033,6 +6062,12 @@
           entry.type ||
           "Activity"
         ).replaceAll("_", " ");
+        if (isDefect) {
+          const pill = document.createElement("span");
+          pill.className = "history-defect-pill";
+          pill.textContent = "⚠ Defect";
+          title.appendChild(pill);
+        }
         const subtitle = document.createElement("small");
         subtitle.textContent =
           entry.details || entry.name || "Inventory updated";
@@ -7712,17 +7747,36 @@
       });
       const rows = document.getElementById("topSellingRows");
       if (rows) {
+        const currentInventory = read(keys.inventory, []);
         rows.replaceChildren();
         ranked.slice(0, 8).forEach(function (product, index) {
+          const invMatch = currentInventory.find(function (item) {
+            return String(item.name || "").toLowerCase() === String(product.name || "").toLowerCase();
+          });
+          const isDefective = Boolean(
+            invMatch &&
+              (invMatch.hasDefect ||
+                currentStockBatches(invMatch).some(function (b) {
+                  return Number(b.quantity || 0) > 0 && b.hasDefect;
+                })),
+          );
           const row = document.createElement("tr");
+          if (isDefective) row.className = "is-defect-row";
           [
             String(index + 1),
             product.name,
             String(product.quantity),
             moneyCents(Math.round(product.amount * 100)),
-          ].forEach(function (value) {
+          ].forEach(function (value, colIndex) {
             const cell = document.createElement("td");
             cell.textContent = value;
+            if (colIndex === 1 && isDefective) {
+              const pill = document.createElement("span");
+              pill.className = "report-defect-pill";
+              pill.textContent = "⚠ Defect";
+              pill.title = invMatch.defectDescription || "Marked as defective";
+              cell.appendChild(pill);
+            }
             row.appendChild(cell);
           });
           rows.appendChild(row);
@@ -7977,6 +8031,12 @@
           return { name: item.name, days: daysUntilDate(batch.expiryDate), qty: batch.quantity };
         });
       }).sort(function (a, b) { return a.days - b.days; });
+      const defectiveItems = items.filter(function (item) {
+        return Boolean(item.hasDefect) ||
+          currentStockBatches(item).some(function (batch) {
+            return Number(batch.quantity || 0) > 0 && Boolean(batch.hasDefect);
+          });
+      });
 
       const totalSalesCents = Math.round(Number(metrics.totalSales || 0) * 100);
       const avgOrderCents = metrics.orderCount > 0 ? Math.round(totalSalesCents / metrics.orderCount) : 0;
@@ -7996,6 +8056,9 @@
       }
       if (expiringBatches.length) {
         actions.push("Prioritize " + expiringBatches.length + " batch(es) expiring within 14 days, starting with " + expiringBatches[0].name + ".");
+      }
+      if (defectiveItems.length) {
+        actions.push("Inspect and resolve " + defectiveItems.length + " defective product(s): " + defectiveItems.slice(0, 3).map(function (i) { return i.name; }).join(", ") + (defectiveItems.length > 3 ? " and others." : "."));
       }
       if (requests.length) {
         actions.push("Review " + requests.length + " pending staff report(s) in the Reports tab.");
@@ -8029,9 +8092,27 @@
           bullets: [
             "Stock Health: " + outOfStockItems.length + " out-of-stock item(s) and " + lowStockItems.length + " low-stock item(s).",
             "Expiry Watch (14 Days): " + (expiringBatches.length ? expiringBatches.length + " batch(es) require attention." : "All tracked batches are within safe dates."),
+            "Defective Stock: " + (defectiveItems.length ? defectiveItems.length + " product(s) flagged with defects." : "No defective products recorded."),
             "Team Reports: " + requests.length + " pending staff report(s) awaiting owner review.",
           ],
         },
+        ...(defectiveItems.length
+          ? [
+              {
+                heading: "⚠ Defective Products Watch",
+                isDefectHighlight: true,
+                bullets: defectiveItems.map(function (item) {
+                  const batches = currentStockBatches(item).filter(function (b) { return Number(b.quantity || 0) > 0; });
+                  const defBatches = batches.filter(function (b) { return b.hasDefect; });
+                  const desc = defBatches[0]?.defectDescription || item.defectDescription || "Marked as broken/defective";
+                  const batchInfo = defBatches.length
+                    ? " (" + defBatches.map(function (b) { return b.quantity + " units" + (b.expiryDate ? " · exp " + b.expiryDate : ""); }).join("; ") + ")"
+                    : " (" + Number(item.quantity || 0) + " units)";
+                  return item.name + batchInfo + " — " + desc;
+                }),
+              },
+            ]
+          : []),
         {
           heading: "4. Recommended Actions",
           bullets: actions,
@@ -8040,7 +8121,7 @@
 
       sections.forEach(function (sec) {
         const block = document.createElement("article");
-        block.className = "summary-report-section";
+        block.className = "summary-report-section" + (sec.isDefectHighlight ? " is-defect-highlight" : "");
         const h3 = document.createElement("h3");
         h3.textContent = sec.heading;
         block.appendChild(h3);
@@ -9671,15 +9752,24 @@
       const visible = filtered.slice(0, panelHistoryLimit);
       list.replaceChildren();
       visible.forEach(function (entry) {
+        const isDefect = /\bdefect(?:ive)?\b/i.test(
+          (entry.details || "") + " " + (entry.action || "") + " " + (entry.name || ""),
+        );
         const row = document.createElement("article");
-        row.className = "history-row";
+        row.className = "history-row" + (isDefect ? " is-defect" : "");
         const badge = document.createElement("span");
-        badge.className = "history-product-badge";
-        badge.textContent = entry.action === "CHECKOUT" ? "₱" : entry.action === "STOCK_ADDED" || entry.type === "added" ? "+" : entry.action === "STOCK_DEDUCTED" ? "−" : "•";
+        badge.className = "history-product-badge" + (isDefect ? " is-defect" : "");
+        badge.textContent = isDefect ? "⚠" : entry.action === "CHECKOUT" ? "₱" : entry.action === "STOCK_ADDED" || entry.type === "added" ? "+" : entry.action === "STOCK_DEDUCTED" ? "−" : "•";
         const detail = document.createElement("div");
         detail.className = "history-product-name";
         const title = document.createElement("strong");
         title.textContent = (entry.action || entry.type || "Activity").replaceAll("_", " ");
+        if (isDefect) {
+          const pill = document.createElement("span");
+          pill.className = "history-defect-pill";
+          pill.textContent = "⚠ Defect";
+          title.appendChild(pill);
+        }
         const subtitle = document.createElement("small");
         subtitle.textContent = (entry.userName || entry.actor || "Admin") + " · " + (entry.details || entry.name || "Inventory updated");
         detail.append(title, subtitle);
