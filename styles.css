@@ -7437,6 +7437,29 @@ input[type="password"]::-ms-clear {
 .login-art-subcopy {
   margin: 4px 0 0;
 }
+@media (min-width: 741px) {
+  .login-art-copy {
+    top: 48px;
+    bottom: 0;
+    left: max(430px, 45%);
+    right: 0;
+    width: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 36px;
+    text-align: center;
+  }
+  .login-art-brand-row {
+    justify-content: center;
+    max-width: 480px;
+  }
+  .login-art-subcopy {
+    max-width: 480px;
+    text-align: center;
+  }
+}
 
 /* 2. Store workspace switcher z-index 1000 */
 .app-header,
