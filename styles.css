@@ -9995,7 +9995,8 @@ tr.is-defect-row td {
   color: #ffb870;
 }
 
-.app-body[data-page="checkout"] .app-frame {
+.app-body[data-page="checkout"] .app-frame,
+.panel-body .admin-shell {
   border: 4px solid var(--brand-accent, #e77c1f) !important;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent, #e77c1f) 30%, white), 0 18px 55px rgb(38 53 76 / 16%) !important;
 }
