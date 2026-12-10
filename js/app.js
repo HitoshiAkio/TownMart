@@ -4949,7 +4949,17 @@
           overlay.textContent = "OUT OF STOCK";
           card.appendChild(overlay);
         }
-        card.append(top, imageFrame, name, price, stockSummary, detail);
+        card.append(top, imageFrame, name, price, stockSummary);
+        if (product.hasDefect) {
+          const cardDefect = document.createElement("span");
+          cardDefect.className = "product-defect-badge";
+          cardDefect.textContent = product.defectDescription
+            ? "⚠ Defective: " + product.defectDescription
+            : "⚠ Defective";
+          cardDefect.title = product.defectDescription || "Marked as broken/defective";
+          card.appendChild(cardDefect);
+        }
+        card.appendChild(detail);
         card.setAttribute("tabindex", "0");
         card.setAttribute("role", "button");
         card.setAttribute("aria-label", product.name + ", " + stockSummary.textContent + ". Open product details.");
@@ -4983,7 +4993,20 @@
                 render();
               },
             });
-            information.append(cat, alloc, totalRow, tracking);
+            information.append(cat, alloc, totalRow);
+            if (currentProduct.hasDefect) {
+              const defectBox = document.createElement("div");
+              defectBox.className = "product-defect-detail-box";
+              const defectTitle = document.createElement("strong");
+              defectTitle.textContent = "⚠ Broken / Defective";
+              const defectText = document.createElement("p");
+              defectText.textContent = currentProduct.defectDescription
+                ? currentProduct.defectDescription
+                : "Marked as broken or defective.";
+              defectBox.append(defectTitle, defectText);
+              information.appendChild(defectBox);
+            }
+            information.appendChild(tracking);
             dialog.append(heading, photo, priceDetail, stock, information);
           };
           renderDetailDialog(product);
@@ -5612,7 +5635,20 @@
                 render();
               },
             });
-            information.append(cat, alloc, totalRow, tracking);
+            information.append(cat, alloc, totalRow);
+            if (currentItem.hasDefect) {
+              const defectBox = document.createElement("div");
+              defectBox.className = "product-defect-detail-box";
+              const defectTitle = document.createElement("strong");
+              defectTitle.textContent = "⚠ Broken / Defective";
+              const defectText = document.createElement("p");
+              defectText.textContent = currentItem.defectDescription
+                ? currentItem.defectDescription
+                : "Marked as broken or defective.";
+              defectBox.append(defectTitle, defectText);
+              information.appendChild(defectBox);
+            }
+            information.appendChild(tracking);
             dialog.append(heading, photo, priceDetail, stock, information);
           };
           renderDetailDialog(item);

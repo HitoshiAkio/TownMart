@@ -9501,6 +9501,34 @@ body.staff-body {
   border-color: #6b3438;
   color: #ffb4ae;
 }
+.product-defect-detail-box {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff1f0;
+  border: 1px solid #f6c4c0;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.product-defect-detail-box strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+.product-defect-detail-box p {
+  margin: 0;
+  color: #7a271a;
+  word-break: break-word;
+}
+:root[data-theme="dark"] .product-defect-detail-box {
+  background: #3a2326;
+  border-color: #6b3438;
+  color: #ffb4ae;
+}
+:root[data-theme="dark"] .product-defect-detail-box p {
+  color: #ffd5d0;
+}
 @media (max-width: 600px) {
   .business-setting-row { grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .business-setting-row > .button { min-width: 0; padding-inline: 8px; font-size: 10px; }
