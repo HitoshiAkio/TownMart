@@ -2737,7 +2737,25 @@
     };
     business.history.unshift(entry);
     persistState();
-    if (typeof window.saveHistoryToFirestore === "function") {
+    const serverLoggedActions = new Set([
+      "PRODUCT_ADDED",
+      "PRODUCT_EDITED",
+      "PRODUCT_DELETED",
+      "STOCK_ADDED",
+      "STOCK_DEDUCTED",
+      "MOVED_TO_PRODUCTS",
+      "MOVED_TO_INVENTORY",
+      "CHECKOUT",
+      "ACCOUNT_CREATED",
+      "ACCOUNT_UPDATED",
+      "ACCOUNT_ENABLED",
+      "ACCOUNT_DISABLED",
+      "PASSWORD_RESET",
+    ]);
+    if (
+      typeof window.saveHistoryToFirestore === "function" &&
+      !(window.townMartD1Ready && serverLoggedActions.has(action))
+    ) {
       window.saveHistoryToFirestore(business.id, entry).catch(function (error) {
         console.warn("Could not sync the activity entry across accounts:", error);
       });
@@ -5903,10 +5921,12 @@
     const userFilter = document.getElementById("historyUserFilter");
     const search = document.getElementById("historySearchInput");
     const more = document.getElementById("historyLoadMore");
+    const paginationBar = document.getElementById("historyPagination");
     const downloadButton = document.getElementById("historyDownloadButton");
     let filteredRows = [];
     let salesForExport = [];
-    let limit = 25;
+    let currentPage = 1;
+    const PAGE_SIZE = 10;
     const dayInManila = function (value) {
       return new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Manila",
@@ -6013,8 +6033,22 @@
             (action + " " + user + " " + details).toLowerCase().includes(query))
         );
       });
-      filteredRows = filtered;
-      const visible = filtered.slice(0, limit);
+      const deduped = [];
+      filtered.forEach(function (entry) {
+        const ts = new Date(entry.timestamp || entry.date || 0).getTime();
+        const sig = (entry.action || "") + "|" + (entry.userName || entry.actor || "") + "|" + (entry.details || entry.name || "");
+        const isDup = deduped.some(function (prev) {
+          const prevSig = (prev.action || "") + "|" + (prev.userName || prev.actor || "") + "|" + (prev.details || prev.name || "");
+          if (prevSig !== sig) return false;
+          const prevTs = new Date(prev.timestamp || prev.date || 0).getTime();
+          return Number.isFinite(ts) && Number.isFinite(prevTs) && Math.abs(ts - prevTs) <= 10000;
+        });
+        if (!isDup) deduped.push(entry);
+      });
+      filteredRows = deduped;
+      const totalPages = Math.max(1, Math.ceil(deduped.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const visible = deduped.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
       list.replaceChildren();
       visible.forEach(function (entry) {
         const isDefect = /\bdefect(?:ive)?\b/i.test(
@@ -6065,13 +6099,18 @@
         list.appendChild(row);
       });
       empty.hidden = visible.length > 0;
-      empty.querySelector("h2").textContent = filtered.length
+      empty.querySelector("h2").textContent = deduped.length
         ? "No matching activity"
         : "No activity yet";
-      empty.querySelector("p").textContent = filtered.length
+      empty.querySelector("p").textContent = deduped.length
         ? "Try another date or filter."
         : "Actions for this business will appear here.";
-      more.hidden = filtered.length <= limit;
+      if (more) more.hidden = true;
+      renderPaginationBar(paginationBar, deduped.length, currentPage, PAGE_SIZE, function (nextPage) {
+        currentPage = nextPage;
+        render();
+        list.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     }
     downloadButton.addEventListener("click", function () {
       const rows = filteredRows.flatMap(function (entry) {
@@ -6106,16 +6145,16 @@
     });
     [from, to, actionFilter, userFilter].forEach(function (control) {
       control.addEventListener("change", function () {
-        limit = 25;
+        currentPage = 1;
         render();
       });
     });
     search.addEventListener("input", function () {
-      limit = 25;
+      currentPage = 1;
       render();
     });
     more.addEventListener("click", function () {
-      limit += 25;
+      currentPage += 1;
       render();
     });
     window.addEventListener("storage", function (event) {
@@ -7379,7 +7418,7 @@
         const business = getState().businesses[businessId];
         if (!business) return;
         const remoteIds = new Set(history.map(function (entry) { return entry.id; }));
-        const localOnlyHistory = (remoteAccountMode ? [] : business.history || []).filter(function (entry) {
+        const localOnlyHistory = ((remoteAccountMode || window.townMartD1Ready) ? [] : business.history || []).filter(function (entry) {
           return !remoteIds.has(entry.id);
         });
         business.history = history.concat(localOnlyHistory).sort(function (a, b) {
@@ -9642,7 +9681,7 @@
       notify("Excel backup downloaded for " + business.name + ".");
     });
 
-    let panelHistoryLimit = 25;
+    let panelHistoryPage = 1;
     let panelHistoryFiltered = [];
     function renderPanelHistory() {
       const list = document.getElementById("panelHistoryList");
@@ -9735,8 +9774,23 @@
           (!userFilter.value || u === userFilter.value) &&
           (!query || (act + " " + u + " " + details).toLowerCase().includes(query));
       });
-      panelHistoryFiltered = filtered;
-      const visible = filtered.slice(0, panelHistoryLimit);
+      const deduped = [];
+      filtered.forEach(function (entry) {
+        const ts = new Date(entry.timestamp || entry.date || 0).getTime();
+        const sig = (entry.action || "") + "|" + (entry.userName || entry.actor || "") + "|" + (entry.details || entry.name || "");
+        const isDup = deduped.some(function (prev) {
+          const prevSig = (prev.action || "") + "|" + (prev.userName || prev.actor || "") + "|" + (prev.details || prev.name || "");
+          if (prevSig !== sig) return false;
+          const prevTs = new Date(prev.timestamp || prev.date || 0).getTime();
+          return Number.isFinite(ts) && Number.isFinite(prevTs) && Math.abs(ts - prevTs) <= 10000;
+        });
+        if (!isDup) deduped.push(entry);
+      });
+      panelHistoryFiltered = deduped;
+      const PANEL_HISTORY_PAGE_SIZE = 10;
+      const totalPages = Math.max(1, Math.ceil(deduped.length / PANEL_HISTORY_PAGE_SIZE));
+      if (panelHistoryPage > totalPages) panelHistoryPage = totalPages;
+      const visible = deduped.slice((panelHistoryPage - 1) * PANEL_HISTORY_PAGE_SIZE, panelHistoryPage * PANEL_HISTORY_PAGE_SIZE);
       list.replaceChildren();
       visible.forEach(function (entry) {
         const isDefect = /\bdefect(?:ive)?\b/i.test(
@@ -9767,18 +9821,24 @@
         list.appendChild(row);
       });
       if (empty) empty.hidden = visible.length > 0;
-      if (more) more.hidden = filtered.length <= panelHistoryLimit;
+      if (more) more.hidden = true;
+      const paginationBar = document.getElementById("panelHistoryPagination");
+      renderPaginationBar(paginationBar, deduped.length, panelHistoryPage, PANEL_HISTORY_PAGE_SIZE, function (nextPage) {
+        panelHistoryPage = nextPage;
+        renderPanelHistory();
+        list.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     }
 
     ["panelHistorySearchInput", "panelHistoryUserFilter", "panelHistoryTypeSelect", "panelHistoryDateFrom", "panelHistoryDateTo"].forEach(function (id) {
       const el = document.getElementById(id);
       if (el) el.addEventListener(id === "panelHistorySearchInput" ? "input" : "change", function () {
-        panelHistoryLimit = 25;
+        panelHistoryPage = 1;
         renderPanelHistory();
       });
     });
     document.getElementById("panelHistoryLoadMore")?.addEventListener("click", function () {
-      panelHistoryLimit += 25;
+      panelHistoryPage += 1;
       renderPanelHistory();
     });
     document.getElementById("panelHistoryDownloadButton")?.addEventListener("click", function () {

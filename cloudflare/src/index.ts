@@ -1036,12 +1036,21 @@ async function resetAdminPassword(request: Request, env: Env, adminId: string): 
   return result.meta.changes ? response({ ok: true }) : error('Admin account not found.', 404);
 }
 
-async function createDefectReport(db: D1Database, auth: Auth, productName: string, quantity: number, defectDescription: string): Promise<void> {
+async function createDefectReport(db: D1Database, auth: Auth, productName: string, quantity: number, defectDescription: string, expiryDate = ''): Promise<void> {
   if (!auth.businessId) return;
-  const requestId = id();
   const timestamp = now();
   const cleanDesc = String(defectDescription || '').trim().slice(0, 200);
-  const details = `${productName} (${quantity} unit${quantity === 1 ? '' : 's'})${cleanDesc ? ` — ${cleanDesc}` : ' — Marked as broken/defective'}`;
+  const batchText = `${quantity} unit${quantity === 1 ? '' : 's'}${expiryDate ? ` · exp ${expiryDate}` : ''}`;
+  const details = `${productName} (Batch: ${batchText})${cleanDesc ? ` — ${cleanDesc}` : ' — Marked as broken/defective'}`;
+  const recent = await db.prepare("SELECT payload_json, created_at FROM requests WHERE business_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 5").bind(auth.businessId).all<{ payload_json: string; created_at: string }>();
+  const nowMs = Date.now();
+  const alreadyReported = (recent.results ?? []).some((row) => {
+    const p = json<Row>(row.payload_json, {});
+    const ageMs = Math.abs(nowMs - new Date(String(row.created_at || 0)).getTime());
+    return String(p.type ?? '') === 'Defect' && String(p.product ?? '') === details && Number.isFinite(ageMs) && ageMs < 15000;
+  });
+  if (alreadyReported) return;
+  const requestId = id();
   const countRow = await db.prepare('SELECT COUNT(*) AS count FROM requests WHERE business_id = ?').bind(auth.businessId).first<{ count: number }>();
   const record: Row = {
     id: requestId,
@@ -1088,7 +1097,7 @@ async function createProduct(request: Request, env: Env, auth: Auth): Promise<Re
     await db.batch(statements);
   } catch { return error('A product with this name or barcode already exists.'); }
   await addHistory(db, auth, 'PRODUCT_ADDED', `${name} · ${quantity} units${quantity && expiryDate ? ` · expires ${expiryDate}` : ''}${hasDefect ? ` · Defective${defectDescription ? `: ${defectDescription}` : ''}` : ''}`);
-  if (hasDefect) await createDefectReport(db, auth, name, quantity, defectDescription);
+  if (hasDefect) await createDefectReport(db, auth, name, quantity, defectDescription, expiryDate);
   return response({ product: record }, 201);
 }
 async function editProduct(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {

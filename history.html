@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="styles.css?v=hide-scrollbar-20261210" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/cloudflare-client.js?v=townmart-ui-20261209"></script>
-    <script src="js/app.js?v=defect-highlights-20261210" defer></script>
+    <script src="js/app.js?v=history-page-dedup-20261210" defer></script>
   </head>
   <body class="app-body" data-page="history">
     <div class="app-frame history-frame">
@@ -76,6 +76,7 @@
             <p>Inventory changes will be listed here when they happen.</p>
           </div>
           <div class="history-list" id="historyList" aria-live="polite"></div>
+          <div class="pagination-bar" id="historyPagination" hidden></div>
           <button
             class="button button-soft history-load-more"
             id="historyLoadMore"
