@@ -6661,37 +6661,43 @@
         const actions = document.createElement("div");
         actions.className = "on-display-actions stacked-card-actions";
 
-        const addStockButton = document.createElement("button");
-        addStockButton.type = "button";
-        addStockButton.className = "button button-primary button-sm with-icon card-action-btn";
-        addStockButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add Stock</span>';
-        addStockButton.addEventListener("click", function () {
+        const addDisplayButton = document.createElement("button");
+        addDisplayButton.type = "button";
+        addDisplayButton.className = "button button-primary button-sm with-icon card-action-btn";
+        addDisplayButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span>Add Display</span>';
+        addDisplayButton.addEventListener("click", async function () {
+          const inventoryAvailable = Math.max(0, Number(product.quantity || 0) - avail);
+          if (inventoryAvailable < 1) {
+            await showConfirmModal({
+              eyebrow: "NO INVENTORY STOCK",
+              title: "This Product has no stock.",
+              message: "There are no available units of “" + product.name + "” in Inventory to move to On Display. Restock it in Inventory first.",
+              confirmLabel: "OK",
+              cancelLabel: "Close",
+              danger: true,
+            });
+            return;
+          }
           stockProductId = product.id;
-          stockDirection = "IN";
-          document.getElementById("addStockHeading").textContent = "Add stock batch · " + product.name;
+          stockDirection = "TO_DISPLAY";
+          document.getElementById("addStockHeading").textContent = "Add Display · " + product.name;
           document.getElementById("stockProductCurrent").textContent =
-            "Current quantity: " + Number(product.quantity || 0) + " units";
-          document.getElementById("stockQuantityLabel").textContent = "Quantity in this batch";
-          const lowStockEl = document.getElementById("stockLowStockInput");
-          if (lowStockEl) lowStockEl.value = String(product.lowStockThreshold ?? savedLowStockThreshold);
+            inventoryAvailable + " units available in Inventory (" + avail + " currently On Display).";
+          document.getElementById("stockQuantityLabel").textContent = "Quantity to move to On Display";
           const lowStockField = document.getElementById("stockLowStockField");
-          if (lowStockField) lowStockField.hidden = false;
-          const expiryEl = document.getElementById("stockExpiryDateInput");
-          expiryEl.required = false;
-          expiryEl.min = localDateString();
-          expiryEl.value = "";
-          syncExpiryForCategory(
-            product.category,
-            document.getElementById("stockExpiryField"),
-            expiryEl,
-            document.getElementById("stockNoExpiryNote"),
-          );
-          document.getElementById("stockQuantityInput").value = "1";
-          document.getElementById("stockQuantityInput").removeAttribute("max");
-          document.getElementById("addStockSubmitButton").textContent = "Save stock batch";
+          if (lowStockField) lowStockField.hidden = true;
+          const expiryField = document.getElementById("stockExpiryField");
+          if (expiryField) expiryField.hidden = true;
+          const noExpiryNote = document.getElementById("stockNoExpiryNote");
+          if (noExpiryNote) noExpiryNote.hidden = true;
+          const qtyInput = document.getElementById("stockQuantityInput");
+          qtyInput.min = "1";
+          qtyInput.max = String(inventoryAvailable);
+          qtyInput.value = "1";
+          document.getElementById("addStockSubmitButton").textContent = "Add to Display";
           addStockDialog.showModal();
         });
-        actions.appendChild(addStockButton);
+        actions.appendChild(addDisplayButton);
 
         const catalogButton = document.createElement("button");
         catalogButton.type = "button";
@@ -6808,30 +6814,31 @@
       if (addingStock) return;
       const quantityToAdd = Number(document.getElementById("stockQuantityInput").value);
       const targetProduct = getItems(activeBusinessId()).find(function (item) { return item.id === stockProductId; });
-      const expiryVal = targetProduct && isOtherCategory(targetProduct.category)
-        ? ""
-        : document.getElementById("stockExpiryDateInput").value;
-      const lowStockVal = stockDirection === "IN" ? document.getElementById("stockLowStockInput")?.value : undefined;
-      if (targetProduct && stockDirection === "IN") {
-        const ok = await showConfirmModal({
-          eyebrow: "REVIEW STOCK DELIVERY",
-          title: "Confirm stock addition",
-          message: "Review the details below before adding this batch to inventory.",
-          confirmLabel: "Confirm & Add Stock",
-          details: [
-            { label: "Product", value: targetProduct.name },
-            { label: "Quantity to add", value: "+" + quantityToAdd + " units" },
-            { label: "New total stock", value: (Number(targetProduct.quantity || 0) + quantityToAdd) + " units" },
-            { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (targetProduct.lowStockThreshold ?? 5)) + " units" },
-            { label: "Expiry date", value: isOtherCategory(targetProduct.category) ? "No expiry (Other category)" : (expiryVal || "No expiry date set") },
-          ],
+      if (!targetProduct) {
+        closeStockDialog();
+        return;
+      }
+      const inventoryAvailable = Math.max(0, Number(targetProduct.quantity || 0) - checkoutAvailableQuantity(targetProduct));
+      if (inventoryAvailable < 1) {
+        closeStockDialog();
+        await showConfirmModal({
+          eyebrow: "NO INVENTORY STOCK",
+          title: "This Product has no stock.",
+          message: "There are no available units of “" + targetProduct.name + "” in Inventory to move to On Display. Restock it in Inventory first.",
+          confirmLabel: "OK",
+          cancelLabel: "Close",
+          danger: true,
         });
-        if (!ok) return;
+        return;
+      }
+      if (!Number.isInteger(quantityToAdd) || quantityToAdd < 1 || quantityToAdd > inventoryAvailable) {
+        notify("Enter a whole quantity from 1 to " + inventoryAvailable + ".");
+        return;
       }
       addingStock = true;
       const submitButton = addStockForm.querySelector('[type="submit"]');
       submitButton.disabled = true;
-      const result = await adjustStock(stockProductId, quantityToAdd, stockDirection, expiryVal, lowStockVal);
+      const result = await moveInventoryStockToProducts(stockProductId, quantityToAdd);
       if (!result.ok) {
         notify(result.error);
         addingStock = false;
@@ -6841,7 +6848,7 @@
       const product = result.item;
       closeStockDialog();
       render();
-      notify((stockDirection === "OUT" ? "Removed " : "Added ") + quantityToAdd + " units of " + product.name + ".");
+      notify(quantityToAdd + " units moved from Inventory to On Display for " + product.name + ".");
       addingStock = false;
       submitButton.disabled = false;
     });

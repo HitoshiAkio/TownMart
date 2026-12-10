@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="styles.css?v=hide-scrollbar-20261210" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/cloudflare-client.js?v=townmart-mobile-20261209"></script>
-    <script src="js/app.js?v=defect-highlights-20261210" defer></script>
+    <script src="js/app.js?v=add-display-20261210" defer></script>
   </head>
   <body class="app-body" data-page="products">
     <div class="app-frame">
@@ -235,8 +235,8 @@
       <form class="dialog-form" id="addStockForm">
         <div class="dialog-heading">
           <div>
-            <p class="eyebrow">STOCK MANAGEMENT</p>
-            <h2 id="addStockHeading">Add stock</h2>
+            <p class="eyebrow">STORE DISPLAY</p>
+            <h2 id="addStockHeading">Add Display</h2>
           </div>
           <button
             class="dialog-close"
@@ -248,9 +248,9 @@
           </button>
         </div>
         <p class="stock-product-current" id="stockProductCurrent"></p>
-        <p class="form-note">Each delivery is saved as a separate batch, so its expiry date stays visible.</p>
+        <p class="form-note" id="addStockDialogNote">Moves units from Inventory to On Display for checkout. Total stock stays the same.</p>
         <label class="form-field" for="stockQuantityInput"
-          ><span id="stockQuantityLabel">Quantity to add</span><input
+          ><span id="stockQuantityLabel">Quantity to display</span><input
             id="stockQuantityInput"
             type="number"
             min="1"
@@ -258,8 +258,8 @@
             value="1"
             required
         /></label>
-        <label class="form-field" for="stockLowStockInput" id="stockLowStockField">Low stock reminder level<input id="stockLowStockInput" type="number" min="0" max="10000" step="1" value="5" /></label>
-        <label class="form-field" for="stockExpiryDateInput" id="stockExpiryField">Expiry date for this stock batch (optional)<input id="stockExpiryDateInput" type="date" /></label>
+        <label class="form-field" for="stockLowStockInput" id="stockLowStockField" hidden>Low stock reminder level<input id="stockLowStockInput" type="number" min="0" max="10000" step="1" value="5" /></label>
+        <label class="form-field" for="stockExpiryDateInput" id="stockExpiryField" hidden>Expiry date for this stock batch (optional)<input id="stockExpiryDateInput" type="date" /></label>
         <p class="form-note" id="stockNoExpiryNote" hidden>No expiry date is needed for items categorized under Other.</p>
         <div class="dialog-actions">
           <button
@@ -269,7 +269,7 @@
           >
             Cancel</button
           ><button class="button button-primary" id="addStockSubmitButton" type="submit">
-            Save stock batch
+            Add to Display
           </button>
         </div>
       </form>
