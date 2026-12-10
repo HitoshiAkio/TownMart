@@ -6664,7 +6664,7 @@
         if (out) {
           const overlay = document.createElement("span");
           overlay.className = "card-out-of-stock-overlay";
-          overlay.textContent = "OUT OF STOCK";
+          overlay.textContent = "For Restock";
           card.appendChild(overlay);
         }
         card.append(top, head, meta, actions);
