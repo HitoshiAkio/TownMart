@@ -1,4 +1,4 @@
-const CACHE_NAME = "townmart-shell-v78";
+const CACHE_NAME = "townmart-shell-v79";
 const SHELL_FILES = [
   "./",
   "./index.html",

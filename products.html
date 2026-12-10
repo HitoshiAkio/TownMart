@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="styles.css?v=hide-scrollbar-20261210" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/cloudflare-client.js?v=townmart-mobile-20261209"></script>
-    <script src="js/app.js?v=add-display-20261210" defer></script>
+    <script src="js/app.js?v=panel-staff-fix-20261210" defer></script>
   </head>
   <body class="app-body" data-page="products">
     <div class="app-frame">
@@ -26,7 +26,7 @@
         >
         <nav class="main-nav" aria-label="Main navigation">
           <a class="nav-pill" href="dashboard.html">Dashboard</a>
-          <a class="nav-pill" href="admin-panel.html">Owner Panel</a>
+          <a class="nav-pill" id="productsOwnerPanelNavLink" href="admin-panel.html" hidden>Owner Panel</a>
           <a class="nav-pill" id="productsStaffRequestNavLink" href="StaffRequest.html" hidden>Report</a>
           <a class="nav-pill" href="checkout.html">Checkouts</a>
           <a class="nav-pill active" href="products.html" aria-current="page">On Display</a>
@@ -34,7 +34,7 @@
         </nav>
         <div class="app-context-controls" id="workspaceSwitcherSlot"></div>
       </header>
-      <script src="js/header-sync.js?v=nav-theme-20261210"></script>
+      <script src="js/header-sync.js?v=panel-staff-fix-20261210"></script>
       <main class="product-page-content">
         <section class="product-overview card-surface">
           <div class="product-overview-heading">

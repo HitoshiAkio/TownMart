@@ -7433,6 +7433,8 @@
   }
 
   function initPanel() {
+    var panelHistoryPage = 1;
+    var panelHistoryFiltered = [];
     const views = Array.from(document.querySelectorAll("[data-panel-view]"));
     if (!views.length) return;
     const buttons = Array.from(
@@ -9263,16 +9265,10 @@
         previewWrap.append(header, snippet);
 
         const statusVal = String(request.status || "pending").toLowerCase();
+        const isResolved = statusVal !== "pending";
         const status = document.createElement("span");
-        status.className = "request-status-badge status-" + statusVal;
-        status.textContent =
-          statusVal === "checked"
-            ? "Checked"
-            : statusVal === "approved"
-              ? "Approved"
-              : statusVal === "denied"
-                ? "Denied"
-                : "Pending";
+        status.className = "request-status-badge status-" + (isResolved ? "checked" : "pending");
+        status.textContent = isResolved ? "Checked" : "Pending";
 
         const openRequestModal = function () {
           const dialog = document.createElement("dialog");
@@ -9681,9 +9677,8 @@
       notify("Excel backup downloaded for " + business.name + ".");
     });
 
-    let panelHistoryPage = 1;
-    let panelHistoryFiltered = [];
     function renderPanelHistory() {
+      if (!panelHistoryPage || panelHistoryPage < 1) panelHistoryPage = 1;
       const list = document.getElementById("panelHistoryList");
       if (!list) return;
       const empty = document.getElementById("panelEmptyHistory");
@@ -9949,13 +9944,11 @@
       const banner = document.getElementById("staffRequestNotificationBanner");
       if (newlyResolved.length) {
         const latest = newlyResolved[0];
-        const latestStatus = String(latest.status || "").toLowerCase();
-        const label = latestStatus === "checked" ? "CHECKED" : latestStatus === "approved" ? "APPROVED" : "DENIED";
-        const msg = "Report " + label + ": " + (latest.type || "Staff report") + " — " + (latest.product || "");
+        const msg = "Report CHECKED: " + (latest.type || "Staff report") + " — " + (latest.product || "");
         notify(msg);
         if (banner) {
           banner.textContent = msg;
-          banner.className = "staff-request-notification-banner is-" + latestStatus;
+          banner.className = "staff-request-notification-banner is-checked";
           banner.hidden = false;
         }
       }
@@ -9980,15 +9973,9 @@
           copy.append(title, detail, when);
           const badge = document.createElement("span");
           const statusVal = String(req.status || "pending").toLowerCase();
-          badge.className = "request-status-badge status-" + statusVal;
-          badge.textContent =
-            statusVal === "checked"
-              ? "Checked"
-              : statusVal === "approved"
-                ? "Approved"
-                : statusVal === "denied"
-                  ? "Denied"
-                  : "Pending";
+          const isResolved = statusVal !== "pending";
+          badge.className = "request-status-badge status-" + (isResolved ? "checked" : "pending");
+          badge.textContent = isResolved ? "Checked" : "Pending";
           row.append(copy, badge);
           listEl.appendChild(row);
         });

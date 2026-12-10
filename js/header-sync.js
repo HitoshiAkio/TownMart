@@ -38,6 +38,24 @@
       if (checkoutStaffNav) checkoutStaffNav.hidden = isAdminOrOwner;
     }
 
+    var productsOwnerLink = document.getElementById("productsOwnerPanelNavLink");
+    if (productsOwnerLink) productsOwnerLink.hidden = !isAdminOrOwner;
+    var productsStaffReq = document.getElementById("productsStaffRequestNavLink");
+    if (productsStaffReq) productsStaffReq.hidden = isAdminOrOwner;
+    var productsStaffSet = document.getElementById("productsStaffSettingsNavLink");
+    if (productsStaffSet) productsStaffSet.hidden = isAdminOrOwner;
+    if (!isAdminOrOwner) {
+      document.querySelectorAll('a[href="dashboard.html"]').forEach(function (link) {
+        link.href = "StaffDashboard.html";
+      });
+      document.querySelectorAll('a[href="admin-panel.html"]').forEach(function (link) {
+        link.hidden = true;
+      });
+      document.querySelectorAll(".profile-link").forEach(function (link) {
+        link.href = "StaffSettings.html";
+      });
+    }
+
     var bizName = (activeBiz && activeBiz.name) || "Town Mart";
     var getInitials = function (text) {
       var parts = String(text || "T").trim().split(/\s+/).filter(Boolean);
