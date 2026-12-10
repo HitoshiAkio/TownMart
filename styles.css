@@ -7592,7 +7592,10 @@ input[type="password"]::-ms-clear {
 .alert-count-circle.is-accent {
   background: var(--brand-accent, #e77c1f);
 }
-.running-out-card[data-priority="clear"] .alert-count-circle,
+.running-out-card[data-priority="clear"] .alert-count-circle {
+  background: #16a34a !important;
+  color: #fff !important;
+}
 .out-of-stock-card[data-priority="expired"] {
   background: linear-gradient(110deg, #fff 0%, #fff2f0 70%, #ffd7d2 100%) !important;
   border-left: 5px solid #ef5350 !important;
@@ -7936,6 +7939,7 @@ body.staff-body {
 .admin-topbar .app-context-controls {
   flex: 0 0 auto;
   min-height: 40px;
+  margin-left: 0;
   display: flex;
   align-items: center;
 }
