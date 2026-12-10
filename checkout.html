@@ -10,7 +10,7 @@
     <link rel="icon" href="assets/townmart-favicon.png?v=townmart-logo-20261209" type="image/png" />
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Checkouts</title>
-    <link rel="stylesheet" href="styles.css?v=ui-polish-20261210" />
+    <link rel="stylesheet" href="styles.css?v=nav-theme-20261210" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/cloudflare-client.js?v=townmart-mobile-20261209"></script>
     <script src="js/app.js?v=checkout-nav-sync-20261210" defer></script>
@@ -37,26 +37,9 @@
           <a class="nav-pill active" href="checkout.html" aria-current="page">Checkouts</a>
           <a class="nav-pill" href="products.html">On Display</a>
         </nav>
+        <div class="app-context-controls" id="workspaceSwitcherSlot"></div>
       </header>
-      <script>
-        (function () {
-          try {
-            var session = JSON.parse(localStorage.getItem("inventoryPrototypeSession") || "null");
-            var state = JSON.parse(localStorage.getItem("inventoryPrototypeData") || "null");
-            var user = session && state && Array.isArray(state.users)
-              ? state.users.find(function (u) { return u && u.id === session.userId; })
-              : null;
-            var isAdminOrOwner = !user || user.role === "Owner" || user.role === "Admin" || session.demoAccount === "adminTM";
-            var adminNav = document.getElementById("checkoutAdminNavigation");
-            var staffNav = document.getElementById("checkoutStaffNavigation");
-            if (adminNav) adminNav.hidden = !isAdminOrOwner;
-            if (staffNav) staffNav.hidden = isAdminOrOwner;
-          } catch (e) {
-            var adminNav = document.getElementById("checkoutAdminNavigation");
-            if (adminNav) adminNav.hidden = false;
-          }
-        })();
-      </script>
+      <script src="js/header-sync.js?v=nav-theme-20261210"></script>
       <main class="checkout-page-content">
         <div class="checkout-page-heading">
           <div>
