@@ -7943,6 +7943,26 @@ body.staff-body {
   grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)) !important;
   gap: 14px !important;
 }
+@media (min-width: 900px) {
+  .inventory-grid.shopee-grid,
+  .staff-product-grid.shopee-grid,
+  .checkout-product-grid.shopee-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+@media (min-width: 1120px) {
+  .on-display-grid.shopee-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+}
+@media (min-width: 741px) and (max-width: 1119px) {
+  .on-display-grid.shopee-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+.on-display-meta.is-out-spacer {
+  min-height: 76px;
+}
 .shopee-grid .product-card,
 .shopee-grid .staff-product-card,
 .shopee-grid .on-display-card,

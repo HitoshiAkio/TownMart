@@ -4193,12 +4193,23 @@
     }
 
     headers.forEach(function (header) {
-      if (header.querySelector(".app-context-controls")) return;
-      const controls = document.createElement("div");
-      controls.className = "app-context-controls";
       const businessIds = user.businessIds || ["townmart"];
-      if (["Admin", "Owner"].includes(user.role) || businessIds.length > 1) {
-        controls.appendChild(buildWorkspaceSwitcher(user));
+      const shouldShowSwitcher = ["Admin", "Owner"].includes(user.role) || businessIds.length > 1;
+      let controls = header.querySelector(".app-context-controls");
+      if (shouldShowSwitcher) {
+        if (!controls) {
+          controls = document.createElement("div");
+          controls.className = "app-context-controls";
+          header.appendChild(controls);
+        }
+        const existingSwitcher = controls.querySelector(".workspace-switcher");
+        const freshSwitcher = buildWorkspaceSwitcher(user);
+        if (existingSwitcher) existingSwitcher.replaceWith(freshSwitcher);
+        else controls.appendChild(freshSwitcher);
+      } else if (controls) {
+        const existingSwitcher = controls.querySelector(".workspace-switcher");
+        if (existingSwitcher) existingSwitcher.remove();
+        if (controls.childElementCount === 0) controls.remove();
       }
       const ownerSidebar = document.querySelector(".admin-sidebar .admin-nav");
       if (ownerSidebar && ["Admin", "Owner"].includes(user.role) && !ownerSidebar.querySelector(".logout-nav-button")) {
@@ -4209,7 +4220,6 @@
         logout.addEventListener("click", function () { performAccountLogout(user); });
         ownerSidebar.appendChild(logout);
       }
-      if (controls.childElementCount > 0) header.appendChild(controls);
     });
     const staffLogoutBtn = document.getElementById("staffSettingsLogoutButton");
     if (staffLogoutBtn && !staffLogoutBtn.dataset.boundLogout) {
@@ -4769,7 +4779,7 @@
     const paginationBar = document.getElementById("inventoryPagination");
     let selectedCategoryFilter = "";
     let currentPage = 1;
-    const PAGE_SIZE = 12;
+    const PAGE_SIZE = 9;
     const selectButton = document.getElementById("multiSelectButton");
     const deductButton = document.getElementById("deductStockSelectedButton");
     const selectedDeductCount = document.getElementById("selectedDeductCount");
@@ -4807,6 +4817,10 @@
               .includes(query)) &&
           (!selectedCategory || item.category === selectedCategory)
         );
+      }).sort(function (a, b) {
+        const diff = Number(b.quantity || 0) - Number(a.quantity || 0);
+        if (diff !== 0) return diff;
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
       const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
       if (currentPage > totalPages) currentPage = totalPages;
@@ -5384,7 +5398,7 @@
     const paginationBar = document.getElementById("staffInventoryPagination");
     let selectedCategoryFilter = "";
     let currentPage = 1;
-    const PAGE_SIZE = 12;
+    const PAGE_SIZE = 9;
     const empty = document.getElementById("staffEmptyInventory");
     const countBadge = document.getElementById("staffProductCountBadge");
     const stockDialog = document.getElementById("staffStockMovementDialog");
@@ -5413,6 +5427,10 @@
               .includes(query)) &&
           (!selectedCategoryFilter || item.category === selectedCategoryFilter)
         );
+      }).sort(function (a, b) {
+        const diff = Number(b.quantity || 0) - Number(a.quantity || 0);
+        if (diff !== 0) return diff;
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
       const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
       if (currentPage > totalPages) currentPage = totalPages;
@@ -6449,7 +6467,7 @@
     const paginationBar = document.getElementById("productsPagination");
     let selectedCategoryFilter = "";
     let currentPage = 1;
-    const PAGE_SIZE = 12;
+    const PAGE_SIZE = 10;
     const countBadge = document.getElementById("onDisplayCountBadge");
     const addStockDialog = document.getElementById("addStockDialog");
     const addStockForm = document.getElementById("addStockForm");
@@ -6513,6 +6531,12 @@
           (!status.value ||
             (status.value === "out" ? isOut : status.value === "low" ? isLow : !isOut))
         );
+      }).sort(function (a, b) {
+        const availDiff = checkoutAvailableQuantity(b) - checkoutAvailableQuantity(a);
+        if (availDiff !== 0) return availDiff;
+        const totalDiff = Number(b.quantity || 0) - Number(a.quantity || 0);
+        if (totalDiff !== 0) return totalDiff;
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
 
       const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
@@ -6536,10 +6560,13 @@
         const code = document.createElement("span");
         code.className = "product-code";
         code.textContent = product.code || "TM-" + String(products.indexOf(product) + 1).padStart(3, "0");
-        const badge = document.createElement("span");
-        badge.className = "report-status" + (out ? " out is-no-stock" : low ? " low" : "");
-        badge.textContent = out ? "NO STOCK" : low ? "Low stock" : "Active";
-        top.append(code, badge);
+        top.appendChild(code);
+        if (!out) {
+          const badge = document.createElement("span");
+          badge.className = "report-status" + (low ? " low" : "");
+          badge.textContent = low ? "Low stock" : "Active";
+          top.appendChild(badge);
+        }
 
         const head = document.createElement("div");
         head.className = "on-display-card-head";
@@ -6570,14 +6597,16 @@
         head.append(thumb, identity);
 
         const meta = document.createElement("div");
-        meta.className = "on-display-meta";
-        const stockChip = document.createElement("span");
-        stockChip.className = "on-display-stock-chip";
-        stockChip.textContent = avail + " on display";
-        const expiryWrap = document.createElement("div");
-        expiryWrap.className = "on-display-expiry";
-        expiryWrap.appendChild(stockTrackingElement(product));
-        meta.append(stockChip, expiryWrap);
+        meta.className = "on-display-meta" + (out ? " is-out-spacer" : "");
+        if (!out) {
+          const stockChip = document.createElement("span");
+          stockChip.className = "on-display-stock-chip";
+          stockChip.textContent = avail + " on display";
+          const expiryWrap = document.createElement("div");
+          expiryWrap.className = "on-display-expiry";
+          expiryWrap.appendChild(stockTrackingElement(product));
+          meta.append(stockChip, expiryWrap);
+        }
 
         const actions = document.createElement("div");
         actions.className = "on-display-actions stacked-card-actions";
@@ -6848,7 +6877,7 @@
     let currentPage = 1;
     let currentTotalCents = 0;
     let checkoutSubmitting = false;
-    const PAGE_SIZE = 12;
+    const PAGE_SIZE = 9;
     const cart = new Map();
 
     function hasValidCashReceived() {
@@ -6922,6 +6951,10 @@
               .includes(query)) &&
           (!selectedCategoryFilter || product.category === selectedCategoryFilter)
         );
+      }).sort(function (a, b) {
+        const diff = checkoutAvailableQuantity(b) - checkoutAvailableQuantity(a);
+        if (diff !== 0) return diff;
+        return String(a.name || "").localeCompare(String(b.name || ""));
       });
       const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
       if (currentPage > totalPages) currentPage = totalPages;
@@ -10393,6 +10426,33 @@
   initPanel();
   initQuickQuantityButtons();
   }
+
+  function premountWorkspaceSwitcher() {
+    try {
+      const headers = document.querySelectorAll(".app-header, .admin-topbar");
+      if (!headers.length) return;
+      const session = readSession();
+      if (!session || !session.userId) return;
+      const state = getState();
+      const cachedUser = (state.users || []).find(function (entry) {
+        return entry.id === session.userId;
+      });
+      if (!cachedUser) return;
+      syncBusinessBranding();
+      const businessIds = cachedUser.businessIds || ["townmart"];
+      if (!["Admin", "Owner"].includes(cachedUser.role) && businessIds.length <= 1) return;
+      headers.forEach(function (header) {
+        if (header.querySelector(".app-context-controls")) return;
+        const controls = document.createElement("div");
+        controls.className = "app-context-controls";
+        controls.appendChild(buildWorkspaceSwitcher(cachedUser));
+        header.appendChild(controls);
+      });
+    } catch (error) {
+      /* non-fatal pre-mount */
+    }
+  }
+  premountWorkspaceSwitcher();
 
   const backendExpected = Array.from(document.scripts).some(function (script) {
     return script.type === "module" && script.src.includes("cloudflare-client.js");
