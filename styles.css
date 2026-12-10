@@ -9220,6 +9220,20 @@ body.staff-body {
    ========================================================================== */
 
 /* Clean alignment for Dashboard & Staff Dashboard toolbars */
+.section-title-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 20px;
+}
+.section-title-row > div:first-child {
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+.section-title-row .inventory-tools {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
 .inventory-tools {
   display: flex;
   flex-wrap: wrap;
