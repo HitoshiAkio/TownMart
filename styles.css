@@ -7593,8 +7593,43 @@ input[type="password"]::-ms-clear {
   background: var(--brand-accent, #e77c1f);
 }
 .running-out-card[data-priority="clear"] .alert-count-circle,
+.out-of-stock-card[data-priority="expired"] {
+  background: linear-gradient(110deg, #fff 0%, #fff2f0 70%, #ffd7d2 100%) !important;
+  border-left: 5px solid #ef5350 !important;
+}
+.out-of-stock-card[data-priority="expired"] .alert-count-circle {
+  background: #dc2626 !important;
+  color: #fff !important;
+}
+.out-of-stock-card[data-priority="clear"] {
+  background: linear-gradient(110deg, #fff 0%, #f3fff0 70%, #c7edb7 100%) !important;
+  border-left: 5px solid #16a34a !important;
+}
 .out-of-stock-card[data-priority="clear"] .alert-count-circle {
-  background: #16a34a;
+  background: #16a34a !important;
+  color: #fff !important;
+}
+:root[data-theme="dark"] .out-of-stock-card[data-priority="expired"] {
+  background: linear-gradient(110deg, #1f2633 0%, #342127 72%, #4a2328 100%) !important;
+  border-left: 5px solid #ef5350 !important;
+}
+:root[data-theme="dark"] .out-of-stock-card[data-priority="clear"] {
+  background: linear-gradient(110deg, #1f2633 0%, #1c3127 72%, #1d4230 100%) !important;
+  border-left: 5px solid #22c55e !important;
+}
+.request-row.is-defect-report {
+  border-left: 4px solid #dc2626 !important;
+  background: #fff5f5 !important;
+  border-color: #f6c4c0 !important;
+}
+.request-row.is-defect-report .request-queue-number {
+  background: #fee2e2;
+  color: #b42318;
+  border: 1px solid #fca5a5;
+}
+:root[data-theme="dark"] .request-row.is-defect-report {
+  background: #3a2326 !important;
+  border-color: #6b3438 !important;
 }
 
 /* 5. Compact, Clickable Performance Panel on Owner Dashboard */

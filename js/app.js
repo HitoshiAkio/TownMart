@@ -4597,9 +4597,8 @@
       const summary = document.getElementById("expiryPrioritySummary");
       const expiryCountEl = document.getElementById("expiryAlertCount");
       if (expiryCountEl) {
-        const dismissed = rows.length > 0 && ack.expiry === expirySig;
         expiryCountEl.textContent = String(rows.length);
-        expiryCountEl.classList.toggle("is-dismissed", dismissed);
+        expiryCountEl.classList.remove("is-dismissed");
       }
       if (card && title && summary) {
         const top = rows[0];
@@ -4610,12 +4609,6 @@
           ? "All stock in date"
           : top.product.name + " · " + (top.days < 0 ? Math.abs(top.days) + "d overdue" : top.days === 0 ? "due today" : top.days + "d left");
         card.onclick = function () {
-          if (rows.length > 0) {
-            const nextAck = loadAck();
-            nextAck.expiry = expirySig;
-            saveAck(nextAck);
-            expiryCountEl?.classList.add("is-dismissed");
-          }
           const dialog = document.createElement("dialog"); dialog.className = "app-dialog expiry-priority-dialog";
           const heading = document.createElement("h2"); heading.textContent = "Products Nearing Expiry (" + rows.length + ")";
           const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Ordered from expired to furthest expiry date within 30 days. Items remain listed until resolved.";
@@ -4679,9 +4672,8 @@
       const runningOutCountEl = document.getElementById("runningOutAlertCount");
       const runningOutSummaryEl = document.getElementById("runningOutSummary");
       if (runningOutCountEl) {
-        const dismissed = runningOutItems.length > 0 && ack.runningOut === runningOutSig;
         runningOutCountEl.textContent = String(runningOutItems.length);
-        runningOutCountEl.classList.toggle("is-dismissed", dismissed);
+        runningOutCountEl.classList.remove("is-dismissed");
       }
       if (runningOutSummaryEl) {
         runningOutSummaryEl.textContent = runningOutItems.length
@@ -4691,12 +4683,6 @@
       if (runningOutCard) {
         runningOutCard.dataset.priority = runningOutItems.length ? "soon" : "clear";
         runningOutCard.onclick = function () {
-          if (runningOutItems.length > 0) {
-            const nextAck = loadAck();
-            nextAck.runningOut = runningOutSig;
-            saveAck(nextAck);
-            runningOutCountEl?.classList.add("is-dismissed");
-          }
           const dialog = document.createElement("dialog"); dialog.className = "app-dialog expiry-priority-dialog";
           const heading = document.createElement("h2"); heading.textContent = "Running Out Products (" + runningOutItems.length + ")";
           const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Products at or below their low stock reminder level. Items stay listed until restocked.";
@@ -4718,9 +4704,8 @@
       const outCountEl = document.getElementById("outOfStockAlertCount");
       const outSummaryEl = document.getElementById("outOfStockSummary");
       if (outCountEl) {
-        const dismissed = outOfStockItems.length > 0 && ack.outOfStock === outSig;
         outCountEl.textContent = String(outOfStockItems.length);
-        outCountEl.classList.toggle("is-dismissed", dismissed);
+        outCountEl.classList.remove("is-dismissed");
       }
       if (outSummaryEl) {
         outSummaryEl.textContent = outOfStockItems.length
@@ -4730,12 +4715,6 @@
       if (outCard) {
         outCard.dataset.priority = outOfStockItems.length ? "expired" : "clear";
         outCard.onclick = function () {
-          if (outOfStockItems.length > 0) {
-            const nextAck = loadAck();
-            nextAck.outOfStock = outSig;
-            saveAck(nextAck);
-            outCountEl?.classList.add("is-dismissed");
-          }
           const dialog = document.createElement("dialog"); dialog.className = "app-dialog expiry-priority-dialog";
           const heading = document.createElement("h2"); heading.textContent = "Out of Stock Products (" + outOfStockItems.length + ")";
           const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Products with zero remaining units. Items stay listed until restocked.";
@@ -9208,8 +9187,9 @@
           : "Staff reports appear here in the order they were sent.";
       }
       matches.forEach(function (request) {
+        const isDefectReport = /\bdefect(?:ive)?\b/i.test((request.type || "") + " " + (request.product || ""));
         const row = document.createElement("article");
-        row.className = "request-row request-preview-row";
+        row.className = "request-row request-preview-row" + (isDefectReport ? " is-defect-report" : "");
         row.setAttribute("tabindex", "0");
         row.setAttribute("role", "button");
         row.setAttribute("aria-label", "Open report from " + request.name);
