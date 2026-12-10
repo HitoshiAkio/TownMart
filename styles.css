@@ -9994,3 +9994,24 @@ tr.is-defect-row td {
 :root[data-theme="dark"] .forgot-step-pill {
   color: #ffb870;
 }
+
+/* Hide scrollbars cleanly across pages and modals while keeping scrolling enabled */
+html,
+body,
+.app-dialog,
+.app-dialog .dialog-form,
+.checkout-cart-items,
+.expiry-priority-list {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.app-dialog::-webkit-scrollbar,
+.app-dialog .dialog-form::-webkit-scrollbar,
+.checkout-cart-items::-webkit-scrollbar,
+.expiry-priority-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
