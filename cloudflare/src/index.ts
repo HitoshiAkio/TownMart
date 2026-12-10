@@ -500,7 +500,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const auth = await requireAuth(request, env);
     if (!hasAuth(auth)) return auth;
     const profileRow = await db.prepare('SELECT profile_json FROM user_profiles WHERE user_id = ?').bind(auth.user.id).first<{ profile_json: string }>();
-    return response({ user: publicUser(auth.user), profile: json(profileRow?.profile_json, { name: auth.user.name, email: auth.user.email, photo: '' }), activeBusinessId: auth.businessId, businesses: await visibleBusinesses(db, auth.user) });
+    const storedProfile = json(profileRow?.profile_json, { name: auth.user.name, email: auth.user.email, photo: '' });
+    const profile = { ...storedProfile, name: auth.user.name, email: auth.user.email };
+    return response({ user: publicUser(auth.user), profile, activeBusinessId: auth.businessId, businesses: await visibleBusinesses(db, auth.user) });
   }
   if (method === 'POST' && path === '/api/session/business') {
     const auth = await requireAuth(request, env);
@@ -889,18 +891,89 @@ async function setUserActive(request: Request, env: Env, auth: Auth, idValue: st
   if (!row) return error('Account could not be found.', 404);
   const target = mapUser(row);
   if (auth.user.role === 'Owner' && (!target.businessIds.length || target.businessIds.some((businessId) => !auth.user.businessIds.includes(businessId)))) return error('You can only manage accounts assigned to your businesses.', 403);
-  const body = await bodyOf(request); const active = 'active' in body ? body.active === true : target.active;
-  const name = String(body.name ?? target.name).trim();
-  if (!name) return error('Enter the account holder\'s name.');
+  const body = await bodyOf(request);
+  const active = 'active' in body ? body.active === true : target.active;
+  const name = 'name' in body ? String(body.name ?? '').trim() : target.name;
+  if (!name) return error("Enter the account holder's name.");
+
+  const username = 'username' in body ? String(body.username ?? '').trim() : target.username;
+  if (!/^\S{3,20}$/.test(username)) return error('Username must be 3 to 20 characters with no spaces.');
+  if (username.toLowerCase() === 'admintm') return error('That username is reserved.');
+
+  const email = 'email' in body ? String(body.email ?? '').trim() : target.email;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid email address.');
+
+  let role = target.role;
+  if ('role' in body && target.role !== 'Owner') {
+    role = body.role === 'Manager' ? 'Manager' : 'Staff';
+  }
+
   let businessIds = target.businessIds;
-  if (Array.isArray(body.businessIds) && auth.user.role === 'Admin') {
-    businessIds = [...new Set(body.businessIds.map(String))];
+  if (Array.isArray(body.businessIds) && (auth.user.role === 'Admin' || auth.user.role === 'Owner')) {
+    businessIds = [...new Set(body.businessIds.map(String).filter(Boolean))];
     if (!businessIds.length) return error('Assign this account to at least one business.');
+    if (auth.user.role === 'Owner' && businessIds.some((businessId) => !auth.user.businessIds.includes(businessId))) {
+      return error('You can only assign staff to businesses you manage.', 403);
+    }
     const valid = await env.DB.prepare(`SELECT id FROM businesses WHERE id IN (${businessIds.map(() => '?').join(',')})`).bind(...businessIds).all<{ id: string }>();
     if ((valid.results ?? []).length !== businessIds.length) return error('One or more businesses do not exist.');
   }
-  await env.DB.prepare('UPDATE users SET active = ?, name = ?, business_ids_json = ?, updated_at = ? WHERE id = ?').bind(active ? 1 : 0, name, JSON.stringify(businessIds), now(), idValue).run();
-  if ('active' in body) await addHistory(env.DB, auth, active ? 'ACCOUNT_ENABLED' : 'ACCOUNT_DISABLED', String(row.username));
+
+  const usernameChanged = username.toLowerCase() !== target.username.toLowerCase();
+  const emailChanged = email.toLowerCase() !== target.email.toLowerCase();
+  if (usernameChanged) {
+    const dupUser = await env.DB.prepare('SELECT id FROM users WHERE username_key = ? AND id <> ?').bind(username.toLowerCase(), idValue).first<Row>();
+    if (dupUser) return error('That username is already in use.', 409);
+  }
+  if (emailChanged) {
+    const dupEmail = await env.DB.prepare('SELECT id FROM users WHERE email_key = ? AND id <> ?').bind(email.toLowerCase(), idValue).first<Row>();
+    if (dupEmail) return error('That email address is already in use.', 409);
+  }
+
+  const timestamp = now();
+  try {
+    await env.DB.prepare(
+      'UPDATE users SET username = ?, username_key = ?, name = ?, email = ?, email_key = ?, role = ?, active = ?, business_ids_json = ?, updated_at = ? WHERE id = ?'
+    ).bind(
+      username,
+      username.toLowerCase(),
+      name,
+      email,
+      email.toLowerCase(),
+      role,
+      active ? 1 : 0,
+      JSON.stringify(businessIds),
+      timestamp,
+      idValue
+    ).run();
+  } catch {
+    return error('That username or email is already in use.', 409);
+  }
+
+  // Keep user_profiles in sync so /api/auth/me and Staff Settings reflect updated name/email immediately.
+  const profileRow = await env.DB.prepare('SELECT profile_json FROM user_profiles WHERE user_id = ?').bind(idValue).first<{ profile_json: string }>();
+  if (profileRow) {
+    const existingProfile = json<Record<string, unknown>>(profileRow.profile_json, {});
+    const syncedProfile = { ...existingProfile, name, email };
+    await env.DB.prepare('UPDATE user_profiles SET profile_json = ?, updated_at = ? WHERE user_id = ?')
+      .bind(JSON.stringify(syncedProfile), timestamp, idValue)
+      .run();
+  }
+
+  // If active sessions point to a business that was revoked, move them to the first allowed business.
+  if (businessIds.length) {
+    const placeholders = businessIds.map(() => '?').join(',');
+    await env.DB.prepare(
+      `UPDATE sessions SET active_business_id = ? WHERE user_id = ? AND (active_business_id IS NULL OR active_business_id NOT IN (${placeholders}))`
+    ).bind(businessIds[0], idValue, ...businessIds).run();
+  }
+
+  const isStatusOnly = 'active' in body && !('name' in body) && !('username' in body) && !('email' in body) && !('role' in body) && !('businessIds' in body);
+  if (isStatusOnly) {
+    await addHistory(env.DB, auth, active ? 'ACCOUNT_ENABLED' : 'ACCOUNT_DISABLED', username);
+  } else {
+    await addHistory(env.DB, auth, 'ACCOUNT_UPDATED', `${username} · ${role}`);
+  }
   const user = await userById(env.DB, idValue);
   return response({ account: user && publicUser(user), user: user && publicUser(user) });
 }

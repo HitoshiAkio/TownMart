@@ -2220,6 +2220,121 @@
     return { ok: true, account: saved };
   }
 
+  async function updateStaffAccount(accountId, updates) {
+    const user = getCurrentUser();
+    if (!user || !can(user.role, "account.manage"))
+      return { ok: false, error: "You don't have access to manage accounts." };
+    const manageableRoles = user.role === "Admin" ? ["Owner", "Staff", "Manager"] : ["Staff", "Manager"];
+    const state = getState();
+    const account = state.users.find(function (entry) {
+      return entry.id === accountId && manageableRoles.includes(entry.role);
+    });
+    if (!account) return { ok: false, error: "Account could not be found." };
+    if (
+      user.role === "Owner" &&
+      (!(account.businessIds || []).length ||
+        !(account.businessIds || []).every(function (id) {
+          return (user.businessIds || []).includes(id);
+        }))
+    )
+      return { ok: false, error: "You can only manage staff assigned to your own businesses." };
+
+    const username = String(updates.username || "").trim();
+    const name = String(updates.name || "").trim();
+    const email = String(updates.email || "").trim();
+    const role = account.role === "Owner"
+      ? "Owner"
+      : updates.role === "Manager"
+        ? "Manager"
+        : "Staff";
+    const businessIds = Array.from(
+      new Set((updates.businessIds || []).map(String).filter(Boolean)),
+    );
+
+    if (!name) return { ok: false, error: "Enter the staff member's name." };
+    if (!/^[^\s]{3,20}$/.test(username))
+      return { ok: false, error: "Username must be 3 to 20 characters with no spaces." };
+    if (username.toLowerCase() === "admintm")
+      return { ok: false, error: "That username is reserved." };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      return { ok: false, error: "Enter a valid email address." };
+    if (
+      state.users.some(function (entry) {
+        return entry.id !== account.id && (entry.username || "").toLowerCase() === username.toLowerCase();
+      })
+    )
+      return { ok: false, error: "That username is already in use." };
+    if (
+      state.users.some(function (entry) {
+        return entry.id !== account.id && (entry.email || "").toLowerCase() === email.toLowerCase();
+      })
+    )
+      return { ok: false, error: "That email address is already in use." };
+    if (
+      user.role === "Owner" &&
+      businessIds.some(function (id) {
+        return !(user.businessIds || []).includes(id);
+      })
+    )
+      return { ok: false, error: "You can only assign staff to your own businesses." };
+    if (
+      !businessIds.length ||
+      businessIds.some(function (id) {
+        return !state.businesses[id];
+      })
+    )
+      return { ok: false, error: "Assign this staff account to at least one business." };
+
+    const remoteId = account.uid || account.id;
+    const payload = {
+      name: name,
+      username: username,
+      email: email,
+      role: role,
+      businessIds: businessIds,
+    };
+    if (remoteId && typeof window.updateManagedAccount === "function") {
+      try {
+        const remoteUpdated = await window.updateManagedAccount(remoteId, payload);
+        if (remoteUpdated && typeof remoteUpdated === "object") {
+          Object.assign(payload, {
+            name: remoteUpdated.name || payload.name,
+            username: remoteUpdated.username || payload.username,
+            email: remoteUpdated.email || payload.email,
+            role: remoteUpdated.role || payload.role,
+            businessIds: Array.isArray(remoteUpdated.businessIds) ? remoteUpdated.businessIds : payload.businessIds,
+          });
+        }
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not save changes to this account." };
+      }
+    } else if (account.uid && typeof window.updateAuthAccountProfile === "function") {
+      try {
+        await window.updateAuthAccountProfile(account.uid, payload);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not save changes to this account." };
+      }
+    }
+
+    account.name = payload.name;
+    account.username = payload.username;
+    account.email = payload.email;
+    account.role = payload.role;
+    account.businessIds = payload.businessIds;
+    account.ownerUids = Array.from(
+      new Set(
+        payload.businessIds
+          .map(function (id) {
+            return state.businesses[id]?.ownerUid || (user.role === "Owner" && (user.businessIds || []).includes(id) ? user.uid : "");
+          })
+          .filter(Boolean),
+      ),
+    );
+    appendAction("ACCOUNT_UPDATED", account.username + " · " + account.role, user);
+    persistState();
+    return { ok: true, account: account };
+  }
+
   async function setAccountActive(accountId, active) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "account.manage"))
@@ -2498,14 +2613,14 @@
     if (key === keys.preferences) return business.preferences || fallback;
     if (key === keys.accounts) {
       const currentUser = getCurrentUser();
-      const activeId = activeBusinessId();
       return state.users.filter(function (account) {
         if (!["Staff", "Manager"].includes(account.role)) return false;
         const assigned = account.businessIds || [];
-        if (!assigned.includes(activeId)) return false;
         if (currentUser?.role === "Admin") return true;
         const owned = currentUser?.businessIds || [];
-        return owned.includes(activeId);
+        return assigned.some(function (id) {
+          return owned.includes(id);
+        });
       });
     }
     if (key === "townMartSales") return business.sales || fallback;
@@ -2780,6 +2895,13 @@
         state.textContent = account.active === false ? "Disabled" : "Active";
 
         const wasActive = account.active !== false;
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "button button-soft account-edit-button";
+        editButton.textContent = "Edit";
+        editButton.addEventListener("click", function () {
+          openAccountDialog(account);
+        });
         const stateButton = document.createElement("button");
         stateButton.type = "button";
         stateButton.className = "button button-soft";
@@ -3672,7 +3794,10 @@
             };
           });
           const existing = state.users.find(function (item) {
-            return String(item.email || "").toLowerCase() === email;
+            return (
+              (profile.uid && item.uid === profile.uid) ||
+              String(item.email || "").toLowerCase() === email
+            );
           });
           const remoteProfile = {
             uid: profile.uid || "",
@@ -8089,7 +8214,20 @@
         .trim()
         .toLowerCase();
       const visible = accounts.filter(function (account) {
-        return (account.name + " " + account.email + " " + account.role)
+        const bizNames = (account.businessIds || [])
+          .map(function (id) {
+            return getState().businesses[id]?.name || id;
+          })
+          .join(" ");
+        return (
+          account.name +
+          " " +
+          account.email +
+          " " +
+          account.role +
+          " " +
+          bizNames
+        )
           .toLowerCase()
           .includes(query);
       });
@@ -8124,10 +8262,29 @@
         username.textContent = "@" + (account.username || "");
         const created = document.createElement("small");
         created.textContent = "Added " + (account.createdAt ? formatDateManila(account.createdAt) : "date unavailable");
-        identity.append(name, email, username, created);
+        const assignedNames = (account.businessIds || [])
+          .map(function (id) {
+            return getState().businesses[id]?.name || id;
+          })
+          .filter(Boolean);
+        if (assignedNames.length) {
+          const workspaces = document.createElement("small");
+          workspaces.className = "account-workspaces";
+          workspaces.textContent = "Workspaces: " + assignedNames.join(", ");
+          identity.append(name, email, username, workspaces, created);
+        } else {
+          identity.append(name, email, username, created);
+        }
         const role = document.createElement("span");
         role.className = "account-role";
         role.textContent = account.role;
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "button button-soft account-edit-button";
+        editButton.textContent = "Edit";
+        editButton.addEventListener("click", function () {
+          openAccountDialog(account);
+        });
         const stateButton = document.createElement("button");
         stateButton.type = "button";
         stateButton.className = "button button-soft account-state-button";
@@ -8178,7 +8335,7 @@
           if (!result.ok) { notify(result.error); return; }
           notify("Password reset.");
         });
-        row.append(avatar, identity, role, stateButton, resetButton);
+        row.append(avatar, identity, role, editButton, stateButton, resetButton);
         accountsList.appendChild(row);
       });
     }
@@ -8388,6 +8545,13 @@
         const state = document.createElement("span");
         state.className = "account-role" + (account.active === false ? " is-disabled" : "");
         state.textContent = account.active === false ? "Disabled" : "Active";
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "button button-soft account-edit-button";
+        editButton.textContent = "Edit";
+        editButton.addEventListener("click", function () {
+          openAccountDialog(account);
+        });
         const stateButton = document.createElement("button");
         stateButton.type = "button";
         stateButton.className = "button button-soft";
@@ -8445,30 +8609,103 @@
       .addEventListener("click", function () {
         accountDialog.close();
       });
-    function renderAccountBusinessOptions() {
+    let editingAccountId = "";
+    function renderAccountBusinessOptions(selectedIds) {
       const container = document.getElementById("accountBusinessOptions");
       if (!container) return;
       container.replaceChildren();
-      const activeBiz = getActiveBusiness();
-      if (!activeBiz) return;
-      const label = document.createElement("label");
-      label.className = "business-check-option";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.name = "assignedBusiness";
-      checkbox.value = activeBiz.id;
-      checkbox.checked = true;
-      const text = document.createElement("span");
-      text.textContent = activeBiz.name;
-      label.append(checkbox, text);
-      container.appendChild(label);
+      const user = getCurrentUser();
+      const activeId = activeBusinessId();
+      const businesses = Object.values(getState().businesses || {}).filter(
+        function (business) {
+          return (
+            user?.role === "Admin" ||
+            (user?.businessIds || []).includes(business.id)
+          );
+        },
+      );
+      if (!businesses.length) return;
+      const preset = Array.isArray(selectedIds) ? new Set(selectedIds.map(String)) : null;
+      businesses.forEach(function (business, index) {
+        const accentColor = /^#[0-9a-f]{6}$/i.test(business.accent || "")
+          ? business.accent
+          : "#e77c1f";
+        const isDefaultChecked = preset
+          ? preset.has(business.id)
+          : business.id === activeId ||
+            (!businesses.some(function (entry) {
+              return entry.id === activeId;
+            }) &&
+              index === 0);
+
+        const label = document.createElement("label");
+        label.className =
+          "business-check-option" + (isDefaultChecked ? " is-selected" : "");
+        label.style.setProperty("--option-accent", accentColor);
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.name = "assignedBusiness";
+        checkbox.value = business.id;
+        checkbox.checked = isDefaultChecked;
+        checkbox.addEventListener("change", function () {
+          label.classList.toggle("is-selected", checkbox.checked);
+        });
+
+        const checkBadge = document.createElement("span");
+        checkBadge.className = "business-option-check";
+        checkBadge.setAttribute("aria-hidden", "true");
+        checkBadge.textContent = "✓";
+
+        const logoWrap = document.createElement("span");
+        logoWrap.className = "business-option-logo";
+        if (business.photo) {
+          const img = document.createElement("img");
+          img.src = business.photo;
+          img.alt = "";
+          logoWrap.appendChild(img);
+        } else {
+          const monogram = document.createElement("span");
+          monogram.className = "business-option-initials";
+          monogram.style.backgroundColor = accentColor;
+          monogram.textContent = initials(business.name);
+          logoWrap.appendChild(monogram);
+        }
+
+        const text = document.createElement("span");
+        text.className = "business-option-name";
+        text.textContent = business.name;
+
+        label.append(checkbox, checkBadge, logoWrap, text);
+        container.appendChild(label);
+      });
     }
-    function openAccountDialog() {
+    function openAccountDialog(accountToEdit) {
+      const isEditing = Boolean(accountToEdit && accountToEdit.id);
+      editingAccountId = isEditing ? accountToEdit.id : "";
       document.getElementById("accountForm").reset();
       document.getElementById("accountFormError").textContent = "";
-      document.getElementById("accountPasswordInput").type = "password";
-      document.getElementById("accountConfirmPasswordInput").type = "password";
-      renderAccountBusinessOptions();
+      const heading = document.getElementById("accountDialogHeading");
+      const saveBtn = document.getElementById("saveAccountButton");
+      const passwordFields = document.getElementById("accountPasswordFields");
+      const passwordInput = document.getElementById("accountPasswordInput");
+      const confirmInput = document.getElementById("accountConfirmPasswordInput");
+      passwordInput.type = "password";
+      confirmInput.type = "password";
+      if (passwordFields) passwordFields.hidden = isEditing;
+      passwordInput.required = !isEditing;
+      confirmInput.required = !isEditing;
+      if (heading) heading.textContent = isEditing ? "Edit staff account" : "Create staff account";
+      if (saveBtn) saveBtn.textContent = isEditing ? "Save changes" : "Create account";
+      if (isEditing) {
+        document.getElementById("accountNameInput").value = accountToEdit.name || "";
+        document.getElementById("accountUsernameInput").value = accountToEdit.username || "";
+        document.getElementById("accountEmailInput").value = accountToEdit.email || "";
+        document.getElementById("accountRoleSelect").value = accountToEdit.role === "Manager" ? "Manager" : "Staff";
+        renderAccountBusinessOptions(accountToEdit.businessIds || []);
+      } else {
+        renderAccountBusinessOptions();
+      }
       accountDialog.showModal();
     }
     document
@@ -8509,12 +8746,14 @@
         const error = document.getElementById("accountFormError");
         error.textContent = "";
         const accounts = getState().users || [];
+        const isEditing = Boolean(editingAccountId);
         if (!/^[^\s]{3,20}$/.test(username))
           error.textContent =
             "Username must be 3 to 20 characters with no spaces.";
         else if (
           accounts.some(function (account) {
             return (
+              account.id !== editingAccountId &&
               (account.username || "").toLowerCase() === username.toLowerCase()
             );
           }) ||
@@ -8525,13 +8764,16 @@
           error.textContent = "Enter a valid email address.";
         else if (
           accounts.some(function (account) {
-            return (account.email || "").toLowerCase() === email.toLowerCase();
+            return (
+              account.id !== editingAccountId &&
+              (account.email || "").toLowerCase() === email.toLowerCase()
+            );
           })
         )
           error.textContent = "That email address is already in use.";
-        else if (password.length < 8)
+        else if (!isEditing && password.length < 8)
           error.textContent = "Password must be at least 8 characters.";
-        else if (password !== confirm)
+        else if (!isEditing && password !== confirm)
           error.textContent = "Passwords do not match.";
         else if (!businesses.length)
           error.textContent =
@@ -8541,33 +8783,42 @@
           button.disabled = false;
           return;
         }
-        const result = await createStaffAccount({
-          username: username,
-          name: name,
-          email: email,
-          password: password,
-          role: document.getElementById("accountRoleSelect").value || "Staff",
-          businessIds: businesses,
-        });
+        const result = isEditing
+          ? await updateStaffAccount(editingAccountId, {
+              username: username,
+              name: name,
+              email: email,
+              role: document.getElementById("accountRoleSelect").value || "Staff",
+              businessIds: businesses,
+            })
+          : await createStaffAccount({
+              username: username,
+              name: name,
+              email: email,
+              password: password,
+              role: document.getElementById("accountRoleSelect").value || "Staff",
+              businessIds: businesses,
+            });
         if (!result.ok) {
           error.textContent = result.error;
           button.disabled = false;
           return;
         }
+        editingAccountId = "";
         button.disabled = false;
         accountDialog.close();
         renderAccounts();
-        notify("Staff account created.");
+        notify(isEditing ? "Staff account updated." : "Staff account created.");
       });
     document
       .getElementById("accountSearchInput")
       .addEventListener("input", renderAccounts);
     document
       .getElementById("createAccountButton")
-      .addEventListener("click", openAccountDialog);
+      .addEventListener("click", function () { openAccountDialog(); });
     document
       .getElementById("emptyCreateAccountButton")
-      .addEventListener("click", openAccountDialog);
+      .addEventListener("click", function () { openAccountDialog(); });
     document.getElementById("businessOwnerCreateForm")?.addEventListener("submit", async function (event) {
       event.preventDefault();
       const button = document.getElementById("businessOwnerCreateButton");
@@ -10019,6 +10270,90 @@
     initOwner();
     return;
   }
+  function syncAuthenticatedAccountState() {
+    const remoteUser = window.auth?.currentUser;
+    if (!window.townMartD1Ready || !remoteUser || !remoteUser.uid) return;
+    const state = getState();
+    const remoteBusinesses = Array.isArray(window.auth.businesses) ? window.auth.businesses : [];
+    remoteBusinesses.forEach(function (remoteBiz) {
+      if (!remoteBiz || !remoteBiz.id) return;
+      const existingBiz = state.businesses[remoteBiz.id];
+      if (existingBiz) {
+        if (remoteBiz.name) existingBiz.name = remoteBiz.name;
+        if (remoteBiz.accent !== undefined) existingBiz.accent = remoteBiz.accent;
+        if (remoteBiz.photo !== undefined) existingBiz.photo = remoteBiz.photo;
+        if (remoteBiz.preferences) existingBiz.preferences = remoteBiz.preferences;
+        if (Array.isArray(remoteBiz.categories) && remoteBiz.categories.length) {
+          existingBiz.categories = remoteBiz.categories;
+        }
+      } else {
+        state.businesses[remoteBiz.id] = {
+          id: remoteBiz.id,
+          name: remoteBiz.name || remoteBiz.id,
+          createdAt: remoteBiz.createdAt || new Date().toISOString(),
+          accent: remoteBiz.accent || "",
+          photo: remoteBiz.photo || "",
+          ownerUid: remoteBiz.ownerUid || "",
+          categories: remoteBiz.categories || [],
+          items: [],
+          sales: [],
+          stockMovements: [],
+          history: [],
+          requests: [],
+          preferences: remoteBiz.preferences || { compactCards: false, lowStockThreshold: 5 },
+        };
+      }
+    });
+    const session = getSession();
+    let localUser = state.users.find(function (entry) {
+      return entry.uid === remoteUser.uid;
+    });
+    if (!localUser && session?.userId) {
+      localUser = state.users.find(function (entry) {
+        return entry.id === session.userId;
+      });
+    }
+    const syncedBusinessIds = Array.isArray(remoteUser.businessIds)
+      ? remoteUser.businessIds.slice()
+      : [];
+    const syncedFields = {
+      uid: remoteUser.uid,
+      username: remoteUser.username || localUser?.username || "",
+      name: remoteUser.name || localUser?.name || "",
+      email: remoteUser.email || localUser?.email || "",
+      photo: remoteUser.photo !== undefined ? remoteUser.photo : (localUser?.photo || ""),
+      role: remoteUser.role || localUser?.role || "Staff",
+      active: remoteUser.active !== false,
+      businessIds: syncedBusinessIds,
+    };
+    if (localUser) {
+      Object.assign(localUser, syncedFields);
+    } else {
+      localUser = Object.assign({ id: remoteUser.uid }, syncedFields);
+      state.users.push(localUser);
+    }
+    if (remoteUser.name) {
+      const localProfile = readLocalAccountProfile(localUser);
+      if (localProfile.name && localProfile.name !== remoteUser.name) {
+        writeLocalAccountProfile(localUser, { name: remoteUser.name });
+      }
+    }
+    if (session && session.userId !== localUser.id) {
+      memorySession = { ...session, userId: localUser.id };
+      try { localStorage.setItem(sessionKey, JSON.stringify(memorySession)); } catch (e) {}
+    }
+    if (
+      localUser.role !== "Admin" &&
+      syncedBusinessIds.length &&
+      !syncedBusinessIds.includes(activeBusinessId())
+    ) {
+      memoryBusinessId = syncedBusinessIds[0];
+      try { localStorage.setItem("inventoryActiveBusiness", memoryBusinessId); } catch (e) {}
+    }
+    persistState();
+  }
+
+  syncAuthenticatedAccountState();
   const currentUser = protectRoute();
   if (document.body.classList.contains("login-body")) {
     initLogin();

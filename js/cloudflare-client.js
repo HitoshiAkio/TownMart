@@ -14,7 +14,7 @@ const businessFrom = (business) => ({
   preferences: business.preferences || { compactCards: false, lowStockThreshold: 5 },
 });
 
-const authFacade = { currentUser: null };
+const authFacade = { currentUser: null, businesses: [], activeBusinessId: "" };
 window.auth = authFacade;
 
 async function api(path, method = "GET", body, owner = false) {
@@ -42,11 +42,15 @@ async function restoreD1Session() {
     token = localStorage.getItem(TOKEN_KEY) || "";
     if (token) {
       const result = await api("/api/auth/me");
-      authFacade.currentUser = { ...userFrom(result.user), ...(result.profile || {}) };
+      authFacade.currentUser = { ...(result.profile || {}), ...userFrom(result.user) };
+      authFacade.businesses = (result.businesses || []).map(businessFrom);
+      authFacade.activeBusinessId = result.activeBusinessId || "";
     }
   } catch (error) {
     token = "";
     authFacade.currentUser = null;
+    authFacade.businesses = [];
+    authFacade.activeBusinessId = "";
     localStorage.removeItem(TOKEN_KEY);
   }
 }
@@ -60,7 +64,9 @@ window.signInWithEmailAndPassword = async function (_auth, username, password, r
   token = result.token;
   localStorage.setItem(TOKEN_KEY, token);
   const me = await api("/api/auth/me");
-  authFacade.currentUser = { ...userFrom(me.user), ...(me.profile || {}) };
+  authFacade.currentUser = { ...(me.profile || {}), ...userFrom(me.user) };
+  authFacade.businesses = (me.businesses || []).map(businessFrom);
+  authFacade.activeBusinessId = me.activeBusinessId || "";
   return authFacade.currentUser;
 };
 window.onAuthStateChanged = function (_auth, callback) {
@@ -89,16 +95,25 @@ window.findAuthAccountProfileByUsername = async function (username) {
 };
 window.saveAuthAccountProfile = async function () { return true; };
 window.updateAuthAccountProfile = async function (uid, updates) {
-  const profileUpdates = {};
-  if ("name" in updates) profileUpdates.name = updates.name;
-  if ("photo" in updates) profileUpdates.photo = updates.photo;
-  if (Object.keys(profileUpdates).length) await api("/api/profile", "PATCH", profileUpdates);
-  const accountUpdates = { ...updates };
-  delete accountUpdates.name;
-  delete accountUpdates.photo;
-  if (!Object.keys(accountUpdates).length) return true;
-  const result = await api("/api/users/" + encodeURIComponent(uid), "PATCH", accountUpdates);
-  return result.user || result.account || true;
+  const isSelf = !uid || String(uid) === String(authFacade.currentUser?.uid || "");
+  if (isSelf) {
+    const profileUpdates = {};
+    if ("name" in updates) profileUpdates.name = updates.name;
+    if ("photo" in updates) profileUpdates.photo = updates.photo;
+    if (Object.keys(profileUpdates).length) await api("/api/profile", "PATCH", profileUpdates);
+    const accountUpdates = { ...updates };
+    delete accountUpdates.name;
+    delete accountUpdates.photo;
+    if (!Object.keys(accountUpdates).length) return true;
+    const result = await api("/api/users/" + encodeURIComponent(uid), "PATCH", accountUpdates);
+    return userFrom(result.user || result.account) || true;
+  }
+  const result = await api("/api/users/" + encodeURIComponent(uid), "PATCH", updates);
+  return userFrom(result.user || result.account) || true;
+};
+window.updateManagedAccount = async function (uid, updates) {
+  const result = await api("/api/users/" + encodeURIComponent(uid), "PATCH", updates);
+  return userFrom(result.user || result.account) || true;
 };
 window.recordAuthAccountActivity = async function () { return true; };
 window.requestPasswordResetCode = async function (email) {

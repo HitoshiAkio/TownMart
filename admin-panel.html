@@ -7,10 +7,10 @@
     <link rel="icon" href="assets/townmart-favicon.png?v=townmart-logo-20261209" type="image/png" />
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Owner Panel</title>
-    <link rel="stylesheet" href="styles.css?v=townmart-logo-20261209" />
+    <link rel="stylesheet" href="styles.css?v=staff-edit-sync-20261210" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=townmart-logo-20261209"></script>
-    <script src="js/app.js?v=townmart-logo-20261209" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=staff-edit-sync-20261210"></script>
+    <script src="js/app.js?v=staff-edit-sync-20261210" defer></script>
   </head>
   <body class="app-body panel-body" data-page="panel">
     <div class="admin-shell">
@@ -602,35 +602,37 @@
               <option value="Manager">Manager</option>
             </select></label
           >
-          <label class="form-field" for="accountPasswordInput"
-            >Temporary password<input
-              id="accountPasswordInput"
-              name="password"
-              type="password"
-              minlength="8"
-              autocomplete="new-password"
-              required
-          /></label>
-          <label class="form-field" for="accountConfirmPasswordInput"
-            >Confirm password<input
-              id="accountConfirmPasswordInput"
-              name="confirmPassword"
-              type="password"
-              minlength="8"
-              autocomplete="new-password"
-              required
-          /></label>
-          <label class="password-toggle"
-            ><input id="accountShowPassword" type="checkbox" /> Show
-            password</label
-          >
-          <button
-            class="button button-soft"
-            id="generateAccountPassword"
-            type="button"
-          >
-            Generate password
-          </button>
+          <div id="accountPasswordFields" class="account-password-fields">
+            <label class="form-field" for="accountPasswordInput"
+              >Temporary password<input
+                id="accountPasswordInput"
+                name="password"
+                type="password"
+                minlength="8"
+                autocomplete="new-password"
+                required
+            /></label>
+            <label class="form-field" for="accountConfirmPasswordInput"
+              >Confirm password<input
+                id="accountConfirmPasswordInput"
+                name="confirmPassword"
+                type="password"
+                minlength="8"
+                autocomplete="new-password"
+                required
+            /></label>
+            <label class="password-toggle"
+              ><input id="accountShowPassword" type="checkbox" /> Show
+              password</label
+            >
+            <button
+              class="button button-soft"
+              id="generateAccountPassword"
+              type="button"
+            >
+              Generate password
+            </button>
+          </div>
           <fieldset class="business-assignment business-assignment-fieldset">
             <legend>Assign to businesses</legend>
             <div

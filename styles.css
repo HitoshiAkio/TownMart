@@ -1322,26 +1322,155 @@ select {
   display: grid;
   gap: 8px;
   margin: 4px 0;
-  padding: 10px;
+  padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 12px;
 }
 .business-assignment legend {
-  padding: 0 5px;
+  padding: 0 6px;
   color: #71695f;
   font-size: 11px;
+  font-weight: 600;
 }
 #accountBusinessOptions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
 }
 .business-check-option {
-  display: inline-flex;
+  position: relative;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  color: #514a42;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 14px 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: #fffaf4;
+  color: var(--ink);
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+.business-check-option input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.business-check-option:hover {
+  border-color: color-mix(in srgb, var(--option-accent, var(--brand-accent)) 60%, var(--line));
+  transform: translateY(-1px);
+}
+.business-check-option:focus-within {
+  outline: 2px solid var(--option-accent, var(--brand-accent));
+  outline-offset: 2px;
+}
+.business-check-option.is-selected {
+  border-color: var(--option-accent, var(--brand-accent));
+  background: color-mix(in srgb, var(--option-accent, var(--brand-accent)) 10%, #ffffff);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--option-accent, var(--brand-accent)) 18%, transparent);
+}
+.business-option-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: #fff;
+  color: transparent;
+  display: grid;
+  place-items: center;
   font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.business-check-option.is-selected .business-option-check {
+  background: var(--option-accent, var(--brand-accent));
+  border-color: var(--option-accent, var(--brand-accent));
+  color: #fff;
+}
+.business-option-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgb(28 51 83 / 12%);
+}
+.business-option-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.business-option-initials {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+.business-option-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html[data-theme="dark"] .business-assignment legend {
+  color: var(--muted);
+}
+html[data-theme="dark"] .business-check-option {
+  background: #273041;
+  border-color: #364154;
+  color: #eef2f7;
+}
+html[data-theme="dark"] .business-check-option.is-selected {
+  border-color: var(--option-accent, var(--brand-accent));
+  background: color-mix(in srgb, var(--option-accent, var(--brand-accent)) 18%, #1f2633);
+}
+html[data-theme="dark"] .business-option-check {
+  background: #1f2633;
+  border-color: #4a576d;
+}
+html[data-theme="dark"] .business-option-logo {
+  border-color: #364154;
+}
+html[data-theme="dark"] .business-option-name {
+  color: #f4f7fb;
+}
+.account-workspaces {
+  color: var(--brand-accent);
+  font-weight: 600;
+}
+.account-password-fields {
+  display: grid;
+  gap: 10px;
+}
+.account-password-fields[hidden] {
+  display: none;
 }
 .business-settings-list {
   display: grid;
