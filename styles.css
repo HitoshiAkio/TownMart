@@ -7769,6 +7769,7 @@ input[type="password"]::-ms-clear {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.request-status-badge.status-checked,
 .request-status-badge.status-approved {
   background: #dcfce7;
   color: #166534;
@@ -7791,6 +7792,7 @@ input[type="password"]::-ms-clear {
   margin-bottom: 14px;
   border: 1px solid transparent;
 }
+.staff-request-notification-banner.is-checked,
 .staff-request-notification-banner.is-approved {
   background: #dcfce7;
   color: #166534;

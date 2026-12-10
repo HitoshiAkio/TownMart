@@ -9168,8 +9168,8 @@
       toggleRequestHistoryBtn.textContent = showRequestHistory ? "Pending Reports" : "Report History";
       if (requestsSubtitle) {
         requestsSubtitle.textContent = showRequestHistory
-          ? "Viewing resolved (approved and denied) staff reports."
-          : "Click any report preview to view details, approve, or deny.";
+          ? "Viewing checked staff reports."
+          : "Click any report preview to view details and mark it as checked.";
       }
       renderRequests();
     });
@@ -9204,7 +9204,7 @@
         const p = requestEmpty.querySelector("p");
         if (h2) h2.textContent = showRequestHistory ? "No report history yet" : "No pending reports";
         if (p) p.textContent = showRequestHistory
-          ? "Approved and denied staff reports will appear here."
+          ? "Checked staff reports will appear here."
           : "Staff reports appear here in the order they were sent.";
       }
       matches.forEach(function (request) {
@@ -9236,9 +9236,17 @@
         snippet.textContent = fullText.length > 96 ? fullText.slice(0, 96) + "…" : fullText;
         previewWrap.append(header, snippet);
 
+        const statusVal = String(request.status || "pending").toLowerCase();
         const status = document.createElement("span");
-        status.className = "request-status-badge status-" + String(request.status || "pending").toLowerCase();
-        status.textContent = request.status === "pending" ? "Pending" : request.status;
+        status.className = "request-status-badge status-" + statusVal;
+        status.textContent =
+          statusVal === "checked"
+            ? "Checked"
+            : statusVal === "approved"
+              ? "Approved"
+              : statusVal === "denied"
+                ? "Denied"
+                : "Pending";
 
         const openRequestModal = function () {
           const dialog = document.createElement("dialog");
@@ -9271,40 +9279,32 @@
           const modalActions = document.createElement("div");
           modalActions.className = "dialog-actions";
           if (request.status === "pending") {
-            ["Approve", "Deny"].forEach(function (label) {
-              const action = document.createElement("button");
-              action.type = "button";
-              action.className = "button " + (label === "Approve" ? "button-primary" : "button-remove solid-remove");
-              action.textContent = label;
-              action.addEventListener("click", async function () {
-                const ok = await showConfirmModal({
-                  eyebrow: "STAFF REPORT",
-                  title: label + " report from " + request.name + "?",
-                  message: (request.type || "Report") + ": " + request.product,
-                  confirmLabel: label,
-                  danger: label === "Deny",
-                });
-                if (!ok) return;
-                action.disabled = true;
-                const nextStatus = label === "Approve" ? "approved" : "denied";
-                try {
-                  if (remoteRequests && typeof window.resolveRequestInFirestore === "function") {
-                    await window.resolveRequestInFirestore(activeBusinessId(), request.id, nextStatus);
-                  } else {
-                    request.status = nextStatus;
-                    request.resolvedAt = new Date().toISOString();
-                    write("townMartRequests", requests.map(function (item) { return item.id === request.id ? request : item; }));
-                    renderRequests();
-                  }
-                  dialog.close();
-                  notify(label === "Approve" ? "Report approved." : "Report denied.");
-                } catch (error) {
-                  action.disabled = false;
-                  notify(error.message || "Could not update the request. Refresh and try again.");
+            const checkBtn = document.createElement("button");
+            checkBtn.type = "button";
+            checkBtn.className = "button button-primary";
+            checkBtn.textContent = "✓ Check";
+            checkBtn.addEventListener("click", async function () {
+              if (checkBtn.disabled) return;
+              checkBtn.disabled = true;
+              checkBtn.textContent = "Checking…";
+              try {
+                if (remoteRequests && typeof window.resolveRequestInFirestore === "function") {
+                  await window.resolveRequestInFirestore(activeBusinessId(), request.id, "checked");
+                } else {
+                  request.status = "checked";
+                  request.resolvedAt = new Date().toISOString();
+                  write("townMartRequests", requests.map(function (item) { return item.id === request.id ? request : item; }));
+                  renderRequests();
                 }
-              });
-              modalActions.appendChild(action);
+                dialog.close();
+                notify("Report marked as checked.");
+              } catch (error) {
+                checkBtn.disabled = false;
+                checkBtn.textContent = "✓ Check";
+                notify(error.message || "Could not update the report. Refresh and try again.");
+              }
             });
+            modalActions.appendChild(checkBtn);
           }
           const done = document.createElement("button");
           done.className = "button button-soft";
@@ -9892,7 +9892,7 @@
       own.forEach(function (req) {
         const status = String(req.status || "pending").toLowerCase();
         const prev = seen[req.id];
-        if ((status === "approved" || status === "denied") && prev !== status) {
+        if ((status === "checked" || status === "approved" || status === "denied") && prev !== status) {
           newlyResolved.push(req);
         }
         seen[req.id] = status;
@@ -9902,12 +9902,13 @@
       const banner = document.getElementById("staffRequestNotificationBanner");
       if (newlyResolved.length) {
         const latest = newlyResolved[0];
-        const label = latest.status === "approved" ? "APPROVED" : "DENIED";
+        const latestStatus = String(latest.status || "").toLowerCase();
+        const label = latestStatus === "checked" ? "CHECKED" : latestStatus === "approved" ? "APPROVED" : "DENIED";
         const msg = "Report " + label + ": " + (latest.type || "Staff report") + " — " + (latest.product || "");
         notify(msg);
         if (banner) {
           banner.textContent = msg;
-          banner.className = "staff-request-notification-banner is-" + latest.status;
+          banner.className = "staff-request-notification-banner is-" + latestStatus;
           banner.hidden = false;
         }
       }
@@ -9933,7 +9934,14 @@
           const badge = document.createElement("span");
           const statusVal = String(req.status || "pending").toLowerCase();
           badge.className = "request-status-badge status-" + statusVal;
-          badge.textContent = statusVal === "approved" ? "Approved" : statusVal === "denied" ? "Denied" : "Pending";
+          badge.textContent =
+            statusVal === "checked"
+              ? "Checked"
+              : statusVal === "approved"
+                ? "Approved"
+                : statusVal === "denied"
+                  ? "Denied"
+                  : "Pending";
           row.append(copy, badge);
           listEl.appendChild(row);
         });

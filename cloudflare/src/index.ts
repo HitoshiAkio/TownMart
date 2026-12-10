@@ -1338,12 +1338,13 @@ async function resolveRequest(request: Request, env: Env, auth: Auth, requestId:
   const db = env.DB; const row = await db.prepare('SELECT * FROM requests WHERE id = ? AND business_id = ?').bind(requestId, auth.businessId).first<Row>();
   if (!row) return error('Report could not be found.', 404);
   const record = json<Row>(row.payload_json, {}); const body = await bodyOf(request); const status = String(body.status ?? '').toLowerCase();
-  if (!['approved', 'denied'].includes(status)) return error('Choose approve or deny.');
+  if (!['checked', 'approved', 'denied'].includes(status)) return error('Invalid report status.');
   if (record.status !== 'pending') return error('This report was already handled.');
   record.status = status; record.resolvedAt = now();
   const result = await db.prepare("UPDATE requests SET status = ?, payload_json = ? WHERE id = ? AND business_id = ? AND status = 'pending'").bind(status, JSON.stringify(record), requestId, auth.businessId).run();
   if (!result.meta.changes) return error('This report was already handled.', 409);
-  await addHistory(db, auth, status === 'approved' ? 'REQUEST_APPROVED' : 'REQUEST_DENIED', `${record.name} · ${record.type} · ${record.product}`);
+  const historyAction = status === 'checked' ? 'REPORT_CHECKED' : status === 'approved' ? 'REQUEST_APPROVED' : 'REQUEST_DENIED';
+  await addHistory(db, auth, historyAction, `${record.name} · ${record.type} · ${record.product}`);
   return response({ request: record });
 }
 
