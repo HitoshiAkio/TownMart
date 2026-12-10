@@ -166,6 +166,121 @@
     });
   }
 
+  function showPasswordConfirmModal(options) {
+    return new Promise(function (resolve) {
+      const opts = options || {};
+      const dialog = document.createElement("dialog");
+      dialog.className = "app-dialog townmart-confirm-modal";
+      const form = document.createElement("form");
+      form.className = "dialog-form";
+
+      const head = document.createElement("div");
+      head.className = "dialog-heading";
+      const titleWrap = document.createElement("div");
+      if (opts.eyebrow) {
+        const eyebrow = document.createElement("p");
+        eyebrow.className = "eyebrow";
+        eyebrow.textContent = opts.eyebrow;
+        titleWrap.appendChild(eyebrow);
+      }
+      const title = document.createElement("h2");
+      title.textContent = opts.title || "Confirm with password";
+      titleWrap.appendChild(title);
+      head.appendChild(titleWrap);
+      form.appendChild(head);
+
+      if (opts.message) {
+        const msg = document.createElement("p");
+        msg.className = "confirm-modal-message";
+        msg.textContent = opts.message;
+        form.appendChild(msg);
+      }
+
+      const field = document.createElement("label");
+      field.className = "form-field";
+      field.textContent = opts.passwordLabel || "Owner password";
+      const input = document.createElement("input");
+      input.type = "password";
+      input.autocomplete = "current-password";
+      input.placeholder = "Enter your account password";
+      input.required = true;
+      field.appendChild(input);
+      form.appendChild(field);
+
+      const toggleLabel = document.createElement("label");
+      toggleLabel.className = "password-toggle";
+      const toggleBox = document.createElement("input");
+      toggleBox.type = "checkbox";
+      toggleBox.addEventListener("change", function () {
+        input.type = toggleBox.checked ? "text" : "password";
+      });
+      toggleLabel.append(toggleBox, document.createTextNode(" Show password"));
+      form.appendChild(toggleLabel);
+
+      const errorEl = document.createElement("p");
+      errorEl.className = "form-message";
+      errorEl.setAttribute("role", "alert");
+      form.appendChild(errorEl);
+
+      const actions = document.createElement("div");
+      actions.className = "dialog-actions";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "button button-soft";
+      cancelBtn.textContent = opts.cancelLabel || "Cancel";
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "submit";
+      confirmBtn.className = "button " + (opts.danger === false ? "button-primary" : "button-danger");
+      confirmBtn.textContent = opts.confirmLabel || "Confirm";
+
+      let settled = false;
+      function finish(val) {
+        if (settled) return;
+        settled = true;
+        if (dialog.open) dialog.close();
+        dialog.remove();
+        resolve(val);
+      }
+
+      cancelBtn.addEventListener("click", function () { finish(null); });
+      dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(null); });
+      form.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        if (confirmBtn.disabled) return;
+        const pw = input.value;
+        errorEl.textContent = "";
+        if (!pw) {
+          errorEl.textContent = "Enter your password to continue.";
+          input.focus();
+          return;
+        }
+        if (typeof window.verifyOwnAccountPassword === "function" && window.townMartD1Ready) {
+          confirmBtn.disabled = true;
+          const prevLabel = confirmBtn.textContent;
+          confirmBtn.textContent = "Verifying…";
+          try {
+            await window.verifyOwnAccountPassword(pw);
+          } catch (err) {
+            errorEl.textContent = err?.message || "Incorrect password.";
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = prevLabel;
+            input.focus();
+            input.select();
+            return;
+          }
+        }
+        finish(pw);
+      });
+
+      actions.append(cancelBtn, confirmBtn);
+      form.appendChild(actions);
+      dialog.appendChild(form);
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      input.focus();
+    });
+  }
+
   function showProductReviewModal(product, isEdit) {
     return new Promise(function (resolve) {
       const dialog = document.createElement("dialog");
@@ -1991,7 +2106,7 @@
     return { ok: true, business: business };
   }
 
-  async function deleteBusiness(businessId) {
+  async function deleteBusiness(businessId, password) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.delete"))
       return { ok: false, error: "You don't have access to delete businesses." };
@@ -2005,7 +2120,7 @@
     if (typeof window.deleteBusinessFromFirestore !== "function")
       return { ok: false, error: "Cloudflare is unavailable. Reconnect before deleting this business." };
     try {
-      await window.deleteBusinessFromFirestore(businessId);
+      await window.deleteBusinessFromFirestore(businessId, password);
     } catch (error) {
       return { ok: false, error: error.message || "Could not delete this business." };
     }
@@ -2384,6 +2499,40 @@
     );
     persistState();
     return { ok: true, account: account };
+  }
+
+  async function deleteStaffAccount(accountId, password) {
+    const user = getCurrentUser();
+    if (!user || !can(user.role, "account.manage"))
+      return { ok: false, error: "You don't have access to delete accounts." };
+    const manageableRoles = user.role === "Admin" ? ["Owner", "Staff", "Manager"] : ["Staff", "Manager"];
+    const state = getState();
+    const account = state.users.find(function (entry) {
+      return entry.id === accountId && manageableRoles.includes(entry.role);
+    });
+    if (!account) return { ok: false, error: "Account could not be found." };
+    if (
+      user.role === "Owner" &&
+      (!(account.businessIds || []).length ||
+        !(account.businessIds || []).every(function (id) {
+          return (user.businessIds || []).includes(id);
+        }))
+    )
+      return { ok: false, error: "You can only delete staff assigned to your own businesses." };
+    const remoteId = account.uid || account.id;
+    if (remoteId && typeof window.deleteAuthAccount === "function" && window.townMartD1Ready) {
+      try {
+        await window.deleteAuthAccount(remoteId, password);
+      } catch (error) {
+        return { ok: false, error: error.message || "Could not delete this staff account." };
+      }
+    }
+    state.users = state.users.filter(function (entry) {
+      return entry.id !== account.id;
+    });
+    appendAction("ACCOUNT_DELETED", (account.username || account.email) + " · " + account.role, user);
+    persistState();
+    return { ok: true };
   }
 
   async function resetStaffPassword(accountId, password) {
@@ -8516,8 +8665,34 @@
           if (!result.ok) { notify(result.error); return; }
           notify("Password reset.");
         });
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "button button-danger button-sm account-delete-button";
+        deleteButton.textContent = "Delete";
+        deleteButton.addEventListener("click", async function () {
+          const password = await showPasswordConfirmModal({
+            eyebrow: "DELETE STAFF ACCOUNT",
+            title: "Permanently delete " + (account.name || account.username) + "?",
+            message: "This permanently removes @" + (account.username || "") + " (" + (account.email || "") + ") and revokes all workspace access. Enter your owner password to confirm.",
+            confirmLabel: "Delete account",
+            danger: true,
+          });
+          if (!password) return;
+          deleteButton.disabled = true;
+          const result = await deleteStaffAccount(account.id, password);
+          deleteButton.disabled = false;
+          if (!result.ok) {
+            notify(result.error);
+            return;
+          }
+          renderAccounts();
+          notify("Staff account deleted permanently.");
+        });
+        const bottomActions = document.createElement("div");
+        bottomActions.className = "account-card-actions-row";
         topActions.append(editButton, stateButton);
-        actionsWrap.append(topActions, resetButton);
+        bottomActions.append(resetButton, deleteButton);
+        actionsWrap.append(topActions, bottomActions);
         row.append(header, identity, actionsWrap);
         accountsList.appendChild(row);
       });
@@ -8684,16 +8859,16 @@
           removeBtn.className = "button button-remove button-sm";
           removeBtn.textContent = "Remove";
           removeBtn.addEventListener("click", async function () {
-            const confirmed = await showConfirmModal({
+            const password = await showPasswordConfirmModal({
               eyebrow: "REMOVE BUSINESS",
               title: "Remove “" + business.name + "”?",
-              message: "This permanently removes its products, stock, checkout history, sales reports, staff requests, and settings. This action cannot be undone.",
+              message: "This permanently removes its products, stock, checkout history, sales reports, staff requests, and settings. Enter your owner password to confirm.",
               confirmLabel: "Remove business",
               danger: true,
             });
-            if (!confirmed) return;
+            if (!password) return;
             removeBtn.disabled = true;
-            const result = await deleteBusiness(business.id);
+            const result = await deleteBusiness(business.id, password);
             removeBtn.disabled = false;
             if (!result.ok) {
               notify(result.error);
@@ -9104,18 +9279,18 @@
       if (!editingBusinessId || this.disabled) return;
       const business = getState().businesses[editingBusinessId];
       if (!business) return;
-      const ok = await showConfirmModal({
+      const password = await showPasswordConfirmModal({
         eyebrow: "DELETE BUSINESS",
         title: "Permanently delete “" + business.name + "”?",
-        message: "This permanently removes its products, stock, checkout and sales history, staff requests, preferences, and profile picture. This cannot be undone.",
+        message: "This permanently removes its products, stock, checkout and sales history, staff requests, preferences, and profile picture. Enter your owner password to confirm.",
         confirmLabel: "Delete business",
         danger: true,
       });
-      if (!ok) return;
+      if (!password) return;
       this.disabled = true;
       const saveButton = document.getElementById("saveBusinessButton");
       saveButton.disabled = true;
-      const result = await deleteBusiness(editingBusinessId);
+      const result = await deleteBusiness(editingBusinessId, password);
       this.disabled = false;
       saveButton.disabled = false;
       if (!result.ok) {
@@ -9875,18 +10050,18 @@
         const labels = { products: "product and stock movement", history: "history", reports: "sales and report", requests: "request", all: "all product, stock, history, sales, and request" };
         const label = labels[kind];
         if (!label) return;
-        const ok = await showConfirmModal({
+        const password = await showPasswordConfirmModal({
           eyebrow: kind === "all" ? "RESET BUSINESS DATA" : "CLEAR DATA",
           title: (kind === "all" ? "Reset all data for " : "Clear " + label + " data for ") + business.name + "?",
-          message: "This action permanently removes the selected records for " + business.name + " and cannot be undone.",
+          message: "This action permanently removes the selected records for " + business.name + " and cannot be undone. Enter your owner password to confirm.",
           confirmLabel: kind === "all" ? "Reset data" : "Clear data",
           danger: true,
         });
-        if (!ok) return;
+        if (!password) return;
         button.disabled = true;
         try {
           if (window.auth?.currentUser && typeof window.clearBusinessDataFromFirestore === "function") {
-            await window.clearBusinessDataFromFirestore(business.id, kind);
+            await window.clearBusinessDataFromFirestore(business.id, kind, password);
           }
           if (kind === "products" || kind === "all") { business.items = []; business.stockMovements = []; business.categories = []; }
           if (kind === "history" || kind === "all") business.history = [];

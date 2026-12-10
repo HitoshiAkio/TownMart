@@ -131,7 +131,12 @@ window.changeOwnAccountPassword = async function (currentPassword, newPassword) 
 window.resetAuthAccountPassword = async function (uid, password) {
   return api("/api/users/" + encodeURIComponent(uid) + "/password-reset", "POST", { password });
 };
-window.deleteAuthAccount = async function () { return false; };
+window.verifyOwnAccountPassword = async function (password) {
+  return api("/api/auth/verify-password", "POST", { password });
+};
+window.deleteAuthAccount = async function (uid, password) {
+  return api("/api/users/" + encodeURIComponent(uid), "DELETE", { password });
+};
 
 async function useBusiness(businessId) {
   if (!businessId) return;
@@ -152,8 +157,8 @@ window.saveBusinessToFirestore = async function (business) {
   } else await api("/api/businesses", "POST", business);
   return true;
 };
-window.deleteBusinessFromFirestore = async function (businessId) {
-  await api("/api/businesses/" + encodeURIComponent(businessId), "DELETE");
+window.deleteBusinessFromFirestore = async function (businessId, password) {
+  await api("/api/businesses/" + encodeURIComponent(businessId), "DELETE", password ? { password } : undefined);
   return true;
 };
 
@@ -275,10 +280,10 @@ window.resolveRequestInFirestore = async function (_businessId, requestId, statu
 window.saveHistoryToFirestore = async function (businessId, entry) {
   return api("/api/history", "POST", { ...entry, businessId });
 };
-window.clearBusinessDataFromFirestore = async function (businessId, kind) {
-  const collection = ({ inventory: "products", products: "products", sales: "sales", history: "history", requests: "requests" })[kind];
+window.clearBusinessDataFromFirestore = async function (businessId, kind, password) {
+  const collection = ({ inventory: "products", products: "products", sales: "sales", reports: "sales", history: "history", requests: "requests", all: "all" })[kind];
   if (!collection) throw new Error("Choose a supported collection to clear.");
-  return api("/api/businesses/" + encodeURIComponent(businessId) + "/data/" + collection, "DELETE");
+  return api("/api/businesses/" + encodeURIComponent(businessId) + "/data/" + collection, "DELETE", password ? { password } : undefined);
 };
 
 window.getProducts = window.loadProductsFromFirestore;

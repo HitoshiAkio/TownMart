@@ -276,6 +276,12 @@ async function userById(db: D1Database, userId: string): Promise<User | null> {
   const row = await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<Row>();
   return row ? mapUser(row) : null;
 }
+async function verifyActorPassword(db: D1Database, auth: Auth, password: string): Promise<boolean> {
+  if (!password) return false;
+  const row = await db.prepare('SELECT password_hash FROM users WHERE id = ?').bind(auth.user.id).first<{ password_hash: string }>();
+  if (!row || !row.password_hash) return false;
+  return verifyPassword(password, String(row.password_hash));
+}
 async function requireAuth(request: Request, env: Env): Promise<Auth | Response> {
   const token = tokenFrom(request);
   if (!token) return error('Sign in required.', 401);
@@ -556,11 +562,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return auth;
   }
 
+  if (method === 'POST' && path === '/api/auth/verify-password') {
+    const body = await bodyOf(request);
+    const password = String(body.password ?? '');
+    if (!(await verifyActorPassword(db, auth, password))) return error('Incorrect password.', 401);
+    return response({ ok: true });
+  }
   if (method === 'GET' && path === '/api/businesses') return response({ businesses: await visibleBusinesses(db, auth.user) });
   if (method === 'DELETE' && parts.length === 3 && parts[0] === 'api' && parts[1] === 'businesses') {
     const businessId = parts[2];
     if (!can(auth.user, 'business.delete')) return error("You don't have access to delete businesses.", 403);
     if (!(await ownsBusiness(db, auth, businessId))) return error('Business not found.', 404);
+    const body = await bodyOf(request);
+    const password = String(body.password ?? '');
+    if (!(await verifyActorPassword(db, auth, password))) return error('Incorrect password. Enter your account password to delete this business.', 401);
     const existing = await db.prepare('SELECT id FROM businesses WHERE id = ?').bind(businessId).first<Row>();
     if (!existing) return error('Business not found.', 404);
     const total = await db.prepare('SELECT COUNT(*) AS count FROM businesses').first<{ count: number }>();
@@ -695,6 +710,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (method === 'POST' && path === '/api/users') return createStaffUser(request, env, auth);
   if (parts[0] === 'api' && parts[1] === 'users' && parts.length === 3 && method === 'PATCH') return setUserActive(request, env, auth, parts[2]);
+  if (parts[0] === 'api' && parts[1] === 'users' && parts.length === 3 && method === 'DELETE') return deleteStaffUser(request, env, auth, parts[2]);
   if (parts[0] === 'api' && parts[1] === 'users' && parts[3] === 'password-reset' && method === 'POST') return resetUserPassword(request, env, auth, parts[2]);
 
   if (method === 'POST' && parts[0] === 'api' && parts[1] === 'products' && parts[2] === 'remove') return removeProducts(request, env, auth);
@@ -764,12 +780,33 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (method === 'DELETE' && parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'data') {
     const businessId = parts[2]; const kind = parts[4];
     if (!(await ownsBusiness(db, auth, businessId)) || !['Admin', 'Owner'].includes(auth.user.role)) return error('You do not have access to clear this business data.', 403);
-    if (kind === 'products') await db.prepare('DELETE FROM products WHERE business_id = ?').bind(businessId).run();
-    else if (kind === 'sales') await db.prepare('DELETE FROM sales WHERE business_id = ?').bind(businessId).run();
-    else if (kind === 'history') await db.prepare('DELETE FROM history WHERE business_id = ?').bind(businessId).run();
-    else if (kind === 'requests') await db.prepare('DELETE FROM requests WHERE business_id = ?').bind(businessId).run();
-    else return error('Choose a supported data collection.');
-    await addHistory(db, auth, 'DATA_CLEARED', kind, businessId);
+    const body = await bodyOf(request);
+    const password = String(body.password ?? '');
+    if (!(await verifyActorPassword(db, auth, password))) return error('Incorrect password. Enter your account password to continue.', 401);
+    if (kind === 'products') {
+      await db.batch([
+        db.prepare('DELETE FROM stock_batches WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM stock_movements WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM products WHERE business_id = ?').bind(businessId),
+      ]);
+    } else if (kind === 'sales' || kind === 'reports') {
+      await db.prepare('DELETE FROM sales WHERE business_id = ?').bind(businessId).run();
+    } else if (kind === 'history') {
+      await db.prepare('DELETE FROM history WHERE business_id = ?').bind(businessId).run();
+    } else if (kind === 'requests') {
+      await db.prepare('DELETE FROM requests WHERE business_id = ?').bind(businessId).run();
+    } else if (kind === 'all') {
+      await db.batch([
+        db.prepare('DELETE FROM stock_batches WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM stock_movements WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM products WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM sales WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM history WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM requests WHERE business_id = ?').bind(businessId),
+        db.prepare("UPDATE businesses SET categories_json = '[]' WHERE id = ?").bind(businessId),
+      ]);
+    } else return error('Choose a supported data collection.');
+    if (kind !== 'history' && kind !== 'all') await addHistory(db, auth, 'DATA_CLEARED', kind, businessId);
     return response({ ok: true });
   }
   if (method === 'GET' && path === '/api/reports') return buildReport(db, auth.businessId, url.searchParams.get('period') ?? 'week', Number(url.searchParams.get('offset') ?? 0));
@@ -996,6 +1033,32 @@ async function setUserActive(request: Request, env: Env, auth: Auth, idValue: st
   }
   const user = await userById(env.DB, idValue);
   return response({ account: user && publicUser(user), user: user && publicUser(user) });
+}
+async function deleteStaffUser(request: Request, env: Env, auth: Auth, idValue: string): Promise<Response> {
+  if (!can(auth.user, 'account.manage')) return error("You don't have access to delete accounts.", 403);
+  if (idValue === auth.user.id) return error('You cannot delete your own account.', 400);
+  const body = await bodyOf(request);
+  const password = String(body.password ?? '');
+  if (!(await verifyActorPassword(env.DB, auth, password))) {
+    return error('Incorrect password. Enter your account password to delete this staff account.', 401);
+  }
+  const row = await env.DB.prepare("SELECT * FROM users WHERE id = ? AND role <> 'Admin'").bind(idValue).first<Row>();
+  if (!row) return error('Account could not be found.', 404);
+  const target = mapUser(row);
+  if (auth.user.role === 'Owner') {
+    if (!['Staff', 'Manager'].includes(target.role)) return error('You can only delete staff accounts.', 403);
+    if (!target.businessIds.length || target.businessIds.some((businessId) => !auth.user.businessIds.includes(businessId))) {
+      return error('You can only delete staff assigned to your own businesses.', 403);
+    }
+  }
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(idValue),
+    env.DB.prepare('DELETE FROM user_profiles WHERE user_id = ?').bind(idValue),
+    env.DB.prepare('DELETE FROM password_reset_codes WHERE user_id = ?').bind(idValue),
+    env.DB.prepare('DELETE FROM users WHERE id = ?').bind(idValue),
+  ]);
+  await addHistory(env.DB, auth, 'ACCOUNT_DELETED', `${target.username} · ${target.role}`);
+  return response({ ok: true });
 }
 async function resetUserPassword(request: Request, env: Env, auth: Auth, idValue: string): Promise<Response> {
   if (!can(auth.user, 'account.manage')) return error("You don't have access to reset passwords.", 403);
