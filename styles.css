@@ -7935,6 +7935,10 @@ body.staff-body {
 .app-header .header-profile-brand {
   margin-right: auto;
 }
+.app-header .app-context-controls:empty,
+.admin-topbar .app-context-controls:empty {
+  display: none;
+}
 .app-header .app-context-controls,
 .admin-topbar .app-context-controls {
   flex: 0 0 auto;
@@ -7964,9 +7968,9 @@ body.staff-body {
   display: none;
 }
 .main-nav .nav-pill:not(.profile-pill) {
-  min-width: 112px;
+  min-width: 96px;
   height: 38px;
-  padding: 0 15px;
+  padding: 0 14px;
   border-radius: 11px;
   background: var(--brand-accent, #e77c1f) !important;
   border: 1px solid var(--brand-accent, #e77c1f) !important;
@@ -7974,6 +7978,9 @@ body.staff-body {
   font-weight: 600;
   font-size: 13px;
   flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
+  cursor: pointer;
   box-shadow: 0 3px 10px color-mix(in srgb, var(--brand-accent, #e77c1f) 24%, transparent);
 }
 .main-nav .nav-pill:not(.profile-pill):hover,

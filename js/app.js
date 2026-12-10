@@ -4168,31 +4168,6 @@
         el.classList.remove("page-leaving");
       });
     });
-    document.addEventListener("click", function (event) {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = event.target.closest("a[href]");
-      if (!link) return;
-      if (link.target && link.target !== "_self") return;
-      if (link.hasAttribute("download")) return;
-      const rawHref = link.getAttribute("href") || "";
-      if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("mailto:") || rawHref.startsWith("javascript:")) return;
-      let targetUrl;
-      try {
-        targetUrl = new URL(link.href, location.href);
-      } catch (e) {
-        return;
-      }
-      if (targetUrl.origin !== location.origin) return;
-      if (targetUrl.pathname === location.pathname && targetUrl.search === location.search) return;
-      const frame = document.querySelector(".app-frame, .admin-shell");
-      if (!frame) return;
-      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      event.preventDefault();
-      frame.classList.add("page-leaving");
-      window.setTimeout(function () {
-        location.href = targetUrl.href;
-      }, 150);
-    });
   }
 
   function addAppChrome(user) {
