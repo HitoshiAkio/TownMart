@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="styles.css?v=ui-polish-20261210" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/cloudflare-client.js?v=townmart-mobile-20261209"></script>
-    <script src="js/app.js?v=ui-polish-20261210" defer></script>
+    <script src="js/app.js?v=checkout-nav-sync-20261210" defer></script>
   </head>
   <body class="app-body staff-body" data-page="checkout">
     <div class="app-frame staff-frame">
@@ -24,7 +24,7 @@
           aria-label="Open profile settings"
           ><span class="profile-avatar" id="headerAvatar">A</span><span class="profile-business-copy"><strong id="headerProfileName">Account</strong><small id="headerBusinessName">Business</small></span></a
         >
-        <nav class="main-nav" aria-label="Staff navigation">
+        <nav class="main-nav" id="checkoutStaffNavigation" aria-label="Staff navigation" hidden>
           <a class="nav-pill" href="StaffDashboard.html">Dashboard</a>
           <a class="nav-pill" href="StaffRequest.html">Report</a>
           <a class="nav-pill active" href="checkout.html" aria-current="page">Checkout</a>
@@ -38,6 +38,25 @@
           <a class="nav-pill" href="products.html">On Display</a>
         </nav>
       </header>
+      <script>
+        (function () {
+          try {
+            var session = JSON.parse(localStorage.getItem("inventoryPrototypeSession") || "null");
+            var state = JSON.parse(localStorage.getItem("inventoryPrototypeData") || "null");
+            var user = session && state && Array.isArray(state.users)
+              ? state.users.find(function (u) { return u && u.id === session.userId; })
+              : null;
+            var isAdminOrOwner = !user || user.role === "Owner" || user.role === "Admin" || session.demoAccount === "adminTM";
+            var adminNav = document.getElementById("checkoutAdminNavigation");
+            var staffNav = document.getElementById("checkoutStaffNavigation");
+            if (adminNav) adminNav.hidden = !isAdminOrOwner;
+            if (staffNav) staffNav.hidden = isAdminOrOwner;
+          } catch (e) {
+            var adminNav = document.getElementById("checkoutAdminNavigation");
+            if (adminNav) adminNav.hidden = false;
+          }
+        })();
+      </script>
       <main class="checkout-page-content">
         <div class="checkout-page-heading">
           <div>

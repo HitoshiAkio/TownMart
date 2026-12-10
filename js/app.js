@@ -10438,9 +10438,22 @@
         return entry.id === session.userId;
       });
       if (!cachedUser) return;
+      const isAdminOrOwner = ["Admin", "Owner"].includes(cachedUser.role);
+      const checkoutAdminNav = document.getElementById("checkoutAdminNavigation");
+      if (checkoutAdminNav) {
+        checkoutAdminNav.hidden = !isAdminOrOwner;
+        const staffNav = document.getElementById("checkoutStaffNavigation") || checkoutAdminNav.previousElementSibling;
+        if (staffNav) staffNav.hidden = isAdminOrOwner;
+      }
+      const staffRequestLink = document.getElementById("productsStaffRequestNavLink");
+      if (staffRequestLink) staffRequestLink.hidden = isAdminOrOwner;
+      const staffSettingsLink = document.getElementById("productsStaffSettingsNavLink");
+      if (staffSettingsLink) staffSettingsLink.hidden = isAdminOrOwner;
+      const teamLink = document.getElementById("teamPanelLink");
+      if (teamLink) teamLink.hidden = cachedUser.role !== "Admin";
       syncBusinessBranding();
       const businessIds = cachedUser.businessIds || ["townmart"];
-      if (!["Admin", "Owner"].includes(cachedUser.role) && businessIds.length <= 1) return;
+      if (!isAdminOrOwner && businessIds.length <= 1) return;
       headers.forEach(function (header) {
         if (header.querySelector(".app-context-controls")) return;
         const controls = document.createElement("div");
