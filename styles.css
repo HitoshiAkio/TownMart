@@ -4991,7 +4991,7 @@ html[data-theme="dark"] .product-row { background:#302e2b; color:#f2eee8; border
   border: 4px solid var(--brand-accent, #e77c1f);
   border-radius: 18px;
   background: #f4f0e8;
-  box-shadow: 0 0 0 2px #ffd29b, 0 18px 55px rgb(72 43 20 / 26%);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent, #e77c1f) 30%, white), 0 18px 55px rgb(72 43 20 / 26%);
 }
 .app-body[data-page="inventory"] .app-frame::before {
   background: #fff8ee;
@@ -9993,6 +9993,11 @@ tr.is-defect-row td {
 }
 :root[data-theme="dark"] .forgot-step-pill {
   color: #ffb870;
+}
+
+.app-body[data-page="checkout"] .app-frame {
+  border: 4px solid var(--brand-accent, #e77c1f) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent, #e77c1f) 30%, white), 0 18px 55px rgb(38 53 76 / 16%) !important;
 }
 
 /* Hide scrollbars cleanly across pages and modals while keeping scrolling enabled */
