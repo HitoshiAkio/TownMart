@@ -683,8 +683,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (method === 'GET' && path === '/api/requests') return response({ requests: await rowPayloads(db, 'requests', auth.businessId, 'ORDER BY created_at DESC') });
   if (method === 'GET' && path === '/api/users') {
     if (!can(auth.user, 'account.manage')) return error("You don't have access to manage accounts.", 403);
-    const rows = await db.prepare("SELECT * FROM users WHERE role <> 'Admin' ORDER BY name COLLATE NOCASE").all<Row>();
-    const users = (rows.results ?? []).map(mapUser).filter((user) => auth.user.role === 'Admin' || user.businessIds.some((businessId) => auth.user.businessIds.includes(businessId))).map(publicUser);
+    const rows = await db.prepare("SELECT u.*, p.profile_json FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id WHERE u.role <> 'Admin' ORDER BY u.name COLLATE NOCASE").all<Row>();
+    const users = (rows.results ?? [])
+      .map((row) => {
+        const mapped = mapUser(row);
+        const profile = json<{ photo?: string }>(row.profile_json, {});
+        return { ...publicUser(mapped), photo: String(profile?.photo ?? '') };
+      })
+      .filter((user) => auth.user.role === 'Admin' || user.businessIds.some((businessId) => auth.user.businessIds.includes(businessId)));
     return response({ users, accounts: users });
   }
   if (method === 'POST' && path === '/api/users') return createStaffUser(request, env, auth);

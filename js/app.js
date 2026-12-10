@@ -8400,46 +8400,75 @@
       }
       visible.forEach(function (account) {
         const row = document.createElement("article");
-        row.className = "account-row";
+        row.className = "account-row" + (account.active === false ? " is-disabled-account" : "");
+
+        const header = document.createElement("div");
+        header.className = "account-card-header";
         const avatar = document.createElement("span");
         avatar.className = "account-row-avatar";
-        avatar.textContent = initials(account.name);
+        setAvatar(avatar, { name: account.name || account.username || "Staff", photo: account.photo || "" });
+        const titleWrap = document.createElement("div");
+        titleWrap.className = "account-card-title";
+        const name = document.createElement("strong");
+        name.className = "account-card-name";
+        name.textContent = account.name || account.username || "Staff Member";
+        const badgesRow = document.createElement("div");
+        badgesRow.className = "account-card-badges";
+        const role = document.createElement("span");
+        role.className = "account-role";
+        role.textContent = account.role || "Staff";
+        badgesRow.appendChild(role);
+        if (account.active === false) {
+          const disabledPill = document.createElement("span");
+          disabledPill.className = "account-role is-disabled";
+          disabledPill.textContent = "Disabled";
+          badgesRow.appendChild(disabledPill);
+        }
+        titleWrap.append(name, badgesRow);
+        header.append(avatar, titleWrap);
+
         const identity = document.createElement("div");
         identity.className = "account-identity";
-        const name = document.createElement("strong");
-        name.textContent = account.name;
-        const email = document.createElement("small");
-        email.textContent = account.email;
-        const username = document.createElement("small");
+        const email = document.createElement("div");
+        email.className = "account-meta-line";
+        email.textContent = account.email || "No email";
+        const username = document.createElement("div");
+        username.className = "account-meta-line is-username";
         username.textContent = "@" + (account.username || "");
-        const created = document.createElement("small");
-        created.textContent = "Added " + (account.createdAt ? formatDateManila(account.createdAt) : "date unavailable");
         const assignedNames = (account.businessIds || [])
           .map(function (id) {
             return getState().businesses[id]?.name || id;
           })
           .filter(Boolean);
+        const created = document.createElement("div");
+        created.className = "account-meta-line is-date";
+        created.textContent = "Added " + (account.createdAt ? formatDateManila(account.createdAt) : "date unavailable");
         if (assignedNames.length) {
-          const workspaces = document.createElement("small");
-          workspaces.className = "account-workspaces";
+          const workspaces = document.createElement("div");
+          workspaces.className = "account-meta-line account-workspaces";
           workspaces.textContent = "Workspaces: " + assignedNames.join(", ");
-          identity.append(name, email, username, workspaces, created);
+          identity.append(email, username, workspaces, created);
         } else {
-          identity.append(name, email, username, created);
+          identity.append(email, username, created);
         }
-        const role = document.createElement("span");
-        role.className = "account-role";
-        role.textContent = account.role;
+
+        const actionsWrap = document.createElement("div");
+        actionsWrap.className = "account-card-actions";
+        const topActions = document.createElement("div");
+        topActions.className = "account-card-actions-row";
+
         const editButton = document.createElement("button");
         editButton.type = "button";
-        editButton.className = "button button-soft account-edit-button";
+        editButton.className = "button button-primary button-sm account-edit-button";
         editButton.textContent = "Edit";
         editButton.addEventListener("click", function () {
           openAccountDialog(account);
         });
         const stateButton = document.createElement("button");
         stateButton.type = "button";
-        stateButton.className = "button button-soft account-state-button";
+        stateButton.className =
+          "button button-sm account-state-button " +
+          (account.active === false ? "button-soft" : "button-remove");
         stateButton.textContent =
           account.active === false ? "Enable" : "Disable";
         stateButton.addEventListener("click", async function () {
@@ -8468,7 +8497,7 @@
         });
         const resetButton = document.createElement("button");
         resetButton.type = "button";
-        resetButton.className = "button button-soft";
+        resetButton.className = "button button-soft button-sm account-reset-button";
         resetButton.textContent = account.uid && typeof window.sendAccountPasswordReset === "function" && !window.townMartD1Ready ? "Send reset email" : "Reset password";
         resetButton.addEventListener("click", async function () {
           if (account.uid && typeof window.sendAccountPasswordReset === "function" && !window.townMartD1Ready) {
@@ -8487,7 +8516,9 @@
           if (!result.ok) { notify(result.error); return; }
           notify("Password reset.");
         });
-        row.append(avatar, identity, role, editButton, stateButton, resetButton);
+        topActions.append(editButton, stateButton);
+        actionsWrap.append(topActions, resetButton);
+        row.append(header, identity, actionsWrap);
         accountsList.appendChild(row);
       });
     }

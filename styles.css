@@ -10008,6 +10008,162 @@ tr.is-defect-row td {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent, #e77c1f) 30%, white), 0 18px 55px rgb(38 53 76 / 16%) !important;
 }
 
+/* Staff Account Cards (Owner Panel -> Settings -> Staff Accounts) */
+.account-list {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)) !important;
+  gap: 16px !important;
+}
+.account-row {
+  max-width: none !important;
+  width: 100% !important;
+  min-height: 260px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 14px !important;
+  padding: 20px 18px 18px !important;
+  border: 1.5px solid color-mix(in srgb, var(--brand-accent, #e77c1f) 42%, white) !important;
+  border-top: 4px solid var(--brand-accent, #e77c1f) !important;
+  border-radius: 20px !important;
+  background: #ffffff !important;
+  box-shadow: 0 8px 24px rgb(28 51 83 / 7%) !important;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.account-row:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-accent, #e77c1f) !important;
+  box-shadow: 0 14px 30px rgb(28 51 83 / 11%) !important;
+}
+.account-card-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.account-row-avatar {
+  width: 68px !important;
+  height: 68px !important;
+  flex: 0 0 68px !important;
+  border-radius: 50% !important;
+  overflow: hidden !important;
+  display: grid !important;
+  place-items: center !important;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 14%, #ffffff) !important;
+  border: 2.5px solid color-mix(in srgb, var(--brand-accent, #e77c1f) 45%, #ffffff) !important;
+  color: var(--brand-accent, #e77c1f) !important;
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 4px 12px rgb(28 51 83 / 10%);
+}
+.account-card-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.account-card-name {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: var(--ink) !important;
+  line-height: 1.25;
+  word-break: break-word;
+}
+.account-card-badges {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.account-card-badges .account-role {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 14%, #ffffff);
+  color: var(--brand-accent, #e77c1f);
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #e77c1f) 32%, #ffffff);
+}
+.account-card-badges .account-role.is-disabled {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.account-row .account-identity {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 5px !important;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  text-align: left !important;
+}
+.account-meta-line {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink);
+  word-break: break-word;
+}
+.account-meta-line.is-username {
+  color: var(--muted);
+  font-weight: 600;
+}
+.account-meta-line.account-workspaces {
+  color: var(--brand-accent, #e77c1f);
+  font-weight: 600;
+}
+.account-meta-line.is-date {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.account-card-actions {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.account-card-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+.account-card-actions .button {
+  width: 100%;
+  min-height: 36px;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+:root[data-theme="dark"] .account-row {
+  background: #1f2633 !important;
+  border-color: color-mix(in srgb, var(--brand-accent, #e77c1f) 48%, #323c4e) !important;
+  border-top-color: var(--brand-accent, #e77c1f) !important;
+}
+:root[data-theme="dark"] .account-card-name {
+  color: #f4f7fb !important;
+}
+:root[data-theme="dark"] .account-row .account-identity {
+  background: #273041;
+  border-color: #364154;
+}
+:root[data-theme="dark"] .account-meta-line {
+  color: #e6ecf5;
+}
+:root[data-theme="dark"] .account-meta-line.is-username,
+:root[data-theme="dark"] .account-meta-line.is-date {
+  color: #9aa7bc;
+}
+
 /* Hide scrollbars cleanly across pages and modals while keeping scrolling enabled */
 html,
 body,
