@@ -7675,7 +7675,7 @@
     function syncSpecialPreviews() {
       const cat = categoryInput ? categoryInput.value : "";
       const isEgg = Boolean(eggOptionsWrap && !eggOptionsWrap.hidden && isEggCheck && isEggCheck.checked);
-      const isPowder = Boolean(!isEgg && (isPowderCategory(cat) || (isMeasuredCheck && isMeasuredCheck.checked)));
+      const isPowder = Boolean(!isEgg && ((isMenuBusiness() && isPowderCategory(cat)) || (isMeasuredCheck && isMeasuredCheck.checked)));
       if (powderOptionsWrap) powderOptionsWrap.hidden = !isPowder;
       if (unitAmountInput) unitAmountInput.required = isPowder;
       if (eggDetailsWrap) eggDetailsWrap.hidden = !isEgg;
@@ -7929,8 +7929,9 @@
       syncExpiryForCategory(cat, expiryField, expiryInput, noExpiryNote);
       const showEgg = isDairyOrEggCategory(cat);
       const isCatPowder = !showEgg && isPowderCategory(cat);
-      if (scaleToggleWrap) scaleToggleWrap.hidden = showEgg || isCatPowder;
-      if (isMeasuredCheck && isCatPowder) isMeasuredCheck.checked = true;
+      const forcePowder = isCatPowder && isMenuBusiness();
+      if (scaleToggleWrap) scaleToggleWrap.hidden = showEgg || forcePowder;
+      if (isMeasuredCheck && forcePowder) isMeasuredCheck.checked = true;
       if (isCatPowder && measurementUnitInput && !editingProductId) {
         if (isLiquidCategory(cat) && measurementUnitInput.value === "g") {
           measurementUnitInput.value = "ml";
@@ -7938,7 +7939,7 @@
           measurementUnitInput.value = "g";
         }
       }
-      const showPowder = !showEgg && (isCatPowder || Boolean(isMeasuredCheck && isMeasuredCheck.checked));
+      const showPowder = !showEgg && (forcePowder || Boolean(isMeasuredCheck && isMeasuredCheck.checked));
       if (eggOptionsWrap) eggOptionsWrap.hidden = !showEgg;
       if (isEggCheck) {
         if (!showEgg) isEggCheck.checked = false;
@@ -8132,7 +8133,7 @@
       const lowStockVal = lowStockInput ? Number(lowStockInput.value) : 5;
       const isEggProduct = Boolean(eggOptionsWrap && !eggOptionsWrap.hidden && isEggCheck && isEggCheck.checked);
       const eggsPerTrayVal = isEggProduct ? Math.max(1, Math.min(1000, Math.floor(Number(eggsPerTrayInput?.value || 30)))) : 0;
-      const isPowderProduct = !isEggProduct && Boolean(powderOptionsWrap && !powderOptionsWrap.hidden && (isPowderCategory(categoryVal) || (isMeasuredCheck && isMeasuredCheck.checked)));
+      const isPowderProduct = !isEggProduct && Boolean(powderOptionsWrap && !powderOptionsWrap.hidden && ((isMenuBusiness() && isPowderCategory(categoryVal)) || (isMeasuredCheck && isMeasuredCheck.checked)));
       const unitAmountVal = isPowderProduct ? Number(unitAmountInput?.value || 0) : 0;
       const scaleUnitVal = isPowderProduct && measurementUnitInput ? measurementUnitInput.value : "";
       const rawDedVal = isPowderProduct && Number(checkoutDeductionInput?.value || 0) > 0 ? Number(checkoutDeductionInput.value) : 0;
