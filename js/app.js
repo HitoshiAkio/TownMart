@@ -49,6 +49,15 @@
       "Coffee & Tea": ["Instant Coffee 3-in-1", "Ground Coffee", "Green Tea Bags", "Iced Tea Powder", "Chocolate Drink"],
       "Juices & Sodas": ["Orange Juice", "Apple Juice", "Cola Soft Drink", "Lemon-Lime Soda", "Energy Drink"],
     },
+    "Coffee & Powders": {
+      "Coffee Powder": [],
+      "Matcha Powder": [],
+      "Cocoa & Chocolate Powder": [],
+      "Milk & Creamer Powder": [],
+      "Tea & Chai Powder": [],
+      "Flavoring Powder": [],
+      "Other Powder": [],
+    },
     "Condiments & Sauces": {
       "Cooking Sauces": ["Soy Sauce", "White Vinegar", "Cane Vinegar", "Fish Sauce (Patis)", "Oyster Sauce", "Worcestershire Sauce"],
       "Table Condiments": ["Tomato Ketchup", "Banana Ketchup", "Mayonnaise", "Hot Sauce", "Mustard", "Spaghetti Sauce", "Tomato Sauce"],
@@ -81,10 +90,351 @@
       "General Merchandise": ["AA Batteries", "LED Light Bulb", "Packaging Tape", "Plastic Cups", "Paper Plates", "Miscellaneous Item"],
     },
   };
+  const MENU_INVENTORY_CATEGORY_CATALOG = {
+    "Coffee & Powders": {
+      "Coffee Beans & Grounds": [],
+      "Matcha & Tea Powder": [],
+      "Cocoa & Chocolate Powder": [],
+      "Milk & Creamer Powder": [],
+      "Flavoring Powder": [],
+    },
+    "Liquids & Milk": {
+      "Fresh Milk": [],
+      "Oat / Soy / Almond Milk": [],
+      "Condensed / Evap Milk": [],
+      "Heavy Cream & Whipping": [],
+      "Fruit Puree & Juice": [],
+      "Water & Ice": [],
+    },
+    "Syrups & Sauces": {
+      "Coffee Syrups": [],
+      "Chocolate & Caramel Sauce": [],
+      "Sweeteners & Sugar Syrup": [],
+      "Cooking & Savory Sauces": [],
+    },
+    "Dairy & Eggs": {
+      "Eggs": [],
+      "Butter & Cheese": [],
+      "Yogurt & Cream": [],
+    },
+    "Fresh Produce & Meats": {
+      "Fruits & Garnishes": [],
+      "Vegetables": [],
+      "Meats & Poultry": [],
+    },
+    "Bakery & Dry Goods": {
+      "Bread & Pastries": [],
+      "Pasta, Rice & Noodles": [],
+      "Flour, Sugar & Dry Baking": [],
+      "Toppings & Pearls": [],
+    },
+    "Soft Drinks & Bottled": {
+      "Sodas & Soft Drinks": [],
+      "Bottled Water & Tea": [],
+      "Ready-to-Drink": [],
+    },
+    "Packaging & Cups": {
+      "Cups & Lids": [],
+      "Straws & Sleeves": [],
+      "Takeout Boxes & Bags": [],
+    },
+    "Other": {
+      "Miscellaneous Ingredient": [],
+    },
+  };
   const PRODUCT_CATEGORIES = Object.keys(PRODUCT_CATEGORY_CATALOG);
 
   function isOtherCategory(category) {
     return String(category || "").trim().toLowerCase() === "other";
+  }
+  function isDairyOrEggCategory(category) {
+    const c = String(category || "").trim().toLowerCase();
+    return c.includes("egg") || c.includes("dairy");
+  }
+  function isLiquidCategory(category) {
+    const c = String(category || "").trim().toLowerCase();
+    return c.includes("liquid") || c.includes("milk") || c.includes("syrup") || c.includes("sauce") || c.includes("juice") || c.includes("oil") || c.includes("cream");
+  }
+  function isPowderCategory(category) {
+    const c = String(category || "").trim().toLowerCase();
+    return c.includes("powder") || c.includes("coffee") || isLiquidCategory(category);
+  }
+  const DAMAGE_RECOMMENDED_ACTIONS = {
+    "Broken": { recommended: "Dispose or return", defaultAction: "Dispose" },
+    "Expired": { recommended: "Dispose", defaultAction: "Dispose" },
+    "Defective": { recommended: "Repair or return", defaultAction: "Return" },
+    "Scratched": { recommended: "Discount or repair", defaultAction: "Discount" },
+    "Missing parts": { recommended: "Repair or return", defaultAction: "Return" },
+    "Packaging damage": { recommended: "Repackage or discount", defaultAction: "Repackage" },
+    "Water damage": { recommended: "Inspect or dispose", defaultAction: "Inspect" },
+  };
+  function getPowderCheckoutAmount(item) {
+    if (item && Number(item.checkoutDeduction) > 0) return Number(item.checkoutDeduction);
+    const prefs = read(keys.preferences, {});
+    const val = Number(prefs.powderCheckoutAmount);
+    return Number.isFinite(val) && val > 0 ? val : 5;
+  }
+  function formatDecimal(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "0";
+    return String(Math.round(n * 1000) / 1000);
+  }
+  function getEggCounts(item) {
+    const perTray = Math.max(1, Number(item.eggsPerTray || 30));
+    const trays = Math.max(0, Number(item.quantity || 0));
+    const displayTrays = checkoutAvailableQuantity(item);
+    const totalEggs = item.totalEggs != null ? Math.max(0, Number(item.totalEggs)) : trays * perTray;
+    const displayEggs = item.displayEggs != null ? Math.min(totalEggs, Math.max(0, Number(item.displayEggs))) : displayTrays * perTray;
+    return { perTray, trays, displayTrays, totalEggs, displayEggs };
+  }
+  function getEggPriceCents(item) {
+    if (Number(item?.eggPriceCents || 0) > 0) return Number(item.eggPriceCents);
+    if (Number(item?.eggPrice || 0) > 0) return Math.max(1, Math.round(Number(item.eggPrice) * 100));
+    const baseCents = Number.isInteger(item?.priceCents) ? item.priceCents : Math.round(Number(item?.price || 0) * 100);
+    const perTray = Math.max(1, Number(item?.eggsPerTray || 30));
+    return Math.max(1, Math.round(baseCents / perTray));
+  }
+  function getPowderStats(item, forDisplay) {
+    const unit = String(item.measurementUnit || "g");
+    const unitAmount = Math.max(0.01, Number(item.unitAmount || 0));
+    const stocks = forDisplay ? checkoutAvailableQuantity(item) : Math.max(0, Number(item.quantity || 0));
+    const openRemRaw = item.remainingInOpenUnit != null ? Number(item.remainingInOpenUnit) : (stocks > 0 ? unitAmount : 0);
+    const openRemaining = stocks > 0 ? (openRemRaw > 0 ? Math.min(unitAmount, openRemRaw) : unitAmount) : 0;
+    const totalRemaining = stocks > 0 ? Math.round(((stocks - 1) * unitAmount + openRemaining) * 1000) / 1000 : 0;
+    const serving = getPowderCheckoutAmount(item);
+    return { unit, unitAmount, stocks, openRemaining, totalRemaining, serving };
+  }
+  function buildSpecialStockBadgeText(item, forDisplay) {
+    if (item.isEggProduct) {
+      const e = getEggCounts(item);
+      const eggs = forDisplay ? e.displayEggs : e.totalEggs;
+      const trays = forDisplay ? e.displayTrays : e.trays;
+      return "🥚 " + eggs + " eggs (" + trays + (trays === 1 ? " tray" : " trays") + " · " + e.perTray + "/tray)";
+    }
+    if (item.isPowderProduct && Number(item.unitAmount || 0) > 0) {
+      const p = getPowderStats(item, forDisplay);
+      return "⚖ " + formatDecimal(p.openRemaining) + "/" + formatDecimal(p.unitAmount) + p.unit + " open · −" + formatDecimal(p.serving) + p.unit + "/use";
+    }
+    return "";
+  }
+  function buildSetAsideBadgeText(item) {
+    const parts = [];
+    if (Number(item.setAsideEggs || 0) > 0) parts.push(item.setAsideEggs + " eggs set aside");
+    if (Number(item.setAsideAmount || 0) > 0) parts.push(formatDecimal(item.setAsideAmount) + (item.measurementUnit || "g") + " set aside");
+    if (Number(item.setAsideQuantity || 0) > 0) parts.push(item.setAsideQuantity + " stock set aside");
+    return parts.join(" · ");
+  }
+
+  function normalizeBusinessType(value) {
+    const raw = String(value || "").trim().toLowerCase();
+    if (raw === "coffee shop" || raw === "coffee_shop" || raw === "coffee" || raw === "cafe") return "Coffee Shop";
+    if (raw === "foods" || raw === "food" || raw === "restaurant") return "Foods";
+    return "Store";
+  }
+  function getBusinessType(business) {
+    const biz = business || getActiveBusiness();
+    return normalizeBusinessType(biz?.businessType || biz?.preferences?.businessType);
+  }
+  function isMenuBusiness(business) {
+    const t = getBusinessType(business);
+    return t === "Coffee Shop" || t === "Foods";
+  }
+  function getDefaultMenuCategories(businessType) {
+    const t = normalizeBusinessType(businessType);
+    if (t === "Coffee Shop") {
+      return [
+        { name: "Meal", needsIngredients: true },
+        { name: "Snacks", needsIngredients: true },
+        { name: "Soft Drinks", needsIngredients: false },
+        { name: "Coffee", needsIngredients: true },
+        { name: "Beverages", needsIngredients: true },
+      ];
+    }
+    if (t === "Foods") {
+      return [
+        { name: "Meal", needsIngredients: true },
+        { name: "Snacks", needsIngredients: true },
+        { name: "Soft Drinks", needsIngredients: false },
+        { name: "Beverages", needsIngredients: true },
+        { name: "Desserts", needsIngredients: true },
+      ];
+    }
+    return [];
+  }
+  function getMenuCategoriesForBusiness(business) {
+    const biz = business || getActiveBusiness();
+    const defaults = getDefaultMenuCategories(getBusinessType(biz));
+    const custom = Array.isArray(biz?.preferences?.menuCategories) ? biz.preferences.menuCategories : [];
+    const seen = new Set();
+    const result = [];
+    defaults.concat(custom).forEach(function (entry) {
+      const name = String(entry?.name || "").trim();
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      result.push({ name: name, needsIngredients: entry.needsIngredients !== false });
+    });
+    return result;
+  }
+  async function saveMenuCategoryForBusiness(name, needsIngredients) {
+    const clean = String(name || "").trim().slice(0, 40);
+    if (!clean) return { ok: false, error: "Enter a category name." };
+    const biz = getActiveBusiness();
+    if (!biz) return { ok: false, error: "No active business." };
+    const existing = getMenuCategoriesForBusiness(biz);
+    if (existing.some(function (c) { return c.name.toLowerCase() === clean.toLowerCase(); })) {
+      return { ok: false, error: "That category already exists." };
+    }
+    const custom = Array.isArray(biz.preferences?.menuCategories) ? biz.preferences.menuCategories.slice() : [];
+    const entry = { name: clean, needsIngredients: needsIngredients !== false };
+    custom.push(entry);
+    biz.preferences = { ...(biz.preferences || {}), menuCategories: custom };
+    persistState();
+    if (typeof window.saveBusinessPreferencesToFirestore === "function" && window.auth?.currentUser) {
+      try { await window.saveBusinessPreferencesToFirestore(biz.id, { menuCategories: custom }); } catch (e) { console.warn(e); }
+    }
+    return { ok: true, category: entry };
+  }
+  const SCALE_UNITS_LOWER = ["g", "kg", "oz", "ml", "l", "cup", "tbsp", "tsp", "shot", "pump"];
+  function convertMeasurementUnit(amount, fromUnit, toUnit) {
+    const f = String(fromUnit || "").trim().toLowerCase();
+    const t = String(toUnit || "").trim().toLowerCase();
+    if (!f || !t || f === t) return amount;
+    const massMap = { g: 1, kg: 1000, oz: 28.3495, cup: 120, tbsp: 15, tsp: 5, shot: 18, pump: 10 };
+    const volMap = { ml: 1, l: 1000, oz: 29.5735, cup: 240, tbsp: 15, tsp: 5, shot: 30, pump: 10 };
+    const isPureMass = (u) => u === "g" || u === "kg";
+    if ((isPureMass(t) || isPureMass(f)) && f in massMap && t in massMap) {
+      return (amount * massMap[f]) / massMap[t];
+    }
+    if (f in volMap && t in volMap) {
+      return (amount * volMap[f]) / volMap[t];
+    }
+    if (f in massMap && t in massMap) {
+      return (amount * massMap[f]) / massMap[t];
+    }
+    return amount;
+  }
+  function getIngredientUnitOptionsForItem(item) {
+    if (!item) return [{ value: "pcs", label: "pcs", isInteger: true }];
+    if (item.isEggProduct) {
+      return [
+        { value: "eggs", label: "eggs", isInteger: true },
+        { value: "trays", label: "trays", isInteger: true },
+      ];
+    }
+    if (item.isPowderProduct && Number(item.unitAmount || 0) > 0) {
+      const u = String(item.measurementUnit || "g").trim();
+      const ul = u.toLowerCase();
+      const liquidList = [
+        { value: "ml", label: "ml", isInteger: false },
+        { value: "L", label: "L", isInteger: false },
+        { value: "oz", label: "oz", isInteger: false },
+        { value: "cup", label: "cup", isInteger: false },
+        { value: "tbsp", label: "tbsp", isInteger: false },
+        { value: "tsp", label: "tsp", isInteger: false },
+        { value: "shot", label: "shot", isInteger: false },
+        { value: "pump", label: "pump", isInteger: false },
+      ];
+      const dryList = [
+        { value: "g", label: "g", isInteger: false },
+        { value: "kg", label: "kg", isInteger: false },
+        { value: "oz", label: "oz", isInteger: false },
+        { value: "cup", label: "cup", isInteger: false },
+        { value: "tbsp", label: "tbsp", isInteger: false },
+        { value: "tsp", label: "tsp", isInteger: false },
+        { value: "shot", label: "shot", isInteger: false },
+      ];
+      if (ul === "ml" || ul === "l") return liquidList;
+      if (ul === "g" || ul === "kg") return dryList;
+      const combined = [
+        { value: u, label: u, isInteger: false },
+        ...liquidList,
+        { value: "g", label: "g", isInteger: false },
+        { value: "kg", label: "kg", isInteger: false },
+      ];
+      const seen = new Set();
+      return combined.filter(function (opt) {
+        const key = opt.value.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+    return [{ value: "pcs", label: "pcs", isInteger: true }];
+  }
+  function evaluateSingleRecipeAvailability(ingredients, inventoryById) {
+    if (!Array.isArray(ingredients) || !ingredients.length) {
+      return { available: false, maxServings: 0, lackingIngredients: ["No ingredients configured"] };
+    }
+    let minServings = Infinity;
+    const lacking = [];
+    const details = [];
+    ingredients.forEach(function (ing) {
+      const item = inventoryById.get(String(ing.itemId || ""));
+      const reqQty = Number(ing.quantity || 0);
+      const unit = String(ing.unit || "pcs");
+      if (!item) {
+        minServings = 0;
+        lacking.push((ing.itemName || "Item") + " (removed from Inventory)");
+        details.push({ name: ing.itemName || "Item", req: formatDecimal(reqQty) + " " + unit, avail: "Missing", ok: false });
+        return;
+      }
+      const stock = Math.max(0, Number(item.quantity || 0));
+      const uLower = unit.toLowerCase();
+      if (item.isPowderProduct && Number(item.unitAmount || 0) > 0 && SCALE_UNITS_LOWER.includes(uLower)) {
+        const p = getPowderStats(item, false);
+        const reqInItemUnit = convertMeasurementUnit(reqQty, unit, p.unit);
+        const servings = reqInItemUnit > 0 ? Math.floor((p.totalRemaining + 0.0001) / reqInItemUnit) : 0;
+        if (servings < minServings) minServings = servings;
+        const ok = servings >= 1;
+        if (!ok) lacking.push(item.name + " (" + formatDecimal(p.totalRemaining) + p.unit + " left)");
+        details.push({ name: item.name, req: formatDecimal(reqQty) + " " + unit, avail: formatDecimal(p.totalRemaining) + " " + p.unit, ok: ok });
+      } else if (item.isEggProduct && (uLower === "eggs" || uLower === "egg" || uLower === "trays" || uLower === "tray")) {
+        const e = getEggCounts(item);
+        const reqEggs = (uLower === "trays" || uLower === "tray") ? Math.ceil(reqQty * e.perTray) : Math.ceil(reqQty);
+        const servings = reqEggs > 0 ? Math.floor(e.totalEggs / reqEggs) : 0;
+        if (servings < minServings) minServings = servings;
+        const ok = servings >= 1;
+        if (!ok) lacking.push(item.name + " (" + e.totalEggs + " eggs left)");
+        details.push({ name: item.name, req: formatDecimal(reqQty) + " " + unit, avail: e.totalEggs + " eggs", ok: ok });
+      } else {
+        const reqInt = Math.max(1, Math.ceil(reqQty));
+        const servings = Math.floor(stock / reqInt);
+        if (servings < minServings) minServings = servings;
+        const ok = servings >= 1;
+        if (!ok) lacking.push(item.name + " (" + stock + " left)");
+        details.push({ name: item.name, req: reqInt + " pcs", avail: stock + " in stock", ok: ok });
+      }
+    });
+    const maxServings = Number.isFinite(minServings) ? Math.max(0, minServings) : 0;
+    return { available: maxServings >= 1, maxServings: maxServings, lackingIngredients: lacking, details: details };
+  }
+  function evaluateMenuProductAvailability(menuProduct, inventoryItems) {
+    const items = Array.isArray(inventoryItems) ? inventoryItems : (getActiveBusiness()?.items || []);
+    const byId = new Map(items.map(function (it) { return [String(it.id), it]; }));
+    if (menuProduct.needsIngredients === false) {
+      const linked = byId.get(String(menuProduct.linkedItemId || ""));
+      const reqQty = Math.max(1, Number(menuProduct.linkedQty || 1));
+      const stock = linked ? Math.max(0, Number(linked.quantity || 0)) : 0;
+      const maxServings = linked ? Math.floor(stock / reqQty) : 0;
+      const ok = maxServings >= 1;
+      const lacking = ok ? [] : [(linked ? linked.name : (menuProduct.linkedItemName || "Linked item")) + " (" + stock + " left)"];
+      return {
+        available: ok,
+        maxServings: maxServings,
+        lackingIngredients: lacking,
+        sizes: [],
+      };
+    }
+    const sizes = (Array.isArray(menuProduct.sizes) ? menuProduct.sizes : []).map(function (size) {
+      const check = evaluateSingleRecipeAvailability(size.ingredients || [], byId);
+      return { size: size, ...check };
+    });
+    const anyAvailable = sizes.some(function (s) { return s.available; });
+    const maxServings = sizes.reduce(function (m, s) { return Math.max(m, s.maxServings); }, 0);
+    const lacking = anyAvailable ? [] : Array.from(new Set(sizes.flatMap(function (s) { return s.lackingIngredients; })));
+    return { available: anyAvailable, maxServings: maxServings, lackingIngredients: lacking, sizes: sizes };
   }
 
   function showConfirmModal(options) {
@@ -707,8 +1057,11 @@
     container.append(info, controls);
   }
 
-  function populateSubCategoriesAndSuggestions(categoryVal, subSelect, datalist, chipsWrap, nameInput, selectedSub) {
-    const subs = PRODUCT_CATEGORY_CATALOG[categoryVal] || null;
+  function populateSubCategoriesAndSuggestions(categoryVal, subSelect, datalist, chipsWrap, _nameInput, selectedSub) {
+    const subs = (isMenuBusiness() && MENU_INVENTORY_CATEGORY_CATALOG[categoryVal])
+      || PRODUCT_CATEGORY_CATALOG[categoryVal]
+      || MENU_INVENTORY_CATEGORY_CATALOG[categoryVal]
+      || null;
     if (subSelect) {
       subSelect.replaceChildren();
       const def = document.createElement("option");
@@ -727,35 +1080,10 @@
         }
       }
     }
-    const activeSub = subSelect ? subSelect.value : "";
-    const suggestions = subs
-      ? (activeSub && subs[activeSub] ? subs[activeSub] : Object.values(subs).flat())
-      : [];
-    if (datalist) {
-      datalist.replaceChildren();
-      suggestions.forEach(function (itemName) {
-        const opt = document.createElement("option");
-        opt.value = itemName;
-        datalist.appendChild(opt);
-      });
-    }
+    if (datalist) datalist.replaceChildren();
     if (chipsWrap) {
       chipsWrap.replaceChildren();
-      const preview = suggestions.slice(0, 6);
-      chipsWrap.hidden = preview.length === 0;
-      preview.forEach(function (itemName) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "suggestion-chip";
-        chip.textContent = itemName;
-        chip.addEventListener("click", function () {
-          if (nameInput) {
-            nameInput.value = itemName;
-            nameInput.focus();
-          }
-        });
-        chipsWrap.appendChild(chip);
-      });
+      chipsWrap.hidden = true;
     }
   }
 
@@ -1059,14 +1387,73 @@
     return next;
   }
 
-  function persistState() {
+  function debounceFn(fn, waitMs) {
+    let timer = null;
+    return function () {
+      const args = arguments;
+      const ctx = this;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () {
+        timer = null;
+        fn.apply(ctx, args);
+      }, waitMs || 120);
+    };
+  }
+
+  function buildLightweightStateCache(state) {
+    if (!state || typeof state !== "object") return state;
+    const slimBusinesses = {};
+    Object.keys(state.businesses || {}).forEach(function (bid) {
+      const b = state.businesses[bid];
+      if (!b || typeof b !== "object") return;
+      slimBusinesses[bid] = {
+        ...b,
+        photo: typeof b.photo === "string" && b.photo.length > 4000 ? "" : (b.photo || ""),
+        items: (b.items || []).map(function (it) {
+          return it && typeof it.photo === "string" && it.photo.length > 4000 ? { ...it, photo: "" } : it;
+        }),
+        menuProducts: (b.menuProducts || []).map(function (mp) {
+          return mp && typeof mp.image === "string" && mp.image.length > 4000 ? { ...mp, image: "" } : mp;
+        }),
+        sales: (b.sales || []).slice(-100),
+        history: (b.history || []).slice(-100),
+      };
+    });
+    return { ...state, businesses: slimBusinesses };
+  }
+
+  let persistStateTimer = null;
+  function flushPersistState() {
+    if (persistStateTimer) {
+      clearTimeout(persistStateTimer);
+      persistStateTimer = null;
+    }
+    if (!memoryState) return true;
     try {
-      localStorage.setItem(stateKey, JSON.stringify(memoryState));
+      const raw = JSON.stringify(memoryState);
+      if (raw.length > 2600000) {
+        localStorage.setItem(stateKey, JSON.stringify(buildLightweightStateCache(memoryState)));
+      } else {
+        localStorage.setItem(stateKey, raw);
+      }
       return true;
     } catch (error) {
-      persistTabFallback();
-      return true;
+      try {
+        localStorage.setItem(stateKey, JSON.stringify(buildLightweightStateCache(memoryState)));
+        return true;
+      } catch (innerError) {
+        persistTabFallback();
+        return true;
+      }
     }
+  }
+  window.addEventListener("pagehide", flushPersistState);
+  window.addEventListener("beforeunload", flushPersistState);
+
+  function persistState() {
+    if (persistStateTimer) clearTimeout(persistStateTimer);
+    persistStateTimer = setTimeout(flushPersistState, 220);
+    return true;
   }
 
   function activeBusinessId() {
@@ -1269,7 +1656,7 @@
     });
     const expiringBatches = batches.filter(function (batch) {
       const d = batch.expiryDate ? daysUntilDate(batch.expiryDate) : null;
-      return d != null && d <= 30;
+      return d != null && d <= 14;
     });
     const hasBatchDefectFlags = batches.some(function (batch) { return Boolean(batch.hasDefect); });
     const defectiveBatches = batches.filter(function (batch) {
@@ -1327,7 +1714,7 @@
         const line = document.createElement("li");
         const days = batch.expiryDate ? daysUntilDate(batch.expiryDate) : null;
         const isExpired = days != null && days < 0;
-        const isExpiringSoon = days != null && days >= 0 && days <= 30;
+        const isExpiringSoon = days != null && days >= 0 && days <= 14;
         const isDefectiveBatch = Boolean(batch.hasDefect) || (!hasBatchDefectFlags && Boolean(item.hasDefect) && batches.length === 1);
         const batchDefectDesc = batch.defectDescription || (!hasBatchDefectFlags && item.hasDefect ? item.defectDescription : "");
         line.className =
@@ -1343,7 +1730,7 @@
               ? "Expired " + batch.expiryDate + " (" + Math.abs(days) + "d ago)"
               : days === 0
                 ? "Expires today · " + batch.expiryDate
-                : "expires " + batch.expiryDate + (days <= 30 ? " (in " + days + "d)" : ""))
+                : "expires " + batch.expiryDate + (days <= 14 ? " (in " + days + "d)" : ""))
           : "expiry not recorded");
         copyWrap.appendChild(text);
         if (isDefectiveBatch) {
@@ -1479,8 +1866,6 @@
           Object.assign(saved, remoteSaved, {
             subCategory: saved.subCategory || remoteSaved.subCategory || "",
             lowStockThreshold: saved.lowStockThreshold,
-            hasDefect: saved.hasDefect,
-            defectDescription: saved.defectDescription,
           });
         }
       } catch (error) {
@@ -1558,14 +1943,19 @@
     return { ok: true, item: item };
   }
 
-  async function adjustStock(itemId, quantity, direction, expiryDate, lowStockThreshold, reason) {
+  async function adjustStock(itemId, quantity, direction, expiryDate, lowStockThreshold, reason, extra) {
+    const opts = extra || {};
+    const unitType = String(opts.unitType || "stock").toLowerCase();
     const user = getCurrentUser();
     const movement = String(direction || "").toUpperCase();
     const cleanReason = String(reason || "").trim().slice(0, 160);
     if (!user || !can(user.role, "stock.add"))
       return { ok: false, error: "You don't have access to change stock." };
-    if ((movement !== "IN" && movement !== "OUT") || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000)
-      return { ok: false, error: "Enter a whole quantity from 1 to 100,000." };
+    const validQty = unitType === "scale"
+      ? (Number.isFinite(quantity) && quantity > 0 && quantity <= 1000000)
+      : (Number.isInteger(quantity) && quantity >= 1 && quantity <= 100000);
+    if ((movement !== "IN" && movement !== "OUT") || !validQty)
+      return { ok: false, error: unitType === "scale" ? "Enter a valid positive measurement amount." : "Enter a whole quantity from 1 to 100,000." };
     const business = getActiveBusiness();
     const item = (business.items || []).find(function (entry) { return entry.id === itemId; });
     if (!item) return { ok: false, error: "Product could not be found." };
@@ -1581,8 +1971,13 @@
           direction: movement,
           expiryDate: safeExpiry,
           batchId: makeId(),
+          unitType: unitType,
           ...(nextThreshold !== undefined ? { lowStockThreshold: nextThreshold } : {}),
           ...(cleanReason ? { reason: cleanReason } : {}),
+          ...(opts.defectType ? { defectType: opts.defectType } : {}),
+          ...(opts.defectAction ? { defectAction: opts.defectAction } : {}),
+          ...(opts.defectRecommendedAction ? { defectRecommendedAction: opts.defectRecommendedAction } : {}),
+          ...(opts.defectDescription ? { defectDescription: opts.defectDescription } : {}),
         });
       } catch (error) {
         return { ok: false, error: error.message || "Stock update failed. Refresh and try again." };
@@ -1596,6 +1991,11 @@
     const currentCheckoutQuantity = checkoutAvailableQuantity(item);
     item.quantity = nextQuantity;
     if (nextThreshold !== undefined) item.lowStockThreshold = nextThreshold;
+    if (sharedItem) {
+      ["totalEggs", "displayEggs", "remainingInOpenUnit", "setAsideQuantity", "setAsideEggs", "setAsideAmount", "hasDefect", "defectType", "defectAction", "defectRecommendedAction", "defectDescription"].forEach(function (k) {
+        if (sharedItem[k] !== undefined) item[k] = sharedItem[k];
+      });
+    }
     if (sharedItem?.batches) { item.batches = sharedItem.batches; item.lastStockUpdateAt = sharedItem.lastStockUpdateAt; }
     else if (movement === "IN") receiveStockBatch(item, quantity, safeExpiry);
     else consumeStockBatches(item, quantity);
@@ -1890,22 +2290,36 @@
       if (!item || !Number.isInteger(qty) || qty < 1)
         return { ok: false, error: "Review the checkout quantities." };
       const available = checkoutAvailableQuantity(item);
-      if (qty > available)
+      const sellUnit = String(line.sellUnit || "").toLowerCase();
+      let maxAllowed = available;
+      let unitPriceCents = Number.isInteger(item.priceCents)
+        ? item.priceCents
+        : Math.round(Number(item.price || 0) * 100);
+      if (item.isEggProduct && sellUnit === "egg") {
+        const eggCounts = getEggCounts(item);
+        maxAllowed = eggCounts.displayEggs;
+        unitPriceCents = getEggPriceCents(item);
+      } else if (item.isPowderProduct && Number(item.unitAmount || 0) > 0 && sellUnit !== "stock") {
+        const pStats = getPowderStats(item, true);
+        if (pStats.serving > 0) {
+          maxAllowed = Math.floor(pStats.totalRemaining / pStats.serving);
+        }
+      }
+      if (qty > maxAllowed)
         return {
           ok: false,
           error:
             "Only " +
-            available +
+            maxAllowed +
+            (sellUnit === "egg" ? " eggs" : sellUnit === "serving" ? " servings" : "") +
             " left of " +
             item.name +
             ".",
         };
-      const unitPriceCents = Number.isInteger(item.priceCents)
-        ? item.priceCents
-        : Math.round(Number(item.price || 0) * 100);
       lines.push({
         item: item,
         qty: qty,
+        sellUnit: sellUnit,
         unitPriceCents: unitPriceCents,
         subtotalCents: unitPriceCents * qty,
       });
@@ -1942,6 +2356,12 @@
     if (typeof window.commitSaleToFirestore === "function") {
       try {
         sharedCommit = await window.commitSaleToFirestore(business.id, cartLines, sale);
+        if (typeof window.loadProductsFromFirestore === "function") {
+          const freshProducts = await window.loadProductsFromFirestore(business.id);
+          if (Array.isArray(freshProducts) && freshProducts.length) {
+            sharedCommit.products = freshProducts;
+          }
+        }
       } catch (error) {
         return { ok: false, error: error.message || "Checkout failed. Refresh inventory and try again." };
       }
@@ -1996,7 +2416,7 @@
     return { ok: true, sale: committedSale };
   }
 
-  async function createBusiness(name, accent, ownerUid, ownerAccount, photo) {
+  async function createBusiness(name, accent, ownerUid, ownerAccount, photo, businessType) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.add"))
       return { ok: false, error: "You don't have access to add businesses." };
@@ -2016,19 +2436,22 @@
         .replace(/^-|-$/g, "") +
       "-" +
       makeId().slice(0, 6);
+    const cleanType = normalizeBusinessType(businessType);
     const business = {
       id: id,
       name: cleanName,
+      businessType: cleanType,
       createdAt: new Date().toISOString(),
       accent: accent || "",
       photo: photo || "",
       categories: [],
       items: [],
+      menuProducts: [],
       sales: [],
       stockMovements: [],
       history: [],
       requests: [],
-      preferences: { compactCards: false, lowStockThreshold: 5 },
+      preferences: { compactCards: false, lowStockThreshold: 5, businessType: cleanType },
       ownerUid: ownerUid || (user.role === "Owner" ? (user.uid || "") : ""),
     };
     let savedRemotely = false;
@@ -2067,7 +2490,7 @@
     return { ok: true, business: business };
   }
 
-  async function renameBusiness(businessId, name, photo, accent) {
+  async function renameBusiness(businessId, name, photo, accent, businessType) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.rename"))
       return {
@@ -2087,7 +2510,15 @@
       })
     )
       return { ok: false, error: "That business name is already in use." };
-    const updated = { ...business, name: cleanName, photo: photo == null ? (business.photo || "") : photo, accent: accent || business.accent || "" };
+    const cleanType = businessType ? normalizeBusinessType(businessType) : getBusinessType(business);
+    const updated = {
+      ...business,
+      name: cleanName,
+      businessType: cleanType,
+      preferences: { ...(business.preferences || {}), businessType: cleanType },
+      photo: photo == null ? (business.photo || "") : photo,
+      accent: accent || business.accent || "",
+    };
     if (typeof window.saveBusinessToFirestore === "function") {
       try {
         await window.saveBusinessToFirestore(updated);
@@ -2096,6 +2527,8 @@
       }
     }
     business.name = cleanName;
+    business.businessType = cleanType;
+    business.preferences = { ...(business.preferences || {}), businessType: cleanType };
     business.photo = updated.photo;
     business.accent = updated.accent;
     (business.items || []).forEach(function (item) {
@@ -2746,6 +3179,9 @@
       minimumFractionDigits: 2,
     }).format(Number(cents || 0) / 100);
   }
+  function money(amount) {
+    return moneyCents(Math.round(Number(amount || 0) * 100));
+  }
 
   function formatDateManila(value) {
     return new Intl.DateTimeFormat("en-US", {
@@ -2914,22 +3350,30 @@
 
   function initOwner() {
     const ownerShell = document.querySelector(".owner-shell");
-    if (ownerShell && !ownerShell.querySelector(".team-credit")) {
-      const credit = document.createElement("footer");
-      credit.className = "team-credit";
+    let ownerCreditFooter = ownerShell?.querySelector(".team-credit") || null;
+    if (ownerShell && !ownerCreditFooter) {
+      ownerCreditFooter = document.createElement("footer");
+      ownerCreditFooter.className = "team-credit";
       const logo = document.createElement("img");
       logo.src = "assets/sleepydevs-coding-cat-logo.png";
       logo.alt = "";
       const label = document.createElement("span");
       label.textContent = "© 2026 SleepyDevs";
-      credit.append(logo, label);
-      ownerShell.appendChild(credit);
+      ownerCreditFooter.append(logo, label);
+      if (document.getElementById("ownerPinGate")) ownerCreditFooter.hidden = true;
+      ownerShell.appendChild(ownerCreditFooter);
     }
     const ownerTheme = document.getElementById("ownerThemeModeInput");
     if (ownerTheme) {
       ownerTheme.value = document.documentElement.dataset.theme || "light";
       ownerTheme.addEventListener("change", function () { setAppearance(ownerTheme.value); });
     }
+    const pinGate = document.getElementById("ownerPinGate");
+    const pinForm = document.getElementById("ownerPinForm");
+    const pinInput = document.getElementById("ownerPinInput");
+    const pinError = document.getElementById("ownerPinError");
+    const pinButton = document.getElementById("ownerPinButton");
+    const ownerIntro = document.getElementById("ownerIntro");
     const gate = document.getElementById("ownerGate");
     const consoleSection = document.getElementById("ownerConsole");
     if (!gate || !consoleSection) return;
@@ -2938,6 +3382,8 @@
     const gateError = document.getElementById("ownerGateError");
     const unlockButton = document.getElementById("ownerUnlockButton");
     const config = window.INVENTORY_OWNER_CONFIG || {};
+    const pinTokenKey = "inventoryOwnerPinToken";
+    let pinVerified = !pinGate;
     async function ownerApi(path, method, body) {
       const token = sessionStorage.getItem("inventoryOwnerApiToken") || "";
       const response = await fetch(String(config.apiBaseUrl || "").replace(/\/$/, "") + path, {
@@ -2961,7 +3407,23 @@
     let managedAccountsLoaded = false;
     let failedAttempts = 0;
     let lockedUntil = 0;
+    function setPinVerified(verified) {
+      pinVerified = Boolean(verified);
+      if (pinGate) pinGate.hidden = pinVerified;
+      if (ownerIntro) ownerIntro.hidden = !pinVerified;
+      if (ownerCreditFooter) ownerCreditFooter.hidden = !pinVerified;
+      document.title = pinVerified ? "Town Mart | Admin Panel" : "Verification Required";
+      if (!pinVerified) {
+        gate.hidden = true;
+        consoleSection.hidden = true;
+        try { sessionStorage.removeItem(pinTokenKey); } catch (error) { /* ignore */ }
+      }
+    }
     function setUnlocked(unlocked) {
+      if (!pinVerified) {
+        setPinVerified(false);
+        return;
+      }
       gate.hidden = unlocked;
       consoleSection.hidden = !unlocked;
       if (unlocked) {
@@ -2969,6 +3431,48 @@
         renderOwnerAdmins();
         renderManagedOwners();
       }
+    }
+
+    if (pinForm && pinInput && pinButton && pinError) {
+      pinInput.addEventListener("input", function () {
+        pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, 6);
+      });
+      pinForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        const pin = String(pinInput.value || "").replace(/\D/g, "");
+        if (pin.length !== 6) {
+          pinError.textContent = "Enter a 6-digit numeric code.";
+          pinError.hidden = false;
+          pinInput.focus();
+          return;
+        }
+        pinButton.disabled = true;
+        pinError.hidden = true;
+        try {
+          if (!config.apiBaseUrl) {
+            throw new Error("Verification service is not configured.");
+          }
+          const response = await fetch(String(config.apiBaseUrl).replace(/\/$/, "") + "/api/owner/verify-pin", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ pin: pin }),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "Incorrect 6-digit code.");
+          try { sessionStorage.setItem(pinTokenKey, result.pinToken || ""); } catch (error) { /* ignore */ }
+          pinInput.value = "";
+          pinError.hidden = true;
+          setPinVerified(true);
+          setUnlocked(false);
+          codeInput.focus();
+        } catch (error) {
+          pinError.textContent = error.message || "Could not verify code.";
+          pinError.hidden = false;
+          pinInput.select();
+        } finally {
+          pinButton.disabled = false;
+        }
+      });
     }
 
     unlockForm.addEventListener("submit", async function (event) {
@@ -2982,13 +3486,28 @@
       gateError.hidden = true;
       try {
         if (config.apiBaseUrl) {
+          const pinToken = sessionStorage.getItem(pinTokenKey) || "";
           const response = await fetch(String(config.apiBaseUrl).replace(/\/$/, "") + "/api/owner/login", {
             method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ accessCode: codeInput.value }),
+            headers: {
+              "content-type": "application/json",
+              ...(pinToken ? { "x-owner-pin-token": pinToken } : {}),
+            },
+            body: JSON.stringify({ accessCode: codeInput.value, pinToken: pinToken }),
           });
           const result = await response.json();
-          if (!response.ok) throw new Error(result.error || "Could not unlock the Admin Panel.");
+          if (!response.ok) {
+            if (response.status === 401 && /6-digit/i.test(String(result.error || ""))) {
+              setPinVerified(false);
+              if (pinError) {
+                pinError.textContent = result.error;
+                pinError.hidden = false;
+              }
+              pinInput?.focus();
+              return;
+            }
+            throw new Error(result.error || "Could not unlock the Admin Panel.");
+          }
           sessionStorage.setItem("inventoryOwnerApiToken", result.token || "");
         } else if (!["localhost", "127.0.0.1", "::1"].includes(location.hostname)) {
           throw new Error("Secure code verification is not configured. Set apiBaseUrl and OWNER_ACCESS_CODE on the Admin API.");
@@ -3013,14 +3532,25 @@
     });
     document.getElementById("ownerLockButton")?.addEventListener("click", async function () {
       const token = sessionStorage.getItem("inventoryOwnerApiToken") || "";
-      if (config.apiBaseUrl && token) {
-        try { await fetch(String(config.apiBaseUrl).replace(/\/$/, "") + "/api/owner/logout", { method: "POST", headers: { authorization: "Bearer " + token } }); } catch (error) { /* server session expires automatically */ }
+      const pinToken = sessionStorage.getItem(pinTokenKey) || "";
+      if (config.apiBaseUrl && (token || pinToken)) {
+        try {
+          await fetch(String(config.apiBaseUrl).replace(/\/$/, "") + "/api/owner/logout", {
+            method: "POST",
+            headers: {
+              ...(token ? { authorization: "Bearer " + token } : {}),
+              ...(pinToken ? { "x-owner-pin-token": pinToken } : {}),
+            },
+          });
+        } catch (error) { /* server session expires automatically */ }
       }
       lockOwnerConsole();
       try { sessionStorage.removeItem("inventoryOwnerApiToken"); } catch (error) { /* token expires on the server too */ }
-      setUnlocked(false);
+      try { sessionStorage.removeItem(pinTokenKey); } catch (error) { /* token expires on the server too */ }
+      setPinVerified(false);
       showSuccess("");
-      codeInput.focus();
+      if (pinInput) pinInput.focus();
+      else codeInput.focus();
     });
 
     const views = ["ownerRegistrationView", "ownerMonitoringView", "ownerTeamView"];
@@ -3497,6 +4027,7 @@
           password: password,
           role: "Owner",
           businessName: businessName,
+          businessType: document.getElementById("teamOwnerBusinessType")?.value || "Store",
           active: true,
           createdAt: new Date().toISOString(),
           businessIds: [],
@@ -3608,15 +4139,40 @@
     });
 
     showOwnerView(sessionStorage.getItem("inventoryOwnerActiveView") || "ownerRegistrationView");
-    if (ownerUnlocked() && config.apiBaseUrl) {
-      const token = sessionStorage.getItem("inventoryOwnerApiToken") || "";
-      if (!token) setUnlocked(false);
-      else fetch(String(config.apiBaseUrl).replace(/\/$/, "") + "/api/owner/me", { headers: { authorization: "Bearer " + token } })
-        .then(function (response) { if (!response.ok) throw new Error("Expired Admin Panel session"); return response.json(); })
-        .then(function () { setUnlocked(true); })
-        .catch(function () { lockOwnerConsole(); sessionStorage.removeItem("inventoryOwnerApiToken"); setUnlocked(false); });
+    function checkExistingOwnerSession() {
+      if (ownerUnlocked() && config.apiBaseUrl) {
+        const token = sessionStorage.getItem("inventoryOwnerApiToken") || "";
+        if (!token) setUnlocked(false);
+        else fetch(String(config.apiBaseUrl).replace(/\/$/, "") + "/api/owner/me", { headers: { authorization: "Bearer " + token } })
+          .then(function (response) { if (!response.ok) throw new Error("Expired Admin Panel session"); return response.json(); })
+          .then(function () { setUnlocked(true); })
+          .catch(function () { lockOwnerConsole(); sessionStorage.removeItem("inventoryOwnerApiToken"); setUnlocked(false); });
+      } else {
+        setUnlocked(ownerUnlocked());
+      }
+    }
+    if (pinGate && config.apiBaseUrl) {
+      const existingPinToken = sessionStorage.getItem(pinTokenKey) || "";
+      if (!existingPinToken) {
+        setPinVerified(false);
+      } else {
+        fetch(String(config.apiBaseUrl).replace(/\/$/, "") + "/api/owner/verify-pin", {
+          headers: { "x-owner-pin-token": existingPinToken },
+        })
+          .then(function (response) { if (!response.ok) throw new Error("Expired verification"); return response.json(); })
+          .then(function () {
+            setPinVerified(true);
+            checkExistingOwnerSession();
+          })
+          .catch(function () {
+            lockOwnerConsole();
+            sessionStorage.removeItem("inventoryOwnerApiToken");
+            setPinVerified(false);
+          });
+      }
     } else {
-      setUnlocked(ownerUnlocked());
+      setPinVerified(true);
+      checkExistingOwnerSession();
     }
   }
 
@@ -4119,7 +4675,7 @@
       location.replace("dashboard.html");
       return null;
     }
-    if (page === "owner" && user.role !== "Admin") {
+    if ((page === "owner" || page === "zedsleepcreate") && user.role !== "Admin") {
       location.replace("admin-panel.html");
       return null;
     }
@@ -4139,6 +4695,7 @@
     const activeBusiness = getActiveBusiness();
     const bizName = activeBusiness?.name || "Town Mart";
     const accent = activeBusiness?.accent || "#e77c1f";
+    const menuMode = isMenuBusiness(activeBusiness);
     document.documentElement.style.setProperty("--brand-accent", accent);
     document
       .querySelectorAll(".brand > span:last-child:not(.profile-business-copy), .admin-mobile-brand .brand-name, .footer-business-name")
@@ -4151,8 +4708,28 @@
     document.querySelectorAll("#headerBusinessName").forEach(function (node) {
       node.textContent = bizName;
     });
+    document.querySelectorAll('a[href="products.html"]').forEach(function (link) {
+      link.textContent = menuMode ? "Products" : "On Display";
+    });
+    const setBtnLabel = function (id, label) {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      const span = btn.querySelector("span");
+      if (span) span.textContent = label;
+      else btn.textContent = "+ " + label;
+    };
+    const invAddLabel = menuMode ? "Add Items" : "Add Products";
+    setBtnLabel("openDashboardAddProductButton", invAddLabel);
+    setBtnLabel("emptyAddProductButton", invAddLabel);
+    setBtnLabel("openStaffProductButton", invAddLabel);
+    setBtnLabel("staffEmptyAddProductButton", invAddLabel);
+    const emptyInvH2 = document.querySelector("#emptyInventory h2, #staffEmptyInventory h2");
+    if (emptyInvH2) emptyInvH2.textContent = menuMode ? "No items yet" : "No products yet";
+    const emptyInvP = document.querySelector("#emptyInventory p, #staffEmptyInventory p");
+    if (emptyInvP) emptyInvP.textContent = menuMode ? "Add your first item to inventory to get started." : "Add your first product to inventory to get started.";
     if (document.title.includes("|")) {
-      const suffix = document.title.split("|").slice(1).join("|").trim();
+      let suffix = document.title.split("|").slice(1).join("|").trim();
+      if (menuMode && suffix.toLowerCase() === "on display") suffix = "Products";
       document.title = bizName + " | " + suffix;
     }
   }
@@ -4705,7 +5282,7 @@
     function expiryRows() {
       return read(keys.inventory, []).flatMap(function (product) {
         return currentStockBatches(product).filter(function (batch) {
-          return Number(batch.quantity || 0) > 0 && batch.expiryDate && Number.isFinite(daysUntilDate(batch.expiryDate)) && daysUntilDate(batch.expiryDate) <= 30;
+          return Number(batch.quantity || 0) > 0 && batch.expiryDate && Number.isFinite(daysUntilDate(batch.expiryDate)) && daysUntilDate(batch.expiryDate) <= 14;
         }).map(function (batch) { return { product, batch, days: daysUntilDate(batch.expiryDate) }; });
       }).sort(function (a, b) { return a.days - b.days; });
     }
@@ -4753,7 +5330,7 @@
         card.onclick = function () {
           const dialog = document.createElement("dialog"); dialog.className = "app-dialog expiry-priority-dialog";
           const heading = document.createElement("h2"); heading.textContent = "Products Nearing Expiry (" + rows.length + ")";
-          const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Ordered from expired to furthest expiry date within 30 days. Items remain listed until resolved.";
+          const intro = document.createElement("p"); intro.className = "owner-hint"; intro.textContent = "Ordered from expired to furthest expiry date within 14 days. Items remain listed until resolved.";
           const list = document.createElement("div"); list.className = "expiry-priority-list";
           const canRemoveExpired = ["Admin", "Owner", "Staff"].includes(getCurrentUser()?.role) || can(getCurrentUser()?.role, "stock.add");
           rows.forEach(function (row) {
@@ -4795,7 +5372,7 @@
                 heading.textContent = "Products Nearing Expiry (" + remaining + ")";
                 if (remaining === 0) {
                   const note = document.createElement("p");
-                  note.textContent = "No active batches are expiring in the next 30 days.";
+                  note.textContent = "No active batches are expiring in the next 14 days.";
                   list.appendChild(note);
                 }
                 notify("Removed " + res.removedQuantity + " unit(s) from " + row.product.name + ".");
@@ -4804,7 +5381,7 @@
             }
             list.appendChild(item);
           });
-          if (!rows.length) { const note = document.createElement("p"); note.textContent = "No active batches are expiring in the next 30 days."; list.appendChild(note); }
+          if (!rows.length) { const note = document.createElement("p"); note.textContent = "No active batches are expiring in the next 14 days."; list.appendChild(note); }
           const close = document.createElement("button"); close.className = "button button-primary"; close.type = "button"; close.textContent = "Close"; close.addEventListener("click", function () { dialog.close(); });
           dialog.append(heading, intro, list, close); document.body.appendChild(dialog); dialog.addEventListener("close", function () { dialog.remove(); }); dialog.showModal();
         };
@@ -4962,6 +5539,9 @@
           (!selectedCategory || item.category === selectedCategory)
         );
       }).sort(function (a, b) {
+        const outA = Number(a.quantity || 0) < 1 ? 0 : 1;
+        const outB = Number(b.quantity || 0) < 1 ? 0 : 1;
+        if (outA !== outB) return outA - outB;
         const diff = Number(b.quantity || 0) - Number(a.quantity || 0);
         if (diff !== 0) return diff;
         return String(a.name || "").localeCompare(String(b.name || ""));
@@ -5088,6 +5668,16 @@
         const noStock = totalStock < 1;
         stockSummary.className = "product-stock-summary" + (noStock ? " is-no-stock-hidden" : "");
         stockSummary.textContent = noStock ? "OUT OF STOCK" : totalStock + " in stock";
+        const stockBadges = document.createElement("div");
+        stockBadges.className = "product-stock-badges" + (noStock ? " is-no-stock-hidden" : "");
+        stockBadges.appendChild(stockSummary);
+        if (!isMenuBusiness()) {
+          const displaySummary = document.createElement("span");
+          displaySummary.className = "product-display-summary" + (productsQuantity < 1 ? " is-zero-display" : "");
+          displaySummary.textContent = productsQuantity + " on display";
+          displaySummary.title = productsQuantity + " on display · " + inventoryQuantity + " in inventory";
+          stockBadges.appendChild(displaySummary);
+        }
         card.classList.toggle("out-of-stock", noStock);
         if (noStock) {
           const overlay = document.createElement("span");
@@ -5095,21 +5685,52 @@
           overlay.textContent = "OUT OF STOCK";
           card.appendChild(overlay);
         }
-        card.append(top, imageFrame, name, price, stockSummary);
+        if (isMenuBusiness()) {
+          card.append(top, imageFrame, name, stockBadges);
+        } else {
+          card.append(top, imageFrame, name, price, stockBadges);
+        }
+        const specialBadgeText = buildSpecialStockBadgeText(product, false);
+        if (specialBadgeText) {
+          const specialBadge = document.createElement("span");
+          specialBadge.className = "product-special-badge";
+          specialBadge.textContent = specialBadgeText;
+          card.appendChild(specialBadge);
+        }
+        const setAsideText = buildSetAsideBadgeText(product);
+        if (setAsideText) {
+          const asideBadge = document.createElement("span");
+          asideBadge.className = "product-set-aside-badge";
+          asideBadge.textContent = "📦 " + setAsideText;
+          card.appendChild(asideBadge);
+        }
         if (product.hasDefect) {
           const cardDefect = document.createElement("span");
           cardDefect.className = "product-defect-badge";
+          const defectHeader = [product.defectType || "Defective", product.defectAction ? "(" + product.defectAction + ")" : ""].filter(Boolean).join(" ");
           cardDefect.textContent = product.defectDescription
-            ? "⚠ Defective: " + product.defectDescription
-            : "⚠ Defective";
-          cardDefect.title = product.defectDescription || "Marked as broken/defective";
+            ? "⚠ " + defectHeader + ": " + product.defectDescription
+            : "⚠ " + defectHeader;
+          cardDefect.title = product.defectDescription || defectHeader;
           card.appendChild(cardDefect);
         }
         card.appendChild(detail);
         card.setAttribute("tabindex", "0");
         card.setAttribute("role", "button");
-        card.setAttribute("aria-label", product.name + ", " + stockSummary.textContent + ". Open product details.");
+        card.setAttribute("aria-label", selectMode
+          ? (selected.has(product.id) ? "Deselect " : "Select ") + product.name
+          : product.name + ", " + stockSummary.textContent + (!isMenuBusiness() && !noStock ? ", " + productsQuantity + " on display" : "") + ". Open product details.");
         const openProductDetails = function (event) {
+          if (selectMode) {
+            if (event.target.closest("label, input")) return;
+            checkbox.checked = !checkbox.checked;
+            if (checkbox.checked) selected.add(product.id);
+            else selected.delete(product.id);
+            card.classList.toggle("selected", checkbox.checked);
+            card.setAttribute("aria-label", (checkbox.checked ? "Deselect " : "Select ") + product.name);
+            updateSelectionControls();
+            return;
+          }
           if (event.target.closest("button, label, input, select")) return;
           const canRemoveExpired = ["Admin", "Owner", "Staff"].includes(getCurrentUser()?.role) || can(getCurrentUser()?.role, "stock.add");
           const dialog = document.createElement("dialog"); dialog.className = "app-dialog product-detail-dialog";
@@ -5120,7 +5741,11 @@
             const close = document.createElement("button"); close.className = "dialog-close"; close.type = "button"; close.setAttribute("aria-label", "Close product details"); close.textContent = "×"; close.addEventListener("click", function () { dialog.close(); });
             heading.append(title, close);
             const photo = imageFrame.cloneNode(true); photo.classList.add("product-detail-large-photo");
-            const priceDetail = document.createElement("p"); priceDetail.className = "product-price"; priceDetail.textContent = moneyCents(Number.isInteger(currentProduct.priceCents) ? currentProduct.priceCents : Math.round(Number(currentProduct.price || 0) * 100));
+            const priceDetail = document.createElement("p"); priceDetail.className = "product-price";
+            const basePriceText = moneyCents(Number.isInteger(currentProduct.priceCents) ? currentProduct.priceCents : Math.round(Number(currentProduct.price || 0) * 100));
+            priceDetail.textContent = currentProduct.isEggProduct
+              ? (basePriceText + "/tray · " + moneyCents(getEggPriceCents(currentProduct)) + "/egg")
+              : basePriceText;
             const curTotal = Number(currentProduct.quantity || 0);
             const curDisplay = checkoutAvailableQuantity(currentProduct);
             const curInv = Math.max(0, curTotal - curDisplay);
@@ -5140,20 +5765,171 @@
               },
             });
             information.append(cat, alloc, totalRow);
+            const detailSpecial = buildSpecialStockBadgeText(currentProduct, false);
+            if (detailSpecial) {
+              const specialRow = document.createElement("div");
+              specialRow.className = "product-special-detail-box";
+              if (currentProduct.isEggProduct) {
+                const e = getEggCounts(currentProduct);
+                specialRow.innerHTML = "<strong>🥚 Egg Tracking</strong><p>" + e.totalEggs + " total eggs (" + e.trays + " trays · " + e.perTray + " eggs/tray) · " + e.displayEggs + " eggs On Display</p>";
+              } else if (currentProduct.isPowderProduct) {
+                const p = getPowderStats(currentProduct, false);
+                specialRow.innerHTML = "<strong>⚖ Coffee / Powder Scale</strong><p>" + formatDecimal(p.unitAmount) + " " + p.unit + " per stock · " + formatDecimal(p.openRemaining) + " " + p.unit + " left in open stock · −" + formatDecimal(p.serving) + " " + p.unit + " per checkout</p>";
+              }
+              information.appendChild(specialRow);
+            }
+            const detailAside = buildSetAsideBadgeText(currentProduct);
+            if (detailAside) {
+              const asideRow = document.createElement("div");
+              asideRow.className = "product-aside-detail-box";
+              asideRow.innerHTML = "<strong>📦 Set Aside</strong><p>" + detailAside + "</p>";
+              information.appendChild(asideRow);
+            }
             if (currentProduct.hasDefect) {
               const defectBox = document.createElement("div");
               defectBox.className = "product-defect-detail-box";
               const defectTitle = document.createElement("strong");
-              defectTitle.textContent = "⚠ Broken / Defective";
+              defectTitle.textContent = "⚠ " + [currentProduct.defectType || "Broken / Defective", currentProduct.defectAction ? "· " + currentProduct.defectAction : ""].filter(Boolean).join(" ");
               const defectText = document.createElement("p");
-              defectText.textContent = currentProduct.defectDescription
-                ? currentProduct.defectDescription
-                : "Marked as broken or defective.";
+              const recNote = currentProduct.defectRecommendedAction ? ("Recommended: " + currentProduct.defectRecommendedAction + ". ") : "";
+              defectText.textContent = recNote + (currentProduct.defectDescription || "Marked as broken or defective.");
               defectBox.append(defectTitle, defectText);
+              if (canRemoveExpired) {
+                const clearDefectBtn = document.createElement("button");
+                clearDefectBtn.type = "button";
+                clearDefectBtn.className = "button button-soft button-xs detail-clear-defect-btn";
+                clearDefectBtn.textContent = "Clear defect status";
+                clearDefectBtn.addEventListener("click", async function () {
+                  clearDefectBtn.disabled = true;
+                  const res = await editItem(currentProduct.id, {
+                    name: currentProduct.name,
+                    price: currentProduct.price,
+                    hasDefect: false,
+                    defectType: "",
+                    defectAction: "",
+                    defectRecommendedAction: "",
+                    defectDescription: "",
+                    setAsideQuantity: 0,
+                    setAsideEggs: 0,
+                    setAsideAmount: 0,
+                  });
+                  if (!res.ok) {
+                    notify(res.error || "Could not clear defect status.");
+                    clearDefectBtn.disabled = false;
+                    return;
+                  }
+                  renderDetailDialog(res.item || currentProduct);
+                  render();
+                  window.dispatchEvent(new Event("townmart:products-updated"));
+                  notify("Defect status cleared for " + currentProduct.name + ".");
+                });
+                defectBox.appendChild(clearDefectBtn);
+              }
               information.appendChild(defectBox);
             }
             information.appendChild(tracking);
-            dialog.append(heading, photo, priceDetail, stock, information);
+            if (canRemoveExpired && (curTotal > 0 || (currentProduct.isEggProduct && getEggCounts(currentProduct).totalEggs > 0))) {
+              const actionPanel = document.createElement("div");
+              actionPanel.className = "detail-quick-action-panel";
+              const panelTitle = document.createElement("strong");
+              panelTitle.textContent = "Remove / Defect Action";
+              const row1 = document.createElement("div");
+              row1.className = "detail-action-grid";
+              const dmgSel = document.createElement("select");
+              dmgSel.innerHTML = '<option value="">Damage type (optional)</option><option value="Broken">Broken</option><option value="Expired">Expired</option><option value="Defective">Defective</option><option value="Scratched">Scratched</option><option value="Missing parts">Missing parts</option><option value="Packaging damage">Packaging damage</option><option value="Water damage">Water damage</option>';
+              const actSel = document.createElement("select");
+              actSel.innerHTML = '<option value="Dispose">Dispose</option><option value="Set Aside">Set Aside</option><option value="Return">Return</option><option value="Repair">Repair</option><option value="Discount">Discount</option><option value="Repackage">Repackage</option><option value="Inspect">Inspect</option>';
+              row1.append(dmgSel, actSel);
+              const recPill = document.createElement("p");
+              recPill.className = "defect-recommended-pill";
+              recPill.hidden = true;
+              dmgSel.addEventListener("change", function () {
+                const info = DAMAGE_RECOMMENDED_ACTIONS[dmgSel.value] || null;
+                if (info) {
+                  recPill.textContent = "Recommended: " + info.recommended;
+                  recPill.hidden = false;
+                  if (info.defaultAction) actSel.value = info.defaultAction;
+                } else {
+                  recPill.hidden = true;
+                }
+              });
+              const row2 = document.createElement("div");
+              row2.className = "detail-action-qty-row";
+              const isEgg = Boolean(currentProduct.isEggProduct);
+              const isPowder = Boolean(currentProduct.isPowderProduct && Number(currentProduct.unitAmount || 0) > 0);
+              const eggCounts = isEgg ? getEggCounts(currentProduct) : null;
+              const powderStats = isPowder ? getPowderStats(currentProduct, false) : null;
+              let unitSel = null;
+              if (isEgg || isPowder) {
+                unitSel = document.createElement("select");
+                unitSel.className = "deduct-unit-select";
+                unitSel.innerHTML = isEgg
+                  ? '<option value="eggs">Eggs</option><option value="stock">Trays (stock)</option>'
+                  : '<option value="stock">Stock (packs)</option><option value="scale">Scale (' + powderStats.unit + ')</option>';
+                row2.appendChild(unitSel);
+              }
+              const qtyInp = document.createElement("input");
+              qtyInp.type = "number";
+              qtyInp.value = "1";
+              const syncDetailBounds = function () {
+                const u = unitSel ? unitSel.value : "stock";
+                if (isEgg && u === "eggs") {
+                  qtyInp.min = "1"; qtyInp.max = String(eggCounts.totalEggs); qtyInp.step = "1";
+                } else if (isPowder && u === "scale") {
+                  qtyInp.min = "0.01"; qtyInp.max = String(powderStats.totalRemaining); qtyInp.step = "any";
+                } else {
+                  qtyInp.min = "1"; qtyInp.max = String(curTotal); qtyInp.step = "1";
+                }
+              };
+              syncDetailBounds();
+              unitSel?.addEventListener("change", syncDetailBounds);
+              const applyBtn = document.createElement("button");
+              applyBtn.type = "button";
+              applyBtn.className = "button button-remove button-sm";
+              applyBtn.textContent = "Apply";
+              const actionErr = document.createElement("p");
+              actionErr.className = "form-message";
+              applyBtn.addEventListener("click", async function () {
+                actionErr.textContent = "";
+                const u = unitSel ? unitSel.value : "stock";
+                const q = Number(qtyInp.value);
+                const maxV = Number(qtyInp.max || 0);
+                const valid = u === "scale" ? (Number.isFinite(q) && q > 0 && q <= maxV) : (Number.isInteger(q) && q >= 1 && q <= maxV);
+                if (!valid) {
+                  actionErr.textContent = "Enter a valid amount up to " + maxV + ".";
+                  return;
+                }
+                const dmg = dmgSel.value || "";
+                const act = actSel.value || "Dispose";
+                const rec = dmg && DAMAGE_RECOMMENDED_ACTIONS[dmg] ? DAMAGE_RECOMMENDED_ACTIONS[dmg].recommended : "";
+                const reasonStr = [dmg || "Stock adjustment", "[" + act + "]"].join(" ");
+                applyBtn.disabled = true;
+                const res = await adjustStock(currentProduct.id, q, "OUT", "", undefined, reasonStr, {
+                  unitType: u,
+                  defectType: dmg,
+                  defectAction: act,
+                  defectRecommendedAction: rec,
+                });
+                applyBtn.disabled = false;
+                if (!res.ok) {
+                  actionErr.textContent = res.error || "Could not apply action.";
+                  return;
+                }
+                const refreshed = getItems(activeBusinessId()).find(function (p) { return p.id === currentProduct.id; }) || currentProduct;
+                renderDetailDialog(refreshed);
+                render();
+                window.dispatchEvent(new Event("townmart:products-updated"));
+                notify(act + " applied to " + currentProduct.name + ".");
+              });
+              row2.append(qtyInp, applyBtn);
+              actionPanel.append(panelTitle, row1, recPill, row2, actionErr);
+              information.appendChild(actionPanel);
+            }
+            if (isMenuBusiness()) {
+              dialog.append(heading, photo, stock, information);
+            } else {
+              dialog.append(heading, photo, priceDetail, stock, information);
+            }
           };
           renderDetailDialog(product);
           document.body.appendChild(dialog); dialog.addEventListener("close", function () { dialog.remove(); }); dialog.showModal();
@@ -5173,11 +5949,87 @@
             stockProductId = product.id;
             const currentQuantity = Number(product.quantity || 0);
             const maximum = Math.max(0, 100000 - currentQuantity);
+            const isEgg = Boolean(product.isEggProduct);
+            const eggCounts = isEgg ? getEggCounts(product) : null;
+            const isPowder = Boolean(!isEgg && product.isPowderProduct && Number(product.unitAmount || 0) > 0);
+            const powderStats = isPowder ? getPowderStats(product, false) : null;
+            const menuMode = isMenuBusiness();
             document.getElementById("inventoryAddStockHeading").textContent = "Add stock · " + product.name;
-            document.getElementById("inventoryAddStockCurrent").textContent = "Current total stock: " + currentQuantity + " units. New units stay in Inventory until moved to On Display.";
+            const tailNote = menuMode
+              ? " New stock is ready for menu recipes."
+              : " New units stay in Inventory until moved to On Display.";
+            document.getElementById("inventoryAddStockCurrent").textContent = isEgg
+              ? ("Current total stock: " + eggCounts.trays + " trays (" + eggCounts.totalEggs + " eggs · " + eggCounts.perTray + "/tray)." + tailNote)
+              : isPowder
+                ? ("Current total stock: " + powderStats.stocks + " stock (" + formatDecimal(powderStats.totalRemaining) + " " + powderStats.unit + " left)." + tailNote)
+                : ("Current total stock: " + currentQuantity + " units." + tailNote);
+            const batchNote = document.getElementById("inventoryAddStockBatchNote");
+            if (batchNote) {
+              batchNote.textContent = menuMode
+                ? "The new delivery is added to Inventory as its own batch and tracked for recipe deductions."
+                : "The new delivery is added to Inventory as its own batch. You can move units to On Display separately.";
+            }
+            const eggUnitWrap = document.getElementById("inventoryAddStockEggUnitWrap");
+            const eggUnitSel = document.getElementById("inventoryAddStockUnitSelect");
+            const eggPreview = document.getElementById("inventoryAddStockEggPreview");
+            const powderWrap = document.getElementById("inventoryAddStockPowderWrap");
+            const powderInfo = document.getElementById("inventoryAddStockPowderInfo");
+            const customDetails = document.getElementById("inventoryAddStockCustomScaleDetails");
+            const customAmtInput = document.getElementById("inventoryAddStockCustomAmount");
+            const customUnitSel = document.getElementById("inventoryAddStockCustomUnit");
+            const powderPreview = document.getElementById("inventoryAddStockPowderPreview");
+            const qtyLabel = document.getElementById("inventoryAddStockQtyLabel");
             const quantityInput = document.getElementById("inventoryAddStockQuantity");
-            quantityInput.max = String(maximum);
+            if (eggUnitWrap) eggUnitWrap.hidden = !isEgg;
+            if (eggUnitSel) eggUnitSel.value = "stock";
+            if (powderWrap) powderWrap.hidden = !isPowder;
+            if (customAmtInput) customAmtInput.value = "";
+            if (customUnitSel) customUnitSel.value = "";
+            if (customDetails) customDetails.open = false;
+            if (powderInfo && isPowder) {
+              powderInfo.textContent = "Saved scale: " + formatDecimal(powderStats.unitAmount) + " " + powderStats.unit + " per stock (applied automatically).";
+            }
+            const updateAddStockPreview = function () {
+              const q = Math.max(0, Number(quantityInput.value || 0));
+              if (isEgg) {
+                const u = eggUnitSel ? eggUnitSel.value : "stock";
+                if (u === "eggs") {
+                  if (qtyLabel) qtyLabel.textContent = "Individual eggs to add";
+                  quantityInput.max = String(Math.max(1, maximum * eggCounts.perTray));
+                  if (eggPreview) eggPreview.textContent = "+" + q + " eggs → total " + (eggCounts.totalEggs + q) + " eggs (" + Math.ceil((eggCounts.totalEggs + q) / eggCounts.perTray) + " trays)";
+                } else {
+                  if (qtyLabel) qtyLabel.textContent = "Trays (stock) to add";
+                  quantityInput.max = String(maximum);
+                  if (eggPreview) eggPreview.textContent = "+" + q + (q === 1 ? " tray" : " trays") + " = +" + (q * eggCounts.perTray) + " eggs (total " + (eggCounts.totalEggs + q * eggCounts.perTray) + " eggs)";
+                }
+                return;
+              }
+              if (qtyLabel) qtyLabel.textContent = "Quantity to add";
+              quantityInput.max = String(maximum);
+              if (isPowder && powderPreview) {
+                const customAmt = Number(customAmtInput?.value || 0);
+                const customUnit = (customUnitSel && customUnitSel.value) ? customUnitSel.value : powderStats.unit;
+                if (customAmt > 0) {
+                  const perPackBase = convertMeasurementUnit(customAmt, customUnit, powderStats.unit);
+                  const totalAdded = Math.round(q * perPackBase * 1000) / 1000;
+                  const nextTotal = Math.round((powderStats.totalRemaining + totalAdded) * 1000) / 1000;
+                  const unitPart = customUnit.toLowerCase() === powderStats.unit.toLowerCase()
+                    ? ("+" + q + " × " + formatDecimal(customAmt) + " " + powderStats.unit + " = +" + formatDecimal(totalAdded) + " " + powderStats.unit)
+                    : ("+" + q + " × " + formatDecimal(customAmt) + " " + customUnit + " = +" + formatDecimal(totalAdded) + " " + powderStats.unit);
+                  powderPreview.textContent = unitPart + " → " + formatDecimal(nextTotal) + " " + powderStats.unit + " total";
+                } else {
+                  const totalAdded = Math.round(q * powderStats.unitAmount * 1000) / 1000;
+                  const nextTotal = Math.round((powderStats.totalRemaining + totalAdded) * 1000) / 1000;
+                  powderPreview.textContent = "+" + q + " stock (+" + formatDecimal(totalAdded) + " " + powderStats.unit + ") → " + formatDecimal(nextTotal) + " " + powderStats.unit + " total";
+                }
+              }
+            };
             quantityInput.value = maximum > 0 ? "1" : "0";
+            updateAddStockPreview();
+            if (eggUnitSel) eggUnitSel.onchange = updateAddStockPreview;
+            quantityInput.oninput = updateAddStockPreview;
+            if (customAmtInput) customAmtInput.oninput = updateAddStockPreview;
+            if (customUnitSel) customUnitSel.onchange = updateAddStockPreview;
             const lowStockInput = document.getElementById("inventoryAddStockLowStock");
             if (lowStockInput) lowStockInput.value = String(product.lowStockThreshold ?? Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
             const expiryInput = document.getElementById("inventoryAddStockExpiry");
@@ -5210,7 +6062,11 @@
             document.getElementById("confirmMoveToProductsButton").disabled = inventoryQuantity < 1;
             moveToProductsDialog.showModal();
           });
-          transferControls.append(addStockButton, catalogButton);
+          if (isMenuBusiness()) {
+            transferControls.append(addStockButton);
+          } else {
+            transferControls.append(addStockButton, catalogButton);
+          }
           card.appendChild(transferControls);
         }
         grid.appendChild(card);
@@ -5240,13 +6096,37 @@
     const deductDefectCheck = document.getElementById("deductStockDefectCheck");
     const deductDefectWrap = document.getElementById("deductStockDefectDescriptionWrap");
     const deductDefectDesc = document.getElementById("deductStockDefectDescription");
+    const deductDamageType = document.getElementById("deductStockDamageType");
+    const deductActionSelect = document.getElementById("deductStockActionSelect");
+    const deductRecommendedBadge = document.getElementById("deductStockRecommendedBadge");
+    function syncDeductRecommendedAction() {
+      const dmg = deductDamageType ? deductDamageType.value : "";
+      const info = DAMAGE_RECOMMENDED_ACTIONS[dmg] || null;
+      if (deductRecommendedBadge) {
+        if (info) {
+          deductRecommendedBadge.textContent = "Recommended action: " + info.recommended;
+          deductRecommendedBadge.hidden = false;
+        } else {
+          deductRecommendedBadge.textContent = "";
+          deductRecommendedBadge.hidden = true;
+        }
+      }
+      if (info && deductActionSelect && info.defaultAction) {
+        deductActionSelect.value = info.defaultAction;
+      }
+    }
+    deductDamageType?.addEventListener("change", syncDeductRecommendedAction);
     function syncDeductDefectUi() {
       const checked = Boolean(deductDefectCheck && deductDefectCheck.checked);
       if (deductDefectWrap) deductDefectWrap.hidden = !checked;
-      if (!checked && deductDefectDesc) deductDefectDesc.value = "";
-      if (checked) {
+      if (!checked) {
+        if (deductDefectDesc) deductDefectDesc.value = "";
+        if (deductDamageType) deductDamageType.value = "";
+        if (deductRecommendedBadge) deductRecommendedBadge.hidden = true;
+      } else {
         const reasonEl = document.getElementById("deductStockReasonSelect");
         if (reasonEl && !reasonEl.value) reasonEl.value = "Damaged / Broken";
+        syncDeductRecommendedAction();
       }
     }
     deductDefectCheck?.addEventListener("change", syncDeductDefectUi);
@@ -5273,29 +6153,80 @@
       let anyDeductible = false;
       chosen.forEach(function (item) {
         const available = Number(item.quantity || 0);
+        const isEgg = Boolean(item.isEggProduct);
+        const eggCounts = isEgg ? getEggCounts(item) : null;
+        const isPowder = Boolean(item.isPowderProduct && Number(item.unitAmount || 0) > 0);
+        const powderStats = isPowder ? getPowderStats(item, false) : null;
+        const hasAny = isEgg ? eggCounts.totalEggs > 0 : isPowder ? powderStats.totalRemaining > 0 : available > 0;
         const row = document.createElement("div");
-        row.className = "deduct-stock-item" + (available < 1 ? " is-empty" : "");
+        row.className = "deduct-stock-item" + (!hasAny ? " is-empty" : "");
         const head = document.createElement("div");
         head.className = "deduct-stock-item-head";
         const nameEl = document.createElement("strong");
         nameEl.textContent = item.name;
         const availEl = document.createElement("small");
-        availEl.textContent = available > 0 ? available + " in stock" : "No stock available";
+        if (isEgg) {
+          availEl.textContent = hasAny ? (eggCounts.trays + " trays · " + eggCounts.totalEggs + " eggs") : "No stock available";
+        } else if (isPowder) {
+          availEl.textContent = hasAny ? (powderStats.stocks + " stock · " + formatDecimal(powderStats.totalRemaining) + powderStats.unit + " left") : "No stock available";
+        } else {
+          availEl.textContent = available > 0 ? available + " in stock" : "No stock available";
+        }
         head.append(nameEl, availEl);
         row.appendChild(head);
-        if (available > 0) {
+        if (hasAny) {
           anyDeductible = true;
+          const unitRow = document.createElement("div");
+          unitRow.className = "deduct-unit-row";
+          let unitSelect = null;
+          if (isEgg || isPowder) {
+            unitSelect = document.createElement("select");
+            unitSelect.className = "deduct-unit-select";
+            unitSelect.setAttribute("aria-label", "Deduct unit for " + item.name);
+            if (isEgg) {
+              unitSelect.innerHTML = '<option value="eggs">Eggs (individual)</option><option value="stock">Trays (stock)</option>';
+            } else {
+              unitSelect.innerHTML = '<option value="stock">Stock (packs)</option><option value="scale">Scale (' + powderStats.unit + ')</option>';
+            }
+            unitRow.appendChild(unitSelect);
+          }
           const input = document.createElement("input");
           input.type = "number";
           input.className = "deduct-stock-qty-input";
           input.dataset.itemId = item.id;
           input.dataset.itemName = item.name;
-          input.min = "1";
-          input.max = String(available);
-          input.step = "1";
+          input.dataset.unitType = isEgg ? "eggs" : "stock";
+          input.dataset.unitLabel = isEgg ? "eggs" : (isPowder ? "stock" : "units");
+          const syncRowBounds = function () {
+            const u = unitSelect ? unitSelect.value : "stock";
+            input.dataset.unitType = u;
+            if (isEgg && u === "eggs") {
+              input.min = "1";
+              input.max = String(eggCounts.totalEggs);
+              input.step = "1";
+              input.dataset.unitLabel = "eggs";
+              if (Number(input.value) > eggCounts.totalEggs || Number(input.value) < 1) input.value = "1";
+            } else if (isPowder && u === "scale") {
+              input.min = "0.01";
+              input.max = String(powderStats.totalRemaining);
+              input.step = "any";
+              input.dataset.unitLabel = powderStats.unit;
+              const defVal = Math.min(powderStats.totalRemaining, powderStats.serving || 1);
+              input.value = String(formatDecimal(defVal));
+            } else {
+              input.min = "1";
+              input.max = String(available);
+              input.step = "1";
+              input.dataset.unitLabel = isEgg ? "trays" : "stock";
+              if (Number(input.value) > available || Number(input.value) < 1) input.value = "1";
+            }
+          };
           input.value = "1";
           input.required = true;
           input.setAttribute("aria-label", "Quantity to deduct for " + item.name);
+          syncRowBounds();
+          unitSelect?.addEventListener("change", syncRowBounds);
+          unitRow.appendChild(input);
           const bar = document.createElement("div");
           bar.className = "qty-quick-bar";
           [-5, -1, 1, 5, 10].forEach(function (delta) {
@@ -5304,13 +6235,16 @@
             btn.className = "qty-quick-btn" + (delta < 0 ? " is-deduct" : "");
             btn.textContent = (delta > 0 ? "+" : "") + delta;
             btn.addEventListener("click", function () {
-              const cur = Number(input.value) || 1;
-              const next = Math.min(available, Math.max(1, Math.round(cur + delta)));
+              const maxVal = Number(input.max || available);
+              const cur = Number(input.value) || 0;
+              const next = input.dataset.unitType === "scale"
+                ? Math.min(maxVal, Math.max(0.01, Math.round((cur + delta) * 1000) / 1000))
+                : Math.min(maxVal, Math.max(1, Math.round(cur + delta)));
               input.value = String(next);
             });
             bar.appendChild(btn);
           });
-          row.append(input, bar);
+          row.append(unitRow, bar);
         }
         list.appendChild(row);
       });
@@ -5328,7 +6262,10 @@
       const noteVal = (document.getElementById("deductStockReasonNote")?.value || "").trim();
       const isDefect = Boolean(deductDefectCheck && deductDefectCheck.checked);
       const defectDesc = isDefect && deductDefectDesc ? deductDefectDesc.value.trim() : "";
-      const effectiveReason = reasonSel || (isDefect ? "Damaged / Broken" : "");
+      const defectType = isDefect && deductDamageType ? deductDamageType.value : "";
+      const defectAction = isDefect && deductActionSelect ? deductActionSelect.value : "";
+      const defectRecommended = defectType && DAMAGE_RECOMMENDED_ACTIONS[defectType] ? DAMAGE_RECOMMENDED_ACTIONS[defectType].recommended : "";
+      const effectiveReason = reasonSel || (isDefect ? (defectType || "Damaged / Broken") : "");
       if (!effectiveReason) {
         if (err) err.textContent = "Please choose a reason for deducting stock.";
         return;
@@ -5345,7 +6282,8 @@
         if (noteVal) reasonParts.push(noteVal);
       }
       if (isDefect) {
-        reasonParts.push(defectDesc ? "Defect: " + defectDesc : "Defective / Broken");
+        const tag = [defectType || "Defective", defectAction ? "[" + defectAction + "]" : ""].filter(Boolean).join(" ");
+        reasonParts.push(defectDesc ? tag + ": " + defectDesc : tag);
       }
       const fullReason = reasonParts.join(" — ");
       const inputs = Array.from(document.querySelectorAll("#deductStockItemsList .deduct-stock-qty-input"));
@@ -5356,21 +6294,25 @@
       const plan = [];
       for (let i = 0; i < inputs.length; i++) {
         const inp = inputs[i];
+        const unitType = inp.dataset.unitType || "stock";
+        const unitLabel = inp.dataset.unitLabel || "units";
         const qty = Number(inp.value);
         const max = Number(inp.max || 0);
-        if (!Number.isInteger(qty) || qty < 1 || qty > max) {
-          if (err) err.textContent = "Enter a whole quantity from 1 to " + max + " for " + inp.dataset.itemName + ".";
+        const valid = unitType === "scale"
+          ? (Number.isFinite(qty) && qty > 0 && qty <= max)
+          : (Number.isInteger(qty) && qty >= 1 && qty <= max);
+        if (!valid) {
+          if (err) err.textContent = "Enter a valid quantity up to " + max + " " + unitLabel + " for " + inp.dataset.itemName + ".";
           return;
         }
-        plan.push({ id: inp.dataset.itemId, name: inp.dataset.itemName, qty: qty });
+        plan.push({ id: inp.dataset.itemId, name: inp.dataset.itemName, qty: qty, unitType: unitType, unitLabel: unitLabel });
       }
-      const totalUnits = plan.reduce(function (sum, p) { return sum + p.qty; }, 0);
       const ok = await showConfirmModal({
-        eyebrow: "CONFIRM STOCK DEDUCTION",
-        title: "Deduct " + totalUnits + (totalUnits === 1 ? " unit?" : " units?"),
-        message: "Reason: " + fullReason + ". Products stay in inventory with updated stock and the deduction will be recorded in History.",
-        details: plan.map(function (p) { return { label: p.name, value: "−" + p.qty + " units" }; }),
-        confirmLabel: "Confirm Deduction",
+        eyebrow: defectAction ? ("CONFIRM " + defectAction.toUpperCase()) : "CONFIRM STOCK DEDUCTION",
+        title: (defectAction ? defectAction : "Deduct") + " selected stock?",
+        message: "Reason: " + fullReason + ". Products stay in inventory with updated stock and the change will be recorded in History.",
+        details: plan.map(function (p) { return { label: p.name, value: "−" + formatDecimal(p.qty) + " " + p.unitLabel }; }),
+        confirmLabel: defectAction ? ("Confirm " + defectAction) : "Confirm Deduction",
         danger: true,
       });
       if (!ok) return;
@@ -5379,7 +6321,13 @@
       if (submitBtn) submitBtn.disabled = true;
       let failed = "";
       for (let i = 0; i < plan.length; i++) {
-        const res = await adjustStock(plan[i].id, plan[i].qty, "OUT", "", undefined, fullReason);
+        const res = await adjustStock(plan[i].id, plan[i].qty, "OUT", "", undefined, fullReason, {
+          unitType: plan[i].unitType,
+          defectType: defectType,
+          defectAction: defectAction,
+          defectRecommendedAction: defectRecommended,
+          defectDescription: defectDesc,
+        });
         if (!res.ok) {
           failed = res.error || ("Could not deduct stock for " + plan[i].name + ".");
           break;
@@ -5401,7 +6349,7 @@
       render();
       window.dispatchEvent(new Event("townmart:products-updated"));
       window.dispatchEvent(new Event("townmart:business-data-updated"));
-      notify("Deducted " + totalUnits + (totalUnits === 1 ? " unit" : " units") + " (" + fullReason + ").");
+      notify((defectAction ? defectAction + " recorded" : "Stock deducted") + " (" + fullReason + ").");
     });
 
     removeButton.addEventListener("click", function () {
@@ -5492,9 +6440,24 @@
       if (addingStock) return;
       const quantity = Number(document.getElementById("inventoryAddStockQuantity").value);
       const product = products.find(function (item) { return item.id === stockProductId; });
+      const isEgg = Boolean(product && product.isEggProduct);
+      const isPowder = Boolean(product && !isEgg && product.isPowderProduct && Number(product.unitAmount || 0) > 0);
+      const powderStats = isPowder ? getPowderStats(product, false) : null;
+      const customAmtInput = document.getElementById("inventoryAddStockCustomAmount");
+      const customUnitSel = document.getElementById("inventoryAddStockCustomUnit");
+      const customPackAmt = isPowder ? Number(customAmtInput?.value || 0) : 0;
+      const customPackUnit = isPowder && customUnitSel && customUnitSel.value ? customUnitSel.value : (powderStats ? powderStats.unit : "g");
+      const useCustomScale = Boolean(isPowder && Number.isFinite(customPackAmt) && customPackAmt > 0);
+      const eggUnitSel = document.getElementById("inventoryAddStockUnitSelect");
+      const addUnitType = isEgg && eggUnitSel ? eggUnitSel.value : (useCustomScale ? "scale" : "stock");
+      const eggCounts = isEgg ? getEggCounts(product) : null;
       const expiryDate = product && isOtherCategory(product.category) ? "" : document.getElementById("inventoryAddStockExpiry").value;
       const lowStockVal = document.getElementById("inventoryAddStockLowStock")?.value;
-      const maximum = product ? Math.max(0, 100000 - Number(product.quantity || 0)) : 0;
+      const maximum = product
+        ? (isEgg && addUnitType === "eggs"
+          ? Math.max(0, (100000 - Number(product.quantity || 0)) * eggCounts.perTray)
+          : Math.max(0, 100000 - Number(product.quantity || 0)))
+        : 0;
       const error = document.getElementById("inventoryAddStockError");
       if (!product || !Number.isInteger(quantity) || quantity < 1 || quantity > maximum) {
         error.textContent = "Enter a whole quantity from 1 to " + maximum + ".";
@@ -5504,15 +6467,33 @@
         error.textContent = "Choose an expiry date today or later, or leave it blank.";
         return;
       }
+      const customAddedBase = useCustomScale
+        ? Math.round(quantity * convertMeasurementUnit(customPackAmt, customPackUnit, powderStats.unit) * 1000) / 1000
+        : 0;
+      const submitQty = useCustomScale ? customAddedBase : quantity;
+      const addLabel = isEgg
+        ? (addUnitType === "eggs" ? ("+" + quantity + " eggs") : ("+" + quantity + " trays (+" + (quantity * eggCounts.perTray) + " eggs)"))
+        : useCustomScale
+          ? ("+" + quantity + " × " + formatDecimal(customPackAmt) + " " + customPackUnit + " (+" + formatDecimal(customAddedBase) + " " + powderStats.unit + ")")
+          : isPowder
+            ? ("+" + quantity + " stock (+" + formatDecimal(quantity * powderStats.unitAmount) + " " + powderStats.unit + ")")
+            : ("+" + quantity + " units");
+      const newTotalLabel = isEgg
+        ? (addUnitType === "eggs"
+          ? (Math.ceil((eggCounts.totalEggs + quantity) / eggCounts.perTray) + " trays (" + (eggCounts.totalEggs + quantity) + " eggs)")
+          : ((eggCounts.trays + quantity) + " trays (" + (eggCounts.totalEggs + quantity * eggCounts.perTray) + " eggs)"))
+        : isPowder
+          ? (formatDecimal(Math.round((powderStats.totalRemaining + (useCustomScale ? customAddedBase : quantity * powderStats.unitAmount)) * 1000) / 1000) + " " + powderStats.unit + " total")
+          : ((Number(product.quantity || 0) + quantity) + " units");
       const ok = await showConfirmModal({
         eyebrow: "REVIEW STOCK DELIVERY",
         title: "Confirm stock addition",
         message: "Review the details below before adding this batch to inventory.",
         confirmLabel: "Confirm & Add Stock",
         details: [
-          { label: "Product", value: product.name },
-          { label: "Quantity to add", value: "+" + quantity + " units" },
-          { label: "New total stock", value: (Number(product.quantity || 0) + quantity) + " units" },
+          { label: isMenuBusiness() ? "Item" : "Product", value: product.name },
+          { label: "Quantity to add", value: addLabel },
+          { label: "New total stock", value: newTotalLabel },
           { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (product.lowStockThreshold ?? 5)) + " units" },
           { label: "Expiry date", value: isOtherCategory(product.category) ? "No expiry (Other category)" : (expiryDate || "No expiry date set") },
         ],
@@ -5522,7 +6503,7 @@
       const submit = document.getElementById("saveInventoryAddStockButton");
       submit.disabled = true;
       try {
-        const result = await addStock(stockProductId, quantity, expiryDate, lowStockVal);
+        const result = await adjustStock(stockProductId, submitQty, "IN", expiryDate, lowStockVal, "", { unitType: addUnitType });
         if (!result.ok) {
           error.textContent = result.error;
           return;
@@ -5530,13 +6511,13 @@
         closeInventoryAddStockDialog();
         render();
         window.dispatchEvent(new Event("townmart:products-updated"));
-        notify("Added " + quantity + " units of " + result.item.name + ".");
+        notify("Added " + addLabel.replace(/^\+/, "") + " of " + product.name + ".");
       } finally {
         addingStock = false;
         submit.disabled = false;
       }
     });
-    search.addEventListener("input", function () { currentPage = 1; render(); });
+    search.addEventListener("input", debounceFn(function () { currentPage = 1; render(); }, 120));
     window.addEventListener("townmart:categories-updated", render);
     window.addEventListener("townmart:products-updated", render);
     window.addEventListener("townmart:business-data-updated", render);
@@ -5597,6 +6578,9 @@
           (!selectedCategoryFilter || item.category === selectedCategoryFilter)
         );
       }).sort(function (a, b) {
+        const outA = Number(a.quantity || 0) < 1 ? 0 : 1;
+        const outB = Number(b.quantity || 0) < 1 ? 0 : 1;
+        if (outA !== outB) return outA - outB;
         const diff = Number(b.quantity || 0) - Number(a.quantity || 0);
         if (diff !== 0) return diff;
         return String(a.name || "").localeCompare(String(b.name || ""));
@@ -5670,6 +6654,16 @@
         const stockSummary = document.createElement("span");
         stockSummary.className = "product-stock-summary" + (noStock ? " is-no-stock-hidden" : "");
         stockSummary.textContent = noStock ? "OUT OF STOCK" : totalQty + " in stock";
+        const stockBadges = document.createElement("div");
+        stockBadges.className = "product-stock-badges" + (noStock ? " is-no-stock-hidden" : "");
+        stockBadges.appendChild(stockSummary);
+        if (!isMenuBusiness()) {
+          const displaySummary = document.createElement("span");
+          displaySummary.className = "product-display-summary" + (productsQuantity < 1 ? " is-zero-display" : "");
+          displaySummary.textContent = productsQuantity + " on display";
+          displaySummary.title = productsQuantity + " on display · " + inventoryQuantity + " in inventory";
+          stockBadges.appendChild(displaySummary);
+        }
         if (noStock) {
           const overlay = document.createElement("span");
           overlay.className = "card-out-of-stock-overlay";
@@ -5686,11 +6680,49 @@
         addStockBtn.addEventListener("click", function () {
           stockProductId = item.id;
           stockDirection = "IN";
+          const isPowder = Boolean(!item.isEggProduct && item.isPowderProduct && Number(item.unitAmount || 0) > 0);
+          const powderStats = isPowder ? getPowderStats(item, false) : null;
           document.getElementById("staffStockMovementHeading").textContent = "Add stock · " + item.name;
           document.getElementById("staffStockMovementProduct").textContent = item.name;
-          document.getElementById("staffStockMovementAvailable").textContent = "Current stock: " + totalQty + " units";
-          document.getElementById("staffStockMovementQuantity").max = String(Math.max(1, 100000 - totalQty));
-          document.getElementById("staffStockMovementQuantity").value = "1";
+          document.getElementById("staffStockMovementAvailable").textContent = isPowder
+            ? ("Current stock: " + powderStats.stocks + " stock (" + formatDecimal(powderStats.totalRemaining) + " " + powderStats.unit + " left)")
+            : ("Current stock: " + totalQty + " units");
+          const qtyEl = document.getElementById("staffStockMovementQuantity");
+          qtyEl.max = String(Math.max(1, 100000 - totalQty));
+          qtyEl.value = "1";
+          const powderWrap = document.getElementById("staffStockPowderWrap");
+          const powderInfo = document.getElementById("staffStockPowderInfo");
+          const customDetails = document.getElementById("staffStockCustomScaleDetails");
+          const customAmt = document.getElementById("staffStockCustomAmount");
+          const customUnit = document.getElementById("staffStockCustomUnit");
+          const powderPreview = document.getElementById("staffStockPowderPreview");
+          if (powderWrap) powderWrap.hidden = !isPowder;
+          if (customAmt) customAmt.value = "";
+          if (customUnit) customUnit.value = "";
+          if (customDetails) customDetails.open = false;
+          if (powderInfo && isPowder) {
+            powderInfo.textContent = "Saved scale: " + formatDecimal(powderStats.unitAmount) + " " + powderStats.unit + " per stock (applied automatically).";
+          }
+          const updateStaffPowderPreview = function () {
+            if (!isPowder || !powderPreview) return;
+            const q = Math.max(0, Number(qtyEl.value || 0));
+            const cAmt = Number(customAmt?.value || 0);
+            const cUnit = (customUnit && customUnit.value) ? customUnit.value : powderStats.unit;
+            if (cAmt > 0) {
+              const perPackBase = convertMeasurementUnit(cAmt, cUnit, powderStats.unit);
+              const added = Math.round(q * perPackBase * 1000) / 1000;
+              const nextTotal = Math.round((powderStats.totalRemaining + added) * 1000) / 1000;
+              powderPreview.textContent = "+" + q + " × " + formatDecimal(cAmt) + " " + cUnit + " = +" + formatDecimal(added) + " " + powderStats.unit + " → " + formatDecimal(nextTotal) + " " + powderStats.unit + " total";
+            } else {
+              const added = Math.round(q * powderStats.unitAmount * 1000) / 1000;
+              const nextTotal = Math.round((powderStats.totalRemaining + added) * 1000) / 1000;
+              powderPreview.textContent = "+" + q + " stock (+" + formatDecimal(added) + " " + powderStats.unit + ") → " + formatDecimal(nextTotal) + " " + powderStats.unit + " total";
+            }
+          };
+          updateStaffPowderPreview();
+          qtyEl.oninput = updateStaffPowderPreview;
+          if (customAmt) customAmt.oninput = updateStaffPowderPreview;
+          if (customUnit) customUnit.onchange = updateStaffPowderPreview;
           const lowStockInput = document.getElementById("staffStockLowStock");
           if (lowStockInput) lowStockInput.value = String(item.lowStockThreshold ?? Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
           const expiryInput = document.getElementById("staffStockExpiryDate");
@@ -5724,11 +6756,44 @@
           document.getElementById("confirmMoveToProductsButton").disabled = inventoryQuantity < 1;
           moveDialog.showModal();
         });
-        actions.append(addStockBtn, moveBtn);
-        card.append(top, photoFrame, name, price, stockSummary, detail, actions);
+        if (isMenuBusiness()) {
+          actions.append(addStockBtn);
+        } else {
+          actions.append(addStockBtn, moveBtn);
+        }
+        if (isMenuBusiness()) {
+          card.append(top, photoFrame, name, stockBadges);
+        } else {
+          card.append(top, photoFrame, name, price, stockBadges);
+        }
+        const specialBadgeText = buildSpecialStockBadgeText(item, false);
+        if (specialBadgeText) {
+          const specialBadge = document.createElement("span");
+          specialBadge.className = "product-special-badge";
+          specialBadge.textContent = specialBadgeText;
+          card.appendChild(specialBadge);
+        }
+        const setAsideText = buildSetAsideBadgeText(item);
+        if (setAsideText) {
+          const asideBadge = document.createElement("span");
+          asideBadge.className = "product-set-aside-badge";
+          asideBadge.textContent = "📦 " + setAsideText;
+          card.appendChild(asideBadge);
+        }
+        if (item.hasDefect) {
+          const cardDefect = document.createElement("span");
+          cardDefect.className = "product-defect-badge";
+          const defectHeader = [item.defectType || "Defective", item.defectAction ? "(" + item.defectAction + ")" : ""].filter(Boolean).join(" ");
+          cardDefect.textContent = item.defectDescription
+            ? "⚠ " + defectHeader + ": " + item.defectDescription
+            : "⚠ " + defectHeader;
+          cardDefect.title = item.defectDescription || defectHeader;
+          card.appendChild(cardDefect);
+        }
+        card.append(detail, actions);
         card.setAttribute("tabindex", "0");
         card.setAttribute("role", "button");
-        card.setAttribute("aria-label", item.name + ", " + stockSummary.textContent + ". Open product details.");
+        card.setAttribute("aria-label", item.name + ", " + stockSummary.textContent + (!isMenuBusiness() && !noStock ? ", " + productsQuantity + " on display" : "") + ". Open product details.");
         const openProductDetails = function (event) {
           if (event.target.closest("button, label, input, select")) return;
           const canRemoveExpired = ["Admin", "Owner", "Staff"].includes(getCurrentUser()?.role) || can(getCurrentUser()?.role, "stock.add");
@@ -5751,7 +6816,10 @@
             photo.classList.add("product-detail-large-photo");
             const priceDetail = document.createElement("p");
             priceDetail.className = "product-price";
-            priceDetail.textContent = moneyCents(Number.isInteger(currentItem.priceCents) ? currentItem.priceCents : Math.round(Number(currentItem.price || 0) * 100));
+            const basePriceText = moneyCents(Number.isInteger(currentItem.priceCents) ? currentItem.priceCents : Math.round(Number(currentItem.price || 0) * 100));
+            priceDetail.textContent = currentItem.isEggProduct
+              ? (basePriceText + "/tray · " + moneyCents(getEggPriceCents(currentItem)) + "/egg")
+              : basePriceText;
             const curTotal = Number(currentItem.quantity || 0);
             const curDisplay = checkoutAvailableQuantity(currentItem);
             const curInv = Math.max(0, curTotal - curDisplay);
@@ -5782,20 +6850,171 @@
               },
             });
             information.append(cat, alloc, totalRow);
+            const detailSpecial = buildSpecialStockBadgeText(currentItem, false);
+            if (detailSpecial) {
+              const specialRow = document.createElement("div");
+              specialRow.className = "product-special-detail-box";
+              if (currentItem.isEggProduct) {
+                const e = getEggCounts(currentItem);
+                specialRow.innerHTML = "<strong>🥚 Egg Tracking</strong><p>" + e.totalEggs + " total eggs (" + e.trays + " trays · " + e.perTray + " eggs/tray) · " + e.displayEggs + " eggs On Display</p>";
+              } else if (currentItem.isPowderProduct) {
+                const p = getPowderStats(currentItem, false);
+                specialRow.innerHTML = "<strong>⚖ Coffee / Powder Scale</strong><p>" + formatDecimal(p.unitAmount) + " " + p.unit + " per stock · " + formatDecimal(p.openRemaining) + " " + p.unit + " left in open stock · −" + formatDecimal(p.serving) + " " + p.unit + " per checkout</p>";
+              }
+              information.appendChild(specialRow);
+            }
+            const detailAside = buildSetAsideBadgeText(currentItem);
+            if (detailAside) {
+              const asideRow = document.createElement("div");
+              asideRow.className = "product-aside-detail-box";
+              asideRow.innerHTML = "<strong>📦 Set Aside</strong><p>" + detailAside + "</p>";
+              information.appendChild(asideRow);
+            }
             if (currentItem.hasDefect) {
               const defectBox = document.createElement("div");
               defectBox.className = "product-defect-detail-box";
               const defectTitle = document.createElement("strong");
-              defectTitle.textContent = "⚠ Broken / Defective";
+              defectTitle.textContent = "⚠ " + [currentItem.defectType || "Broken / Defective", currentItem.defectAction ? "· " + currentItem.defectAction : ""].filter(Boolean).join(" ");
               const defectText = document.createElement("p");
-              defectText.textContent = currentItem.defectDescription
-                ? currentItem.defectDescription
-                : "Marked as broken or defective.";
+              const recNote = currentItem.defectRecommendedAction ? ("Recommended: " + currentItem.defectRecommendedAction + ". ") : "";
+              defectText.textContent = recNote + (currentItem.defectDescription || "Marked as broken or defective.");
               defectBox.append(defectTitle, defectText);
+              if (can(getCurrentUser()?.role, "product.edit")) {
+                const clearDefectBtn = document.createElement("button");
+                clearDefectBtn.type = "button";
+                clearDefectBtn.className = "button button-soft button-xs detail-clear-defect-btn";
+                clearDefectBtn.textContent = "Clear defect status";
+                clearDefectBtn.addEventListener("click", async function () {
+                  clearDefectBtn.disabled = true;
+                  const res = await editItem(currentItem.id, {
+                    name: currentItem.name,
+                    price: currentItem.price,
+                    hasDefect: false,
+                    defectType: "",
+                    defectAction: "",
+                    defectRecommendedAction: "",
+                    defectDescription: "",
+                    setAsideQuantity: 0,
+                    setAsideEggs: 0,
+                    setAsideAmount: 0,
+                  });
+                  if (!res.ok) {
+                    notify(res.error || "Could not clear defect status.");
+                    clearDefectBtn.disabled = false;
+                    return;
+                  }
+                  renderDetailDialog(res.item || currentItem);
+                  render();
+                  window.dispatchEvent(new Event("townmart:products-updated"));
+                  notify("Defect status cleared for " + currentItem.name + ".");
+                });
+                defectBox.appendChild(clearDefectBtn);
+              }
               information.appendChild(defectBox);
             }
             information.appendChild(tracking);
-            dialog.append(heading, photo, priceDetail, stock, information);
+            if (canRemoveExpired && (curTotal > 0 || (currentItem.isEggProduct && getEggCounts(currentItem).totalEggs > 0))) {
+              const actionPanel = document.createElement("div");
+              actionPanel.className = "detail-quick-action-panel";
+              const panelTitle = document.createElement("strong");
+              panelTitle.textContent = "Remove / Defect Action";
+              const row1 = document.createElement("div");
+              row1.className = "detail-action-grid";
+              const dmgSel = document.createElement("select");
+              dmgSel.innerHTML = '<option value="">Damage type (optional)</option><option value="Broken">Broken</option><option value="Expired">Expired</option><option value="Defective">Defective</option><option value="Scratched">Scratched</option><option value="Missing parts">Missing parts</option><option value="Packaging damage">Packaging damage</option><option value="Water damage">Water damage</option>';
+              const actSel = document.createElement("select");
+              actSel.innerHTML = '<option value="Dispose">Dispose</option><option value="Set Aside">Set Aside</option><option value="Return">Return</option><option value="Repair">Repair</option><option value="Discount">Discount</option><option value="Repackage">Repackage</option><option value="Inspect">Inspect</option>';
+              row1.append(dmgSel, actSel);
+              const recPill = document.createElement("p");
+              recPill.className = "defect-recommended-pill";
+              recPill.hidden = true;
+              dmgSel.addEventListener("change", function () {
+                const info = DAMAGE_RECOMMENDED_ACTIONS[dmgSel.value] || null;
+                if (info) {
+                  recPill.textContent = "Recommended: " + info.recommended;
+                  recPill.hidden = false;
+                  if (info.defaultAction) actSel.value = info.defaultAction;
+                } else {
+                  recPill.hidden = true;
+                }
+              });
+              const row2 = document.createElement("div");
+              row2.className = "detail-action-qty-row";
+              const isEgg = Boolean(currentItem.isEggProduct);
+              const isPowder = Boolean(currentItem.isPowderProduct && Number(currentItem.unitAmount || 0) > 0);
+              const eggCounts = isEgg ? getEggCounts(currentItem) : null;
+              const powderStats = isPowder ? getPowderStats(currentItem, false) : null;
+              let unitSel = null;
+              if (isEgg || isPowder) {
+                unitSel = document.createElement("select");
+                unitSel.className = "deduct-unit-select";
+                unitSel.innerHTML = isEgg
+                  ? '<option value="eggs">Eggs</option><option value="stock">Trays (stock)</option>'
+                  : '<option value="stock">Stock (packs)</option><option value="scale">Scale (' + powderStats.unit + ')</option>';
+                row2.appendChild(unitSel);
+              }
+              const qtyInp = document.createElement("input");
+              qtyInp.type = "number";
+              qtyInp.value = "1";
+              const syncDetailBounds = function () {
+                const u = unitSel ? unitSel.value : "stock";
+                if (isEgg && u === "eggs") {
+                  qtyInp.min = "1"; qtyInp.max = String(eggCounts.totalEggs); qtyInp.step = "1";
+                } else if (isPowder && u === "scale") {
+                  qtyInp.min = "0.01"; qtyInp.max = String(powderStats.totalRemaining); qtyInp.step = "any";
+                } else {
+                  qtyInp.min = "1"; qtyInp.max = String(curTotal); qtyInp.step = "1";
+                }
+              };
+              syncDetailBounds();
+              unitSel?.addEventListener("change", syncDetailBounds);
+              const applyBtn = document.createElement("button");
+              applyBtn.type = "button";
+              applyBtn.className = "button button-remove button-sm";
+              applyBtn.textContent = "Apply";
+              const actionErr = document.createElement("p");
+              actionErr.className = "form-message";
+              applyBtn.addEventListener("click", async function () {
+                actionErr.textContent = "";
+                const u = unitSel ? unitSel.value : "stock";
+                const q = Number(qtyInp.value);
+                const maxV = Number(qtyInp.max || 0);
+                const valid = u === "scale" ? (Number.isFinite(q) && q > 0 && q <= maxV) : (Number.isInteger(q) && q >= 1 && q <= maxV);
+                if (!valid) {
+                  actionErr.textContent = "Enter a valid amount up to " + maxV + ".";
+                  return;
+                }
+                const dmg = dmgSel.value || "";
+                const act = actSel.value || "Dispose";
+                const rec = dmg && DAMAGE_RECOMMENDED_ACTIONS[dmg] ? DAMAGE_RECOMMENDED_ACTIONS[dmg].recommended : "";
+                const reasonStr = [dmg || "Stock adjustment", "[" + act + "]"].join(" ");
+                applyBtn.disabled = true;
+                const res = await adjustStock(currentItem.id, q, "OUT", "", undefined, reasonStr, {
+                  unitType: u,
+                  defectType: dmg,
+                  defectAction: act,
+                  defectRecommendedAction: rec,
+                });
+                applyBtn.disabled = false;
+                if (!res.ok) {
+                  actionErr.textContent = res.error || "Could not apply action.";
+                  return;
+                }
+                const refreshed = getItems(activeBusinessId()).find(function (p) { return p.id === currentItem.id; }) || currentItem;
+                renderDetailDialog(refreshed);
+                render();
+                window.dispatchEvent(new Event("townmart:products-updated"));
+                notify(act + " applied to " + currentItem.name + ".");
+              });
+              row2.append(qtyInp, applyBtn);
+              actionPanel.append(panelTitle, row1, recPill, row2, actionErr);
+              information.appendChild(actionPanel);
+            }
+            if (isMenuBusiness()) {
+              dialog.append(heading, photo, stock, information);
+            } else {
+              dialog.append(heading, photo, priceDetail, stock, information);
+            }
           };
           renderDetailDialog(item);
           document.body.appendChild(dialog);
@@ -5879,16 +7098,35 @@
         ? document.getElementById("staffStockExpiryDate").value
         : "";
       const lowStockVal = stockDirection === "IN" ? document.getElementById("staffStockLowStock")?.value : undefined;
+      const isPowder = Boolean(stockDirection === "IN" && !current.isEggProduct && current.isPowderProduct && Number(current.unitAmount || 0) > 0);
+      const powderStats = isPowder ? getPowderStats(current, false) : null;
+      const customPackAmt = isPowder ? Number(document.getElementById("staffStockCustomAmount")?.value || 0) : 0;
+      const customPackUnitSel = document.getElementById("staffStockCustomUnit");
+      const customPackUnit = (isPowder && customPackUnitSel && customPackUnitSel.value) ? customPackUnitSel.value : (powderStats ? powderStats.unit : "g");
+      const useCustomScale = Boolean(isPowder && Number.isFinite(customPackAmt) && customPackAmt > 0);
+      const customAddedBase = useCustomScale
+        ? Math.round(quantity * convertMeasurementUnit(customPackAmt, customPackUnit, powderStats.unit) * 1000) / 1000
+        : 0;
+      const submitQty = useCustomScale ? customAddedBase : quantity;
+      const addUnitType = useCustomScale ? "scale" : "stock";
       if (stockDirection === "IN") {
+        const addLabel = useCustomScale
+          ? ("+" + quantity + " × " + formatDecimal(customPackAmt) + " " + customPackUnit + " (+" + formatDecimal(customAddedBase) + " " + powderStats.unit + ")")
+          : isPowder
+            ? ("+" + quantity + " stock (+" + formatDecimal(quantity * powderStats.unitAmount) + " " + powderStats.unit + ")")
+            : ("+" + quantity + " units");
+        const newTotalLabel = isPowder
+          ? (formatDecimal(Math.round((powderStats.totalRemaining + (useCustomScale ? customAddedBase : quantity * powderStats.unitAmount)) * 1000) / 1000) + " " + powderStats.unit + " total")
+          : ((Number(current.quantity || 0) + quantity) + " units");
         const ok = await showConfirmModal({
           eyebrow: "REVIEW STOCK DELIVERY",
           title: "Confirm stock addition",
           message: "Review the details below before adding this batch to inventory.",
           confirmLabel: "Confirm & Add Stock",
           details: [
-            { label: "Product", value: current.name },
-            { label: "Quantity to add", value: "+" + quantity + " units" },
-            { label: "New total stock", value: (Number(current.quantity || 0) + quantity) + " units" },
+            { label: isMenuBusiness() ? "Item" : "Product", value: current.name },
+            { label: "Quantity to add", value: addLabel },
+            { label: "New total stock", value: newTotalLabel },
             { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (current.lowStockThreshold ?? 5)) + " units" },
             { label: "Expiry date", value: isOtherCategory(current.category) ? "No expiry (Other category)" : (expiryVal || "No expiry date set") },
           ],
@@ -5896,7 +7134,7 @@
         if (!ok) return;
       }
       submit.disabled = true;
-      const result = await adjustStock(stockProductId, quantity, stockDirection, expiryVal, lowStockVal);
+      const result = await adjustStock(stockProductId, submitQty, stockDirection, expiryVal, lowStockVal, "", { unitType: addUnitType });
       submit.disabled = false;
       if (!result.ok) { error.textContent = result.error; return; }
       stockDialog.close();
@@ -5904,11 +7142,10 @@
       window.dispatchEvent(new Event("townmart:products-updated"));
       notify((stockDirection === "OUT" ? "Removed " : "Added ") + quantity + " units of " + result.item.name + ".");
     });
-    search.addEventListener("input", function () { currentPage = 1; render(); });
+    search.addEventListener("input", debounceFn(function () { currentPage = 1; render(); }, 120));
     window.addEventListener("townmart:categories-updated", render);
     window.addEventListener("townmart:products-updated", render);
     window.addEventListener("townmart:business-data-updated", render);
-    window.addEventListener("townmart:products-updated", render);
     updateSharedProfile();
     render();
   }
@@ -6401,17 +7638,273 @@
     const defectCheck = document.getElementById("productDefectCheck");
     const defectWrap = document.getElementById("productDefectDescriptionWrap");
     const defectDescInput = document.getElementById("productDefectDescription");
+    const defectTypeSelect = document.getElementById("productDefectTypeSelect");
+    const defectRecommendedBadge = document.getElementById("productDefectRecommendedBadge");
+    const defectActionSelect = document.getElementById("productDefectActionSelect");
+    const defectUnitWrap = document.getElementById("productDefectUnitWrap");
+    const defectUnitSelect = document.getElementById("productDefectUnitSelect");
+    const defectQtyInput = document.getElementById("productDefectQuantityInput");
+    const defectQtyLabel = document.getElementById("productDefectQtyLabel");
+    const qtyInputEl = document.getElementById("productQuantityInput");
+    const eggOptionsWrap = document.getElementById("productEggOptionsWrap");
+    const isEggCheck = document.getElementById("productIsEggCheck");
+    const eggDetailsWrap = document.getElementById("productEggDetailsWrap");
+    const eggsPerTrayInput = document.getElementById("productEggsPerTrayInput");
+    const eggPriceInput = document.getElementById("productEggPriceInput");
+    const priceInputEl = document.getElementById("productPriceInput");
+    const priceLabelEl = document.getElementById("productPriceLabel");
+    const totalEggsPreview = document.getElementById("productTotalEggsPreview");
+    const toggleInlineCatBtn = document.getElementById("toggleInlineCategoryBtn");
+    const inlineCatWrap = document.getElementById("inlineAddCategoryWrap");
+    const inlineCatInput = document.getElementById("inlineNewCategoryInput");
+    const saveInlineCatBtn = document.getElementById("saveInlineCategoryBtn");
+    const scaleToggleWrap = document.getElementById("productScaleToggleWrap");
+    const isMeasuredCheck = document.getElementById("productIsMeasuredCheck");
+    const powderOptionsWrap = document.getElementById("productPowderOptionsWrap");
+    const measurementUnitInput = document.getElementById("productMeasurementUnitInput");
+    const unitAmountInput = document.getElementById("productUnitAmountInput");
+    const checkoutDeductionInput = document.getElementById("productCheckoutDeductionInput");
+    const deductionUnitInput = document.getElementById("productDeductionUnitInput");
+    const deductionLabelText = document.getElementById("productDeductionLabelText");
+    const powderPreview = document.getElementById("productPowderPreview");
 
     let photoData = "";
     let editingProductId = "";
     let productSaving = false;
 
+    function syncSpecialPreviews() {
+      const cat = categoryInput ? categoryInput.value : "";
+      const isEgg = Boolean(eggOptionsWrap && !eggOptionsWrap.hidden && isEggCheck && isEggCheck.checked);
+      const isPowder = Boolean(!isEgg && (isPowderCategory(cat) || (isMeasuredCheck && isMeasuredCheck.checked)));
+      if (powderOptionsWrap) powderOptionsWrap.hidden = !isPowder;
+      if (unitAmountInput) unitAmountInput.required = isPowder;
+      if (eggDetailsWrap) eggDetailsWrap.hidden = !isEgg;
+      const trays = Math.max(0, Number(qtyInputEl?.value || 0));
+      const perTray = Math.max(1, Math.floor(Number(eggsPerTrayInput?.value || 30)));
+      if (priceLabelEl) priceLabelEl.textContent = isEgg ? "Price per tray (PHP)" : "Price (PHP)";
+      if (eggPriceInput && isEgg) {
+        const trayPrice = Number(priceInputEl?.value || 0);
+        eggPriceInput.placeholder = trayPrice > 0
+          ? "Auto: ₱" + (Math.round((trayPrice / perTray) * 100) / 100).toFixed(2)
+          : "Auto from tray";
+      }
+      if (totalEggsPreview) {
+        const rawEggs = trays * perTray;
+        const dChecked = Boolean(defectCheck && defectCheck.checked);
+        const dAct = defectActionSelect ? defectActionSelect.value : "";
+        const dQty = Math.max(0, Number(defectQtyInput?.value || 0));
+        const dUnit = defectUnitSelect ? defectUnitSelect.value : "stock";
+        if (dChecked && ["Dispose", "Return", "Set Aside"].includes(dAct) && dQty > 0) {
+          const deductedEggs = dUnit === "eggs" ? Math.min(rawEggs, Math.floor(dQty)) : Math.min(rawEggs, Math.floor(dQty) * perTray);
+          const netEggs = Math.max(0, rawEggs - deductedEggs);
+          const netTrays = netEggs > 0 ? Math.ceil(netEggs / perTray) : 0;
+          totalEggsPreview.textContent = netEggs + " eggs (" + netTrays + (netTrays === 1 ? " tray" : " trays") + ") after " + dAct + " of " + deductedEggs + " eggs";
+        } else {
+          totalEggsPreview.textContent = rawEggs + " eggs (" + trays + (trays === 1 ? " tray" : " trays") + ")";
+        }
+      }
+      if (powderPreview && isPowder) {
+        const unit = measurementUnitInput ? measurementUnitInput.value : "g";
+        const amt = Number(unitAmountInput?.value || 0);
+        const rawDed = Number(checkoutDeductionInput?.value || 0);
+        const dedUnit = (deductionUnitInput && deductionUnitInput.value) ? deductionUnitInput.value : unit;
+        if (rawDed > 0) {
+          const convertedDed = convertMeasurementUnit(rawDed, dedUnit, unit);
+          const sameUnit = dedUnit.toLowerCase() === unit.toLowerCase();
+          const usesText = amt > 0 && convertedDed > 0
+            ? " · ~" + Math.floor((amt + 0.0001) / convertedDed) + " uses per " + formatDecimal(amt) + " " + unit + " stock."
+            : " (enter amount per stock to see uses/stock).";
+          if (sameUnit) {
+            powderPreview.textContent = "Deducts " + formatDecimal(rawDed) + " " + unit + " per use" + usesText;
+          } else {
+            powderPreview.textContent = formatDecimal(rawDed) + " " + dedUnit + " = " + formatDecimal(convertedDed) + " " + unit + " deducted per use" + usesText;
+          }
+        } else if (isMenuBusiness()) {
+          powderPreview.textContent = amt > 0
+            ? "Each stock contains " + formatDecimal(amt) + " " + unit + ". Set a default deduction above (e.g. 2 tbsp) or specify per recipe in Products."
+            : "Enter the total amount per stock (e.g. 300 " + unit + ") and optional default deduction (e.g. 2 tbsp).";
+        } else {
+          const prefs = read(keys.preferences, {});
+          const ded = Number(prefs.powderCheckoutAmount || 5);
+          powderPreview.textContent = amt > 0
+            ? "Each checkout deducts " + formatDecimal(ded) + " " + unit + " (Settings default) until " + formatDecimal(amt) + " " + unit + " drains 1 stock (" + Math.ceil(amt / Math.max(0.01, ded)) + " uses/stock)."
+            : "Enter the amount per stock (e.g. 20 " + unit + ") to track checkout servings.";
+        }
+      }
+      if (defectUnitWrap && defectUnitSelect && defectQtyLabel && defectQtyInput) {
+        if (isEgg) {
+          defectUnitWrap.hidden = false;
+          const prev = defectUnitSelect.value;
+          defectUnitSelect.innerHTML = '<option value="eggs">Individual eggs</option><option value="stock">Trays (stock)</option>';
+          defectUnitSelect.value = prev === "stock" ? "stock" : "eggs";
+          defectQtyLabel.textContent = defectUnitSelect.value === "eggs" ? "Affected eggs" : "Affected trays";
+          defectQtyInput.step = "1";
+        } else if (isPowder) {
+          const unit = measurementUnitInput ? measurementUnitInput.value : "g";
+          defectUnitWrap.hidden = false;
+          const prev = defectUnitSelect.value;
+          defectUnitSelect.innerHTML = '<option value="stock">Stock (packs)</option><option value="scale">Scale (' + unit + ')</option>';
+          defectUnitSelect.value = prev === "scale" ? "scale" : "stock";
+          defectQtyLabel.textContent = defectUnitSelect.value === "scale" ? ("Affected " + unit) : "Affected stock";
+          defectQtyInput.step = defectUnitSelect.value === "scale" ? "any" : "1";
+        } else {
+          defectUnitWrap.hidden = true;
+          defectUnitSelect.innerHTML = '<option value="stock">Stock</option>';
+          defectUnitSelect.value = "stock";
+          defectQtyLabel.textContent = "Affected stock";
+          defectQtyInput.step = "1";
+        }
+      }
+    }
+
+    function syncDefectRecommended() {
+      const dmg = defectTypeSelect ? defectTypeSelect.value : "";
+      const info = DAMAGE_RECOMMENDED_ACTIONS[dmg] || null;
+      if (defectRecommendedBadge) {
+        if (info) {
+          defectRecommendedBadge.textContent = "Recommended: " + info.recommended;
+          defectRecommendedBadge.hidden = false;
+        } else {
+          defectRecommendedBadge.textContent = "";
+          defectRecommendedBadge.hidden = true;
+        }
+      }
+      if (info && defectActionSelect && info.defaultAction) {
+        defectActionSelect.value = info.defaultAction;
+      }
+    }
+
     function syncDefectUi() {
       const checked = Boolean(defectCheck && defectCheck.checked);
       if (defectWrap) defectWrap.hidden = !checked;
-      if (!checked && defectDescInput) defectDescInput.value = "";
+      if (!checked) {
+        if (defectDescInput) defectDescInput.value = "";
+        if (defectTypeSelect) defectTypeSelect.value = "";
+        if (defectQtyInput) defectQtyInput.value = "0";
+        if (defectRecommendedBadge) defectRecommendedBadge.hidden = true;
+      } else {
+        syncDefectRecommended();
+        syncSpecialPreviews();
+      }
     }
     defectCheck?.addEventListener("change", syncDefectUi);
+    defectTypeSelect?.addEventListener("change", syncDefectRecommended);
+    defectActionSelect?.addEventListener("change", syncSpecialPreviews);
+    defectQtyInput?.addEventListener("input", syncSpecialPreviews);
+    defectUnitSelect?.addEventListener("change", syncSpecialPreviews);
+    isEggCheck?.addEventListener("change", syncSpecialPreviews);
+    isMeasuredCheck?.addEventListener("change", syncSpecialPreviews);
+    eggsPerTrayInput?.addEventListener("input", syncSpecialPreviews);
+    priceInputEl?.addEventListener("input", syncSpecialPreviews);
+    qtyInputEl?.addEventListener("input", syncSpecialPreviews);
+    measurementUnitInput?.addEventListener("change", syncSpecialPreviews);
+    unitAmountInput?.addEventListener("input", syncSpecialPreviews);
+    checkoutDeductionInput?.addEventListener("input", syncSpecialPreviews);
+    deductionUnitInput?.addEventListener("change", syncSpecialPreviews);
+
+    function syncCustomCategoriesIntoSelect() {
+      if (!categoryInput) return;
+      const prevVal = categoryInput.value;
+      const baseCats = isMenuBusiness() ? Object.keys(MENU_INVENTORY_CATEGORY_CATALOG) : PRODUCT_CATEGORIES;
+      const customCats = (getActiveBusiness()?.categories || []).map(function (c) {
+        return typeof c === "string" ? c : c?.name;
+      }).filter(Boolean);
+      const seen = new Set();
+      categoryInput.replaceChildren();
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Choose category";
+      categoryInput.appendChild(placeholder);
+      const ordered = [];
+      baseCats.forEach(function (name) {
+        if (name === "Other") return;
+        const k = name.trim().toLowerCase();
+        if (!seen.has(k)) { seen.add(k); ordered.push(name); }
+      });
+      customCats.forEach(function (name) {
+        const k = name.trim().toLowerCase();
+        if (!seen.has(k)) { seen.add(k); ordered.push(name); }
+      });
+      if (!seen.has("other")) ordered.push("Other");
+      ordered.forEach(function (catName) {
+        const opt = document.createElement("option");
+        opt.value = catName;
+        opt.textContent = catName;
+        categoryInput.appendChild(opt);
+      });
+      if (prevVal && Array.from(categoryInput.options).some(function (o) { return o.value === prevVal; })) {
+        categoryInput.value = prevVal;
+      }
+    }
+
+    function syncDialogLabelsForBusinessType(isEdit) {
+      const menuMode = isMenuBusiness();
+      const nameLabel = productForm.querySelector('label[for="productNameInput"]');
+      if (nameLabel && nameLabel.firstChild && nameLabel.firstChild.nodeType === 3) {
+        nameLabel.firstChild.nodeValue = menuMode ? "Item Name" : "Product name";
+      }
+      const catLabel = productForm.querySelector('label[for="productCategoryInput"]');
+      if (catLabel) catLabel.textContent = menuMode ? "Item Category" : "Product category";
+      const defectLabelSpan = productForm.querySelector('label[for="productDefectCheck"] span');
+      if (defectLabelSpan) defectLabelSpan.textContent = menuMode ? "Broken / Defective item" : "Broken / Defective product";
+      const priceField = priceInputEl ? priceInputEl.closest(".form-field") : null;
+      if (priceField) priceField.hidden = menuMode;
+      if (priceInputEl) {
+        priceInputEl.required = !menuMode;
+        if (menuMode && !isEdit && !priceInputEl.value) priceInputEl.value = "0";
+      }
+      const eggPriceField = eggPriceInput ? eggPriceInput.closest(".form-field") : null;
+      if (eggPriceField) eggPriceField.hidden = menuMode;
+      if (deductionLabelText) {
+        deductionLabelText.textContent = menuMode ? "Default deduction per use (optional)" : "Deduction per checkout (optional)";
+      }
+      const bottomNotes = productForm.querySelectorAll(".form-fields > .form-note");
+      const lastNote = bottomNotes.length ? bottomNotes[bottomNotes.length - 1] : null;
+      if (lastNote && !lastNote.id) {
+        lastNote.textContent = menuMode
+          ? "New items are placed in Inventory and deducted automatically when you check out menu products."
+          : "New stock is placed in Inventory. Move units to On Display when ready for checkout.";
+      }
+    }
+    toggleInlineCatBtn?.addEventListener("click", function () {
+      if (!inlineCatWrap) return;
+      inlineCatWrap.hidden = !inlineCatWrap.hidden;
+      if (!inlineCatWrap.hidden) inlineCatInput?.focus();
+    });
+    function commitInlineCategory() {
+      const raw = String(inlineCatInput?.value || "").trim();
+      if (!raw) return;
+      const business = getActiveBusiness();
+      const cats = Array.isArray(business.categories) ? business.categories : (business.categories = []);
+      const already = cats.some(function (c) {
+        return String(typeof c === "string" ? c : c?.name || "").trim().toLowerCase() === raw.toLowerCase();
+      });
+      if (!already) {
+        cats.push({ id: makeId(), businessId: business.id, name: raw });
+        persistState();
+        appendAction("CATEGORY_ADDED", raw, getCurrentUser());
+        window.dispatchEvent(new Event("townmart:categories-updated"));
+      }
+      syncCustomCategoriesIntoSelect();
+      syncDialogLabelsForBusinessType(false);
+      if (categoryInput) {
+        const match = Array.from(categoryInput.options).find(function (o) {
+          return (o.value || o.textContent || "").trim().toLowerCase() === raw.toLowerCase();
+        });
+        if (match) categoryInput.value = match.value || match.textContent;
+      }
+      if (inlineCatInput) inlineCatInput.value = "";
+      if (inlineCatWrap) inlineCatWrap.hidden = true;
+      refreshCategoryHelpers("");
+      notify('Category "' + raw + '" selected.');
+    }
+    saveInlineCatBtn?.addEventListener("click", commitInlineCategory);
+    inlineCatInput?.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitInlineCategory();
+      }
+    });
 
     function resetPhoto() {
       photoData = "";
@@ -6434,6 +7927,28 @@
         selectedSub,
       );
       syncExpiryForCategory(cat, expiryField, expiryInput, noExpiryNote);
+      const showEgg = isDairyOrEggCategory(cat);
+      const isCatPowder = !showEgg && isPowderCategory(cat);
+      if (scaleToggleWrap) scaleToggleWrap.hidden = showEgg || isCatPowder;
+      if (isMeasuredCheck && isCatPowder) isMeasuredCheck.checked = true;
+      if (isCatPowder && measurementUnitInput && !editingProductId) {
+        if (isLiquidCategory(cat) && measurementUnitInput.value === "g") {
+          measurementUnitInput.value = "ml";
+        } else if (!isLiquidCategory(cat) && measurementUnitInput.value === "ml") {
+          measurementUnitInput.value = "g";
+        }
+      }
+      const showPowder = !showEgg && (isCatPowder || Boolean(isMeasuredCheck && isMeasuredCheck.checked));
+      if (eggOptionsWrap) eggOptionsWrap.hidden = !showEgg;
+      if (isEggCheck) {
+        if (!showEgg) isEggCheck.checked = false;
+        else if (String(subCategoryInput?.value || selectedSub || "").toLowerCase().includes("egg")) {
+          isEggCheck.checked = true;
+        }
+      }
+      if (powderOptionsWrap) powderOptionsWrap.hidden = !showPowder;
+      if (unitAmountInput) unitAmountInput.required = showPowder;
+      syncSpecialPreviews();
     }
 
     categoryInput?.addEventListener("change", function () {
@@ -6447,6 +7962,12 @@
       editingProductId = "";
       productForm.reset();
       resetPhoto();
+      syncCustomCategoriesIntoSelect();
+      syncDialogLabelsForBusinessType(true);
+      syncCustomCategoriesIntoSelect();
+      syncDialogLabelsForBusinessType(false);
+      if (inlineCatWrap) inlineCatWrap.hidden = true;
+      if (inlineCatInput) inlineCatInput.value = "";
       if (defectCheck) defectCheck.checked = false;
       if (defectDescInput) defectDescInput.value = "";
       syncDefectUi();
@@ -6457,10 +7978,11 @@
         expiryInput.min = localDateString();
         expiryInput.required = false;
       }
+      if (isMeasuredCheck) isMeasuredCheck.checked = false;
       refreshCategoryHelpers("");
       if (productFormMessage) productFormMessage.textContent = "";
       const heading = document.getElementById("productDialogHeading");
-      if (heading) heading.textContent = "Add Product";
+      if (heading) heading.textContent = isMenuBusiness() ? "Add Item" : "Add Product";
       const submitBtn = productForm.querySelector('[type="submit"]');
       if (submitBtn) submitBtn.textContent = "Add";
       productDialog.showModal();
@@ -6471,6 +7993,8 @@
       editingProductId = product.id;
       productForm.reset();
       resetPhoto();
+      syncCustomCategoriesIntoSelect();
+      syncDialogLabelsForBusinessType(true);
       if (nameInput) nameInput.value = product.name || "";
       if (categoryInput) {
         const exists = Array.from(categoryInput.options).some(function (o) {
@@ -6502,7 +8026,18 @@
         expiryInput.value = isOtherCategory(product.category) ? "" : (product.expiryDate || "");
       }
       if (defectCheck) defectCheck.checked = Boolean(product.hasDefect);
+      if (defectTypeSelect) defectTypeSelect.value = product.hasDefect ? (product.defectType || "") : "";
+      if (defectActionSelect) defectActionSelect.value = product.hasDefect && product.defectAction ? product.defectAction : "Set Aside";
       if (defectDescInput) defectDescInput.value = product.hasDefect ? (product.defectDescription || "") : "";
+      if (isEggCheck) isEggCheck.checked = Boolean(product.isEggProduct);
+      if (eggsPerTrayInput) eggsPerTrayInput.value = String(product.eggsPerTray || 30);
+      if (eggPriceInput) eggPriceInput.value = product.eggPrice ? String(product.eggPrice) : (product.eggPriceCents ? String(product.eggPriceCents / 100) : "");
+      if (isMeasuredCheck) isMeasuredCheck.checked = Boolean(product.isPowderProduct);
+      if (measurementUnitInput && product.measurementUnit) measurementUnitInput.value = product.measurementUnit;
+      if (unitAmountInput) unitAmountInput.value = product.unitAmount ? String(product.unitAmount) : "";
+      if (checkoutDeductionInput) checkoutDeductionInput.value = product.checkoutDeduction ? String(product.checkoutDeduction) : "";
+      if (deductionUnitInput) deductionUnitInput.value = "";
+      syncSpecialPreviews();
       syncDefectUi();
       photoData = product.photo || "";
       if (photoData && productPhotoPreview && productPhotoHint) {
@@ -6511,7 +8046,7 @@
         productPhotoHint.hidden = true;
       }
       const heading = document.getElementById("productDialogHeading");
-      if (heading) heading.textContent = "Edit Product";
+      if (heading) heading.textContent = isMenuBusiness() ? "Edit Item" : "Edit Product";
       const submitBtn = productForm.querySelector('[type="submit"]');
       if (submitBtn) submitBtn.textContent = "Save";
       if (productFormMessage) productFormMessage.textContent = "";
@@ -6544,6 +8079,8 @@
       if (!ok) return;
       productForm.reset();
       resetPhoto();
+      syncCustomCategoriesIntoSelect();
+      syncDialogLabelsForBusinessType(true);
       syncDefectUi();
       if (lowStockInput) {
         lowStockInput.value = String(Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
@@ -6593,6 +8130,26 @@
       if (submitButton) submitButton.disabled = true;
       const categoryVal = categoryInput ? categoryInput.value : "";
       const lowStockVal = lowStockInput ? Number(lowStockInput.value) : 5;
+      const isEggProduct = Boolean(eggOptionsWrap && !eggOptionsWrap.hidden && isEggCheck && isEggCheck.checked);
+      const eggsPerTrayVal = isEggProduct ? Math.max(1, Math.min(1000, Math.floor(Number(eggsPerTrayInput?.value || 30)))) : 0;
+      const isPowderProduct = !isEggProduct && Boolean(powderOptionsWrap && !powderOptionsWrap.hidden && (isPowderCategory(categoryVal) || (isMeasuredCheck && isMeasuredCheck.checked)));
+      const unitAmountVal = isPowderProduct ? Number(unitAmountInput?.value || 0) : 0;
+      const scaleUnitVal = isPowderProduct && measurementUnitInput ? measurementUnitInput.value : "";
+      const rawDedVal = isPowderProduct && Number(checkoutDeductionInput?.value || 0) > 0 ? Number(checkoutDeductionInput.value) : 0;
+      const dedUnitVal = (isPowderProduct && deductionUnitInput && deductionUnitInput.value) ? deductionUnitInput.value : scaleUnitVal;
+      const checkoutDedVal = rawDedVal > 0 ? Number(convertMeasurementUnit(rawDedVal, dedUnitVal, scaleUnitVal).toFixed(4)) : 0;
+      const hasDefectVal = Boolean(defectCheck && defectCheck.checked);
+      const defectTypeVal = hasDefectVal && defectTypeSelect ? defectTypeSelect.value : "";
+      const defectActionVal = hasDefectVal && defectActionSelect ? defectActionSelect.value : "";
+      const defectRecommendedVal = defectTypeVal && DAMAGE_RECOMMENDED_ACTIONS[defectTypeVal] ? DAMAGE_RECOMMENDED_ACTIONS[defectTypeVal].recommended : "";
+      const defectUnitVal = hasDefectVal && defectUnitSelect ? defectUnitSelect.value : "stock";
+      const defectQtyVal = hasDefectVal && defectQtyInput ? Math.max(0, Number(defectQtyInput.value || 0)) : 0;
+      if (isPowderProduct && (!Number.isFinite(unitAmountVal) || unitAmountVal <= 0)) {
+        if (productFormMessage) productFormMessage.textContent = "Enter the measurement amount per stock (e.g. 20 g).";
+        productSaving = false;
+        if (submitButton) submitButton.disabled = false;
+        return;
+      }
       const product = {
         name: nameInput ? nameInput.value.trim() : "",
         category: categoryVal,
@@ -6601,10 +8158,22 @@
         quantity: Number(document.getElementById("productQuantityInput").value),
         expiryDate: isOtherCategory(categoryVal) ? "" : (expiryInput ? expiryInput.value : ""),
         lowStockThreshold: Number.isInteger(lowStockVal) && lowStockVal >= 0 ? lowStockVal : 5,
-        price: Number(document.getElementById("productPriceInput").value),
+        price: isMenuBusiness() ? (Number(document.getElementById("productPriceInput")?.value || 0) || 0) : Number(document.getElementById("productPriceInput").value),
         photo: photoData,
-        hasDefect: Boolean(defectCheck && defectCheck.checked),
-        defectDescription: (defectCheck && defectCheck.checked && defectDescInput) ? defectDescInput.value.trim() : "",
+        isEggProduct: isEggProduct,
+        eggsPerTray: eggsPerTrayVal,
+        eggPrice: isEggProduct && Number(eggPriceInput?.value || 0) > 0 ? Number(eggPriceInput.value) : 0,
+        isPowderProduct: isPowderProduct,
+        measurementUnit: isPowderProduct && measurementUnitInput ? measurementUnitInput.value : "",
+        unitAmount: unitAmountVal,
+        checkoutDeduction: checkoutDedVal,
+        hasDefect: hasDefectVal,
+        defectType: defectTypeVal,
+        defectAction: defectActionVal,
+        defectRecommendedAction: defectRecommendedVal,
+        defectUnitType: defectUnitVal,
+        defectQuantity: defectQtyVal,
+        defectDescription: (hasDefectVal && defectDescInput) ? defectDescInput.value.trim() : "",
         catalogListed: editingProductId
           ? Boolean(read(keys.inventory, []).find(function (item) { return item.id === editingProductId; })?.catalogListed !== false)
           : false,
@@ -6673,6 +8242,980 @@
   function initProducts() {
     const grid = document.getElementById("productCardGrid");
     if (!grid) return;
+
+    if (isMenuBusiness()) {
+      const biz = getActiveBusiness();
+      const eyebrow = document.getElementById("productsPageEyebrow");
+      const heading = document.getElementById("productsPageHeading");
+      const addBtn = document.getElementById("addMenuProductButton");
+      const search = document.getElementById("productSearchInput");
+      const status = document.getElementById("productStatusFilter");
+      const empty = document.getElementById("productPageEmpty");
+      const shortcuts = document.getElementById("productCategoryShortcuts");
+      const paginationBar = document.getElementById("productsPagination");
+      if (eyebrow) eyebrow.textContent = getBusinessType(biz).toUpperCase() + " MENU";
+      if (heading) {
+        heading.innerHTML = 'Products <span class="count-badge" id="onDisplayCountBadge">0</span>';
+      }
+      const countBadge = document.getElementById("onDisplayCountBadge");
+      if (search) search.placeholder = "Search products";
+      const canManage = can(getCurrentUser()?.role, "product.edit") || can(getCurrentUser()?.role, "product.add") || ["Admin", "Owner", "Manager"].includes(getCurrentUser()?.role);
+      if (addBtn) addBtn.hidden = !canManage;
+
+      let selectedCategoryFilter = "";
+      let currentPage = 1;
+      const PAGE_SIZE = 12;
+      let editingMenuId = "";
+      let menuPhotoData = "";
+      let pendingPayload = null;
+
+      const menuDialog = document.getElementById("menuProductDialog");
+      const menuForm = document.getElementById("menuProductForm");
+      const menuPhotoInput = document.getElementById("menuProductPhotoInput");
+      const menuPhotoPreview = document.getElementById("menuProductPhotoPreview");
+      const menuPhotoHint = document.getElementById("menuProductPhotoHint");
+      const menuNameInput = document.getElementById("menuProductNameInput");
+      const menuCatSelect = document.getElementById("menuProductCategorySelect");
+      const toggleCatBtn = document.getElementById("toggleMenuCategoryAddBtn");
+      const catAddBox = document.getElementById("menuCategoryAddBox");
+      const newCatInput = document.getElementById("menuNewCategoryInput");
+      const newCatNeedsIng = document.getElementById("menuNewCategoryNeedsIngredients");
+      const saveCatBtn = document.getElementById("saveMenuCategoryBtn");
+      const cancelCatBtn = document.getElementById("cancelMenuCategoryBtn");
+      const newCatMsg = document.getElementById("menuNewCategoryMsg");
+      const directSection = document.getElementById("menuDirectItemSection");
+      const coffeeOptionsSection = document.getElementById("menuCoffeeOptionsSection");
+      const coffeeServingSelect = document.getElementById("menuCoffeeServingSelect");
+      const coffeeBaseSelect = document.getElementById("menuCoffeeBaseSelect");
+      const linkedItemSelect = document.getElementById("menuLinkedItemSelect");
+      const directPriceInput = document.getElementById("menuDirectPriceInput");
+      const directQtyInput = document.getElementById("menuDirectQtyInput");
+      const recipeSection = document.getElementById("menuRecipeSection");
+      const sizesContainer = document.getElementById("menuSizesContainer");
+      const formError = document.getElementById("menuProductFormError");
+
+      const reviewDialog = document.getElementById("menuProductReviewDialog");
+      const reviewBody = document.getElementById("menuProductReviewBody");
+      const reviewError = document.getElementById("menuProductReviewError");
+      const confirmSaveBtn = document.getElementById("confirmSaveMenuProductButton");
+
+      const detailDialog = document.getElementById("menuProductDetailDialog");
+      const detailBody = document.getElementById("menuProductDetailBody");
+      const detailHeading = document.getElementById("menuProductDetailHeading");
+      const detailCategory = document.getElementById("menuProductDetailCategory");
+      const editDetailBtn = document.getElementById("editMenuProductButton");
+      const deleteDetailBtn = document.getElementById("deleteMenuProductButton");
+
+      function getMenuProductsList() {
+        const b = getActiveBusiness();
+        return Array.isArray(b?.menuProducts) ? b.menuProducts : [];
+      }
+      function getInventoryItemsList() {
+        return read(keys.inventory, []).filter(function (it) {
+          return !it.businessId || it.businessId === activeBusinessId();
+        });
+      }
+      function populateCategorySelect(selectedName) {
+        if (!menuCatSelect) return;
+        const cats = getMenuCategoriesForBusiness(getActiveBusiness());
+        menuCatSelect.innerHTML = '<option value="">Select category</option>';
+        cats.forEach(function (c) {
+          const opt = document.createElement("option");
+          opt.value = c.name;
+          opt.textContent = c.name + (c.needsIngredients ? "" : " (Direct item)");
+          opt.dataset.needsIngredients = c.needsIngredients ? "true" : "false";
+          menuCatSelect.appendChild(opt);
+        });
+        if (selectedName) menuCatSelect.value = selectedName;
+      }
+      function populateLinkedItemSelect(selectedId) {
+        if (!linkedItemSelect) return;
+        const inv = getInventoryItemsList();
+        linkedItemSelect.innerHTML = '<option value="">Select an item from Inventory</option>';
+        inv.forEach(function (it) {
+          const opt = document.createElement("option");
+          opt.value = it.id;
+          opt.textContent = it.name + " (" + Number(it.quantity || 0) + " in stock · " + money(it.price || 0) + ")";
+          linkedItemSelect.appendChild(opt);
+        });
+        if (selectedId) linkedItemSelect.value = selectedId;
+      }
+      function currentCategoryNeedsIngredients() {
+        const catName = String(menuCatSelect?.value || "").trim();
+        if (!catName) return null;
+        const cats = getMenuCategoriesForBusiness(getActiveBusiness());
+        const match = cats.find(function (c) { return c.name.toLowerCase() === catName.toLowerCase(); });
+        return match ? match.needsIngredients !== false : true;
+      }
+      function createIngredientRow(initialIng) {
+        const inv = getInventoryItemsList();
+        const row = document.createElement("div");
+        row.className = "menu-ingredient-row";
+
+        const ingSelect = document.createElement("select");
+        ingSelect.className = "menu-ing-item-select";
+        ingSelect.setAttribute("aria-label", "Ingredient");
+        ingSelect.innerHTML = '<option value="">Choose ingredient</option>';
+        inv.forEach(function (it) {
+          const opt = document.createElement("option");
+          opt.value = it.id;
+          let tag = Number(it.quantity || 0) + " pcs";
+          if (it.isPowderProduct && Number(it.unitAmount || 0) > 0) {
+            const p = getPowderStats(it, false);
+            tag = formatDecimal(p.totalRemaining) + " " + p.unit + " left";
+          } else if (it.isEggProduct) {
+            tag = getEggCounts(it).totalEggs + " eggs left";
+          }
+          opt.textContent = it.name + " (" + tag + ")";
+          ingSelect.appendChild(opt);
+        });
+
+        const qtyInput = document.createElement("input");
+        qtyInput.type = "number";
+        qtyInput.className = "menu-ing-qty-input";
+        qtyInput.min = "0.01";
+        qtyInput.step = "any";
+        qtyInput.placeholder = "Qty";
+        qtyInput.setAttribute("aria-label", "Ingredient quantity");
+
+        const unitSelect = document.createElement("select");
+        unitSelect.className = "menu-ing-unit-select";
+        unitSelect.setAttribute("aria-label", "Ingredient unit");
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "button button-soft button-xs menu-ing-remove-btn";
+        removeBtn.textContent = "×";
+        removeBtn.title = "Remove ingredient";
+        removeBtn.addEventListener("click", function () {
+          row.remove();
+        });
+
+        const calcHint = document.createElement("div");
+        calcHint.className = "menu-ing-calc-hint";
+        calcHint.hidden = true;
+
+        function updateCalcHint() {
+          const chosen = inv.find(function (it) { return String(it.id) === String(ingSelect.value); }) || null;
+          const reqQty = Number(qtyInput.value || 0);
+          const selUnit = unitSelect.value || "pcs";
+          if (!chosen || !Number.isFinite(reqQty) || reqQty <= 0) {
+            calcHint.hidden = true;
+            return;
+          }
+          if (chosen.isPowderProduct && Number(chosen.unitAmount || 0) > 0 && SCALE_UNITS_LOWER.includes(selUnit.toLowerCase())) {
+            const p = getPowderStats(chosen, false);
+            const converted = convertMeasurementUnit(reqQty, selUnit, p.unit);
+            const sameUnit = selUnit.toLowerCase() === p.unit.toLowerCase();
+            const perStock = converted > 0 ? Math.floor((p.unitAmount + 0.0001) / converted) : 0;
+            const totalServings = converted > 0 ? Math.floor((p.totalRemaining + 0.0001) / converted) : 0;
+            if (sameUnit) {
+              calcHint.textContent = "Deducts " + formatDecimal(reqQty) + " " + p.unit + " per serving (~" + perStock + "/stock · " + totalServings + " available)";
+            } else {
+              calcHint.textContent = formatDecimal(reqQty) + " " + selUnit + " = " + formatDecimal(converted) + " " + p.unit + " deducted per serving (~" + perStock + " per " + formatDecimal(p.unitAmount) + " " + p.unit + " stock · " + totalServings + " available)";
+            }
+            calcHint.hidden = false;
+            return;
+          }
+          if (chosen.isEggProduct) {
+            const e = getEggCounts(chosen);
+            const eggsReq = selUnit === "trays" ? Math.ceil(reqQty) * e.eggsPerTray : Math.ceil(reqQty);
+            const availServings = eggsReq > 0 ? Math.floor(e.totalEggs / eggsReq) : 0;
+            calcHint.textContent = "Deducts " + eggsReq + (eggsReq === 1 ? " egg" : " eggs") + " per serving (" + availServings + " available)";
+            calcHint.hidden = false;
+            return;
+          }
+          const stock = Math.max(0, Number(chosen.quantity || 0));
+          const reqInt = Math.max(1, Math.ceil(reqQty));
+          const availServings = Math.floor(stock / reqInt);
+          calcHint.textContent = "Deducts " + reqInt + " " + (reqInt === 1 ? "unit" : "units") + " per serving (" + availServings + " available)";
+          calcHint.hidden = false;
+        }
+
+        function syncUnitsForSelectedItem(preferredUnit) {
+          const chosen = inv.find(function (it) { return String(it.id) === String(ingSelect.value); }) || null;
+          const opts = getIngredientUnitOptionsForItem(chosen);
+          unitSelect.innerHTML = "";
+          opts.forEach(function (o) {
+            const op = document.createElement("option");
+            op.value = o.value;
+            op.textContent = o.label;
+            unitSelect.appendChild(op);
+          });
+          if (preferredUnit && opts.some(function (o) { return o.value.toLowerCase() === String(preferredUnit).toLowerCase(); })) {
+            const match = opts.find(function (o) { return o.value.toLowerCase() === String(preferredUnit).toLowerCase(); });
+            unitSelect.value = match.value;
+          }
+          const activeOpt = opts.find(function (o) { return o.value === unitSelect.value; }) || opts[0];
+          if (activeOpt && activeOpt.isInteger) {
+            qtyInput.step = "1";
+            qtyInput.min = "1";
+            qtyInput.placeholder = "e.g. 1";
+          } else {
+            qtyInput.step = "any";
+            qtyInput.min = "0.01";
+            qtyInput.placeholder = "e.g. 2";
+          }
+          updateCalcHint();
+        }
+        ingSelect.addEventListener("change", function () {
+          const chosen = inv.find(function (it) { return String(it.id) === String(ingSelect.value); }) || null;
+          if (!qtyInput.value && chosen && chosen.isPowderProduct && Number(chosen.checkoutDeduction) > 0) {
+            qtyInput.value = String(chosen.checkoutDeduction);
+          }
+          syncUnitsForSelectedItem("");
+        });
+        qtyInput.addEventListener("input", updateCalcHint);
+        unitSelect.addEventListener("change", updateCalcHint);
+        if (initialIng) {
+          if (initialIng.itemId) ingSelect.value = initialIng.itemId;
+          if (initialIng.quantity) qtyInput.value = String(initialIng.quantity);
+          syncUnitsForSelectedItem(initialIng.unit || "");
+        } else {
+          syncUnitsForSelectedItem("");
+        }
+
+        row.append(ingSelect, qtyInput, unitSelect, removeBtn, calcHint);
+        return row;
+      }
+
+      function createSizeBlock(initialSize) {
+        const block = document.createElement("div");
+        block.className = "menu-size-card";
+        block.dataset.sizeId = initialSize?.id || "";
+
+        const topRow = document.createElement("div");
+        topRow.className = "menu-size-card-head";
+
+        const nameField = document.createElement("label");
+        nameField.className = "form-field";
+        nameField.innerHTML = '<span>Size Name *</span>';
+        const sizeNameInput = document.createElement("input");
+        sizeNameInput.type = "text";
+        sizeNameInput.className = "menu-size-name-input";
+        sizeNameInput.maxLength = 40;
+        sizeNameInput.placeholder = "e.g. Small (12oz) or Regular";
+        sizeNameInput.value = initialSize?.name || "Regular";
+        nameField.appendChild(sizeNameInput);
+
+        const priceField = document.createElement("label");
+        priceField.className = "form-field";
+        priceField.innerHTML = '<span>Price (PHP) *</span>';
+        const sizePriceInput = document.createElement("input");
+        sizePriceInput.type = "number";
+        sizePriceInput.className = "menu-size-price-input";
+        sizePriceInput.min = "0.01";
+        sizePriceInput.step = "0.01";
+        sizePriceInput.inputMode = "decimal";
+        sizePriceInput.placeholder = "0.00";
+        if (initialSize?.price != null && Number(initialSize.price) > 0) {
+          sizePriceInput.value = String(initialSize.price);
+        }
+        priceField.appendChild(sizePriceInput);
+
+        const removeSizeBtn = document.createElement("button");
+        removeSizeBtn.type = "button";
+        removeSizeBtn.className = "button button-soft button-xs menu-remove-size-btn";
+        removeSizeBtn.textContent = "Remove size";
+        removeSizeBtn.addEventListener("click", function () {
+          if (sizesContainer.querySelectorAll(".menu-size-card").length <= 1) {
+            notify("Keep at least one size for this product.");
+            return;
+          }
+          block.remove();
+        });
+
+        topRow.append(nameField, priceField, removeSizeBtn);
+
+        const ingHeader = document.createElement("div");
+        ingHeader.className = "menu-ing-cols-label";
+        ingHeader.innerHTML = "<span>Ingredient *</span><span>Quantity *</span><span>Unit *</span><span></span>";
+
+        const ingList = document.createElement("div");
+        ingList.className = "menu-ingredients-list";
+
+        const existingIngs = Array.isArray(initialSize?.ingredients) && initialSize.ingredients.length
+          ? initialSize.ingredients
+          : [null];
+        existingIngs.forEach(function (ing) {
+          ingList.appendChild(createIngredientRow(ing));
+        });
+
+        const addIngBtn = document.createElement("button");
+        addIngBtn.type = "button";
+        addIngBtn.className = "button button-soft button-sm menu-add-ing-btn";
+        addIngBtn.textContent = "+ Add Another Ingredient";
+        addIngBtn.addEventListener("click", function () {
+          ingList.appendChild(createIngredientRow(null));
+        });
+
+        block.append(topRow, ingHeader, ingList, addIngBtn);
+        return block;
+      }
+
+      function syncCategoryMode() {
+        const needs = currentCategoryNeedsIngredients();
+        const isCoffee = String(menuCatSelect?.value || "").trim().toLowerCase() === "coffee";
+        if (coffeeOptionsSection) coffeeOptionsSection.hidden = !isCoffee;
+        if (needs === null) {
+          if (directSection) directSection.hidden = true;
+          if (recipeSection) recipeSection.hidden = true;
+          return;
+        }
+        if (directSection) directSection.hidden = needs;
+        if (recipeSection) recipeSection.hidden = !needs;
+        if (needs && sizesContainer && !sizesContainer.querySelector(".menu-size-card")) {
+          sizesContainer.appendChild(createSizeBlock({ name: "Regular", price: "", ingredients: [] }));
+        }
+      }
+
+      function resetMenuPhoto() {
+        menuPhotoData = "";
+        if (menuPhotoInput) menuPhotoInput.value = "";
+        if (menuPhotoPreview) {
+          menuPhotoPreview.removeAttribute("src");
+          menuPhotoPreview.hidden = true;
+        }
+        if (menuPhotoHint) menuPhotoHint.hidden = false;
+      }
+
+      function openMenuProductModal(existing) {
+        editingMenuId = existing ? existing.id : "";
+        menuForm.reset();
+        resetMenuPhoto();
+        if (formError) formError.textContent = "";
+        if (catAddBox) catAddBox.hidden = true;
+        if (newCatMsg) newCatMsg.textContent = "";
+        populateCategorySelect(existing ? existing.category : "");
+        populateLinkedItemSelect(existing ? existing.linkedItemId : "");
+        if (sizesContainer) sizesContainer.replaceChildren();
+
+        const headingEl = document.getElementById("menuProductDialogHeading");
+        if (headingEl) headingEl.textContent = existing ? "Edit Product" : "Add Product";
+
+        if (existing) {
+          if (menuNameInput) menuNameInput.value = existing.name || "";
+          if (coffeeServingSelect && existing.coffeeServing) coffeeServingSelect.value = existing.coffeeServing;
+          if (coffeeBaseSelect && existing.coffeeBase) coffeeBaseSelect.value = existing.coffeeBase;
+          if (existing.image) {
+            menuPhotoData = existing.image;
+            if (menuPhotoPreview) { menuPhotoPreview.src = existing.image; menuPhotoPreview.hidden = false; }
+            if (menuPhotoHint) menuPhotoHint.hidden = true;
+          }
+          if (existing.needsIngredients === false) {
+            if (linkedItemSelect) linkedItemSelect.value = existing.linkedItemId || "";
+            if (directPriceInput) directPriceInput.value = existing.price ? String(existing.price) : "";
+            if (directQtyInput) directQtyInput.value = String(existing.linkedQty || 1);
+          } else {
+            (existing.sizes || []).forEach(function (sz) {
+              sizesContainer.appendChild(createSizeBlock(sz));
+            });
+          }
+        }
+        syncCategoryMode();
+        menuDialog.showModal();
+        menuNameInput?.focus();
+      }
+
+      addBtn?.addEventListener("click", function () { openMenuProductModal(null); });
+      document.getElementById("closeMenuProductDialogButton")?.addEventListener("click", function () { menuDialog.close(); });
+      document.getElementById("cancelMenuProductButton")?.addEventListener("click", function () { menuDialog.close(); });
+      document.getElementById("resetMenuProductPhotoButton")?.addEventListener("click", resetMenuPhoto);
+      menuCatSelect?.addEventListener("change", syncCategoryMode);
+      linkedItemSelect?.addEventListener("change", function () {
+        const chosen = getInventoryItemsList().find(function (it) { return String(it.id) === String(linkedItemSelect.value); });
+        if (chosen && directPriceInput && !directPriceInput.value && Number(chosen.price || 0) > 0) {
+          directPriceInput.value = String(chosen.price);
+        }
+      });
+
+      menuPhotoInput?.addEventListener("change", function () {
+        const file = menuPhotoInput.files && menuPhotoInput.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async function () {
+          try {
+            const compressed = await compressImage(String(reader.result || ""), 640, 0.78);
+            menuPhotoData = compressed;
+            if (menuPhotoPreview) { menuPhotoPreview.src = compressed; menuPhotoPreview.hidden = false; }
+            if (menuPhotoHint) menuPhotoHint.hidden = true;
+          } catch { notify("Could not process that image."); }
+        };
+        reader.readAsDataURL(file);
+      });
+
+      toggleCatBtn?.addEventListener("click", function () {
+        if (!catAddBox) return;
+        catAddBox.hidden = !catAddBox.hidden;
+        if (!catAddBox.hidden) newCatInput?.focus();
+      });
+      cancelCatBtn?.addEventListener("click", function () {
+        if (catAddBox) catAddBox.hidden = true;
+        if (newCatMsg) newCatMsg.textContent = "";
+      });
+      saveCatBtn?.addEventListener("click", async function () {
+        const name = String(newCatInput?.value || "").trim();
+        const needsIng = Boolean(newCatNeedsIng ? newCatNeedsIng.checked : true);
+        if (!name) {
+          if (newCatMsg) newCatMsg.textContent = "Enter a category name.";
+          return;
+        }
+        saveCatBtn.disabled = true;
+        const res = await saveMenuCategoryForBusiness(name, needsIng);
+        saveCatBtn.disabled = false;
+        if (!res.ok) {
+          if (newCatMsg) newCatMsg.textContent = res.error;
+          return;
+        }
+        populateCategorySelect(res.category.name);
+        if (newCatInput) newCatInput.value = "";
+        if (catAddBox) catAddBox.hidden = true;
+        if (newCatMsg) newCatMsg.textContent = "";
+        syncCategoryMode();
+        notify('Category "' + res.category.name + '" added.');
+      });
+
+      function addSizeWithCopy(presetName) {
+        const existingCards = sizesContainer.querySelectorAll(".menu-size-card");
+        const lastCard = existingCards[existingCards.length - 1];
+        const copiedIngs = [];
+        if (lastCard) {
+          lastCard.querySelectorAll(".menu-ingredient-row").forEach(function (r) {
+            const itemId = r.querySelector(".menu-ing-item-select")?.value || "";
+            const unit = r.querySelector(".menu-ing-unit-select")?.value || "";
+            if (itemId) copiedIngs.push({ itemId: itemId, quantity: "", unit: unit });
+          });
+        }
+        sizesContainer.appendChild(createSizeBlock({
+          name: presetName || "",
+          price: "",
+          ingredients: copiedIngs,
+        }));
+      }
+      document.getElementById("addMenuSizeBtn")?.addEventListener("click", function () { addSizeWithCopy(""); });
+      document.getElementById("menuSizePresets")?.addEventListener("click", function (e) {
+        const btn = e.target.closest("[data-preset-size]");
+        if (!btn) return;
+        const label = btn.getAttribute("data-preset-size") || "";
+        const firstOnly = sizesContainer.querySelectorAll(".menu-size-card");
+        if (firstOnly.length === 1) {
+          const inp = firstOnly[0].querySelector(".menu-size-name-input");
+          const priceInp = firstOnly[0].querySelector(".menu-size-price-input");
+          if (inp && (inp.value === "Regular" || !inp.value.trim()) && (!priceInp || !priceInp.value)) {
+            inp.value = label;
+            return;
+          }
+        }
+        addSizeWithCopy(label);
+      });
+
+      menuForm?.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (formError) formError.textContent = "";
+        const name = String(menuNameInput?.value || "").trim();
+        const category = String(menuCatSelect?.value || "").trim();
+        const needsIng = currentCategoryNeedsIngredients();
+        if (!name) { formError.textContent = "Enter a product name."; return; }
+        if (!category || needsIng === null) { formError.textContent = "Select a product category."; return; }
+
+        const inv = getInventoryItemsList();
+        const byId = new Map(inv.map(function (it) { return [String(it.id), it]; }));
+        let payload;
+
+        if (!needsIng) {
+          const linkedId = String(linkedItemSelect?.value || "");
+          const linkedItem = byId.get(linkedId);
+          const price = Number(directPriceInput?.value || 0);
+          const linkedQty = Math.max(1, Math.floor(Number(directQtyInput?.value || 1)));
+          if (!linkedId || !linkedItem) { formError.textContent = "Select an inventory item for this product."; return; }
+          if (!Number.isFinite(price) || price <= 0) { formError.textContent = "Enter a valid price greater than 0."; return; }
+          payload = {
+            id: editingMenuId || undefined,
+            name: name,
+            category: category,
+            needsIngredients: false,
+            image: menuPhotoData,
+            linkedItemId: linkedId,
+            linkedItemName: linkedItem.name,
+            linkedQty: linkedQty,
+            price: Math.round(price * 100) / 100,
+            sizes: [],
+          };
+        } else {
+          const sizeCards = Array.from(sizesContainer.querySelectorAll(".menu-size-card"));
+          if (!sizeCards.length) { formError.textContent = "Add at least one size."; return; }
+          const sizes = [];
+          for (let i = 0; i < sizeCards.length; i++) {
+            const card = sizeCards[i];
+            const sName = String(card.querySelector(".menu-size-name-input")?.value || "").trim() || "Regular";
+            const sPrice = Number(card.querySelector(".menu-size-price-input")?.value || 0);
+            if (!Number.isFinite(sPrice) || sPrice <= 0) {
+              formError.textContent = 'Enter a valid price for "' + sName + '".';
+              return;
+            }
+            const ingRows = Array.from(card.querySelectorAll(".menu-ingredient-row"));
+            const ings = [];
+            for (let j = 0; j < ingRows.length; j++) {
+              const r = ingRows[j];
+              const itemId = String(r.querySelector(".menu-ing-item-select")?.value || "");
+              const qty = Number(r.querySelector(".menu-ing-qty-input")?.value || 0);
+              const unit = String(r.querySelector(".menu-ing-unit-select")?.value || "pcs");
+              if (!itemId) continue;
+              if (!Number.isFinite(qty) || qty <= 0) {
+                formError.textContent = 'Enter a valid ingredient quantity for "' + sName + '".';
+                return;
+              }
+              const itemObj = byId.get(itemId);
+              ings.push({
+                itemId: itemId,
+                itemName: itemObj ? itemObj.name : "Item",
+                quantity: Math.round(qty * 1000) / 1000,
+                unit: unit,
+              });
+            }
+            if (!ings.length) {
+              formError.textContent = 'Add at least one ingredient for "' + sName + '".';
+              return;
+            }
+            sizes.push({
+              id: card.dataset.sizeId || ("size-" + (i + 1) + "-" + makeId().slice(0, 6)),
+              name: sName,
+              price: Math.round(sPrice * 100) / 100,
+              ingredients: ings,
+            });
+          }
+          const isCoffee = category.toLowerCase() === "coffee";
+          payload = {
+            id: editingMenuId || undefined,
+            name: name,
+            category: category,
+            needsIngredients: true,
+            coffeeServing: isCoffee && coffeeServingSelect ? coffeeServingSelect.value : "",
+            coffeeBase: isCoffee && coffeeBaseSelect ? coffeeBaseSelect.value : "",
+            image: menuPhotoData,
+            sizes: sizes,
+          };
+        }
+
+        // Show Review & Confirm dialog
+        pendingPayload = payload;
+        if (reviewError) reviewError.textContent = "";
+        reviewBody.replaceChildren();
+        const headerCard = document.createElement("div");
+        headerCard.className = "menu-review-summary-head";
+        if (payload.image) {
+          const thumb = document.createElement("img");
+          thumb.src = payload.image;
+          thumb.alt = payload.name;
+          thumb.className = "menu-review-thumb";
+          headerCard.appendChild(thumb);
+        }
+        const info = document.createElement("div");
+        const titleEl = document.createElement("strong");
+        titleEl.textContent = payload.name;
+        const catEl = document.createElement("span");
+        catEl.className = "menu-cat-pill";
+        catEl.textContent = payload.category + (payload.coffeeServing || payload.coffeeBase ? " · " + [payload.coffeeServing, payload.coffeeBase].filter(Boolean).join(" · ") : "");
+        info.append(titleEl, catEl);
+        headerCard.appendChild(info);
+        reviewBody.appendChild(headerCard);
+
+        if (!payload.needsIngredients) {
+          const box = document.createElement("div");
+          box.className = "menu-review-block";
+          box.innerHTML =
+            "<div><span>Price</span><strong>" + money(payload.price) + "</strong></div>" +
+            "<div><span>Linked Inventory Item</span><strong>" + escapeText(payload.linkedItemName) + " (−" + payload.linkedQty + " stock/checkout)</strong></div>";
+          reviewBody.appendChild(box);
+        } else {
+          payload.sizes.forEach(function (sz) {
+            const box = document.createElement("div");
+            box.className = "menu-review-block";
+            const head = document.createElement("div");
+            head.className = "menu-review-size-head";
+            const sn = document.createElement("strong");
+            sn.textContent = sz.name;
+            const sp = document.createElement("strong");
+            sp.textContent = money(sz.price);
+            head.append(sn, sp);
+            const ul = document.createElement("ul");
+            ul.className = "menu-review-ing-list";
+            sz.ingredients.forEach(function (ing) {
+              const li = document.createElement("li");
+              li.textContent = ing.itemName + " — " + formatDecimal(ing.quantity) + " " + ing.unit;
+              ul.appendChild(li);
+            });
+            box.append(head, ul);
+            reviewBody.appendChild(box);
+          });
+        }
+        reviewDialog.showModal();
+      });
+
+      function escapeText(str) {
+        return String(str || "").replace(/[&<>"']/g, function (c) {
+          return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+        });
+      }
+
+      document.getElementById("closeMenuReviewButton")?.addEventListener("click", function () { reviewDialog.close(); });
+      document.getElementById("backToEditMenuProductButton")?.addEventListener("click", function () { reviewDialog.close(); });
+      confirmSaveBtn?.addEventListener("click", async function () {
+        if (!pendingPayload || confirmSaveBtn.disabled) return;
+        confirmSaveBtn.disabled = true;
+        if (reviewError) reviewError.textContent = "";
+        try {
+          const activeBiz = getActiveBusiness();
+          let saved = null;
+          if (typeof window.saveMenuProductToD1 === "function" && window.auth?.currentUser) {
+            saved = await window.saveMenuProductToD1(activeBiz.id, pendingPayload, Boolean(editingMenuId));
+          } else {
+            saved = { ...pendingPayload, id: editingMenuId || ("menu-" + makeId().slice(0, 8)), createdAt: new Date().toISOString() };
+          }
+          const list = Array.isArray(activeBiz.menuProducts) ? activeBiz.menuProducts : (activeBiz.menuProducts = []);
+          const idx = list.findIndex(function (m) { return m.id === saved.id; });
+          if (idx >= 0) list[idx] = saved;
+          else list.unshift(saved);
+          persistState();
+          reviewDialog.close();
+          menuDialog.close();
+          pendingPayload = null;
+          renderMenuGrid();
+          notify(editingMenuId ? "Product updated." : "Product saved to Products.");
+        } catch (err) {
+          if (reviewError) reviewError.textContent = err.message || "Could not save product.";
+        } finally {
+          confirmSaveBtn.disabled = false;
+        }
+      });
+
+      function openMenuProductDetail(mp) {
+        const inv = getInventoryItemsList();
+        const avail = evaluateMenuProductAvailability(mp, inv);
+        if (detailHeading) detailHeading.textContent = mp.name;
+        if (detailCategory) {
+          const coffeeTags = [mp.coffeeServing, mp.coffeeBase].filter(Boolean).join(" · ");
+          detailCategory.textContent = mp.category + (coffeeTags ? " · " + coffeeTags : "");
+        }
+        detailBody.replaceChildren();
+
+        const hero = document.createElement("div");
+        hero.className = "menu-detail-hero";
+        if (mp.image) {
+          const img = document.createElement("img");
+          img.src = mp.image;
+          img.alt = mp.name;
+          img.className = "menu-detail-photo";
+          hero.appendChild(img);
+        }
+        const statusWrap = document.createElement("div");
+        statusWrap.className = "menu-detail-status-wrap";
+        const badge = document.createElement("span");
+        badge.className = "status-badge " + (avail.available ? "status-active" : "status-out");
+        badge.textContent = avail.available
+          ? ("Available · " + avail.maxServings + (avail.maxServings === 1 ? " serving available" : " servings available"))
+          : "Needs Restock";
+        statusWrap.appendChild(badge);
+        if (!avail.available && avail.lackingIngredients.length) {
+          const lack = document.createElement("p");
+          lack.className = "menu-detail-lack-note";
+          lack.textContent = "Lacking: " + avail.lackingIngredients.join(", ");
+          statusWrap.appendChild(lack);
+        }
+        hero.appendChild(statusWrap);
+        detailBody.appendChild(hero);
+
+        if (mp.needsIngredients === false) {
+          const linked = inv.find(function (it) { return String(it.id) === String(mp.linkedItemId); });
+          const box = document.createElement("div");
+          box.className = "menu-review-block";
+          box.innerHTML =
+            "<div><span>Price</span><strong>" + money(mp.price || 0) + "</strong></div>" +
+            "<div><span>Linked Inventory Item</span><strong>" + escapeText(linked ? linked.name : mp.linkedItemName) + "</strong></div>" +
+            "<div><span>Inventory Stock</span><strong>" + (linked ? Number(linked.quantity || 0) : 0) + " in stock (deducts " + (mp.linkedQty || 1) + "/checkout)</strong></div>";
+          detailBody.appendChild(box);
+        } else {
+          avail.sizes.forEach(function (entry) {
+            const box = document.createElement("div");
+            box.className = "menu-review-block" + (entry.available ? "" : " is-lacking");
+            const head = document.createElement("div");
+            head.className = "menu-review-size-head";
+            const left = document.createElement("strong");
+            left.textContent = entry.size.name + " · " + (entry.available ? (entry.maxServings + " can be made") : "Needs Restock");
+            const right = document.createElement("strong");
+            right.textContent = money(entry.size.price || 0);
+            head.append(left, right);
+            const ul = document.createElement("ul");
+            ul.className = "menu-review-ing-list";
+            (entry.details || []).forEach(function (d) {
+              const li = document.createElement("li");
+              li.className = d.ok ? "is-ok" : "is-missing";
+              li.textContent = (d.ok ? "✓ " : "⚠ ") + d.name + " — " + d.req + " (Inventory: " + d.avail + ")";
+              ul.appendChild(li);
+            });
+            box.append(head, ul);
+            detailBody.appendChild(box);
+          });
+        }
+
+        if (editDetailBtn) {
+          editDetailBtn.hidden = !canManage;
+          editDetailBtn.onclick = function () {
+            detailDialog.close();
+            openMenuProductModal(mp);
+          };
+        }
+        if (deleteDetailBtn) {
+          deleteDetailBtn.hidden = !canManage;
+          deleteDetailBtn.onclick = async function () {
+            const confirmed = await showConfirmModal({
+              eyebrow: "DELETE PRODUCT",
+              title: 'Delete "' + mp.name + '"?',
+              message: "This removes this product from Products and Checkout. Your Inventory items will not be affected.",
+              confirmLabel: "Delete Product",
+              danger: true,
+            });
+            if (!confirmed) return;
+            try {
+              const activeBiz = getActiveBusiness();
+              if (typeof window.deleteMenuProductFromD1 === "function" && window.auth?.currentUser) {
+                await window.deleteMenuProductFromD1(activeBiz.id, mp.id);
+              }
+              activeBiz.menuProducts = (activeBiz.menuProducts || []).filter(function (m) { return m.id !== mp.id; });
+              persistState();
+              detailDialog.close();
+              renderMenuGrid();
+              notify('Deleted "' + mp.name + '".');
+            } catch (err) {
+              notify(err.message || "Could not delete product.");
+            }
+          };
+        }
+        detailDialog.showModal();
+      }
+      document.getElementById("closeMenuDetailButton")?.addEventListener("click", function () { detailDialog.close(); });
+      document.getElementById("closeMenuDetailFooterButton")?.addEventListener("click", function () { detailDialog.close(); });
+
+      function renderMenuGrid() {
+        const list = getMenuProductsList();
+        const inv = getInventoryItemsList();
+        if (countBadge) countBadge.textContent = String(list.length);
+
+        const cats = getMenuCategoriesForBusiness(getActiveBusiness());
+        if (shortcuts) {
+          shortcuts.replaceChildren();
+          const allChip = document.createElement("button");
+          allChip.type = "button";
+          allChip.className = "category-shortcut-btn" + (!selectedCategoryFilter ? " active" : "");
+          allChip.setAttribute("aria-pressed", String(!selectedCategoryFilter));
+          allChip.textContent = "All";
+          const allBadge = document.createElement("span");
+          allBadge.className = "category-shortcut-count";
+          allBadge.textContent = String(list.length);
+          allChip.appendChild(allBadge);
+          allChip.addEventListener("click", function () { selectedCategoryFilter = ""; currentPage = 1; renderMenuGrid(); });
+          shortcuts.appendChild(allChip);
+          cats.forEach(function (c) {
+            const count = list.filter(function (m) { return String(m.category || "").toLowerCase() === c.name.toLowerCase(); }).length;
+            const isSel = selectedCategoryFilter.toLowerCase() === c.name.toLowerCase();
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "category-shortcut-btn" + (isSel ? " active" : "");
+            chip.setAttribute("aria-pressed", String(isSel));
+            chip.textContent = c.name;
+            if (count > 0) {
+              const badge = document.createElement("span");
+              badge.className = "category-shortcut-count";
+              badge.textContent = String(count);
+              chip.appendChild(badge);
+            }
+            chip.addEventListener("click", function () { selectedCategoryFilter = c.name; currentPage = 1; renderMenuGrid(); });
+            shortcuts.appendChild(chip);
+          });
+          if (canManage) {
+            const addCatChip = document.createElement("button");
+            addCatChip.type = "button";
+            addCatChip.className = "category-shortcut-btn category-add-btn";
+            addCatChip.textContent = "+ Add category";
+            addCatChip.addEventListener("click", function () {
+              const dlg = document.createElement("dialog");
+              dlg.className = "app-dialog account-dialog";
+              dlg.innerHTML =
+                '<form class="dialog-form">' +
+                '<div class="dialog-heading"><div><p class="eyebrow">MENU CATEGORIES</p><h2>Add Category</h2></div><button class="dialog-close" type="button" aria-label="Close">×</button></div>' +
+                '<label class="form-field">Category name *<input type="text" maxlength="40" placeholder="e.g. Frappe, Pastries" required /></label>' +
+                '<label class="menu-category-ing-check"><input type="checkbox" checked /><span>Requires ingredients / recipe (uncheck for ready-to-sell items like Beverages)</span></label>' +
+                '<p class="form-message" role="alert"></p>' +
+                '<div class="dialog-actions"><button class="button button-cancel" type="button">Cancel</button><button class="button button-primary" type="submit">Add Category</button></div>' +
+                '</form>';
+              document.body.appendChild(dlg);
+              const form = dlg.querySelector("form");
+              const inp = dlg.querySelector('input[type="text"]');
+              const chk = dlg.querySelector('input[type="checkbox"]');
+              const err = dlg.querySelector(".form-message");
+              dlg.querySelector(".dialog-close").addEventListener("click", function () { dlg.close(); });
+              dlg.querySelector(".button-cancel").addEventListener("click", function () { dlg.close(); });
+              dlg.addEventListener("close", function () { dlg.remove(); });
+              form.addEventListener("submit", async function (ev) {
+                ev.preventDefault();
+                const res = await saveMenuCategoryForBusiness(inp.value, chk.checked);
+                if (!res.ok) { err.textContent = res.error; return; }
+                dlg.close();
+                renderMenuGrid();
+                notify('Category "' + res.category.name + '" added.');
+              });
+              dlg.showModal();
+              inp.focus();
+            });
+            shortcuts.appendChild(addCatChip);
+          }
+        }
+
+        const q = String(search?.value || "").trim().toLowerCase();
+        const statusVal = String(status?.value || "");
+        const evaluated = list.map(function (mp) {
+          return { mp: mp, avail: evaluateMenuProductAvailability(mp, inv) };
+        });
+        const matches = evaluated.filter(function (entry) {
+          const mp = entry.mp;
+          const avail = entry.avail;
+          const isOut = !avail.available;
+          const isLow = avail.available && avail.maxServings <= 3;
+          if (q && !(mp.name + " " + mp.category).toLowerCase().includes(q)) return false;
+          if (selectedCategoryFilter && String(mp.category || "").toLowerCase() !== selectedCategoryFilter.toLowerCase()) return false;
+          if (statusVal === "out" && !isOut) return false;
+          if (statusVal === "low" && !isLow) return false;
+          if (statusVal === "active" && isOut) return false;
+          return true;
+        });
+
+        const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const paged = matches.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+        grid.replaceChildren();
+        paged.forEach(function (entry, idx) {
+          const mp = entry.mp;
+          const avail = entry.avail;
+          const isOut = !avail.available;
+          const isLow = avail.available && avail.maxServings <= 3;
+          const card = document.createElement("article");
+          card.className = "on-display-card menu-product-card" + (isOut ? " is-out" : "");
+          card.setAttribute("role", "button");
+          card.setAttribute("tabindex", "0");
+          card.addEventListener("click", function () { openMenuProductDetail(mp); });
+          card.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMenuProductDetail(mp); }
+          });
+
+          const top = document.createElement("div");
+          top.className = "on-display-card-top";
+          const code = document.createElement("span");
+          code.className = "product-code";
+          code.textContent = mp.category || "Menu";
+          top.appendChild(code);
+          const statusBadge = document.createElement("span");
+          statusBadge.className = "report-status" + (isOut ? " out" : isLow ? " low" : "");
+          statusBadge.textContent = isOut ? "Needs Restock" : isLow ? "Low stock" : "Active";
+          top.appendChild(statusBadge);
+
+          const thumb = document.createElement("div");
+          thumb.className = "menu-card-photo";
+          if (mp.image) {
+            const img = document.createElement("img");
+            img.src = mp.image;
+            img.alt = mp.name;
+            img.loading = "lazy";
+            img.decoding = "async";
+            thumb.appendChild(img);
+          } else {
+            const ph = document.createElement("span");
+            ph.className = "thumb-placeholder";
+            ph.textContent = (mp.name || "P").slice(0, 2).toUpperCase();
+            thumb.appendChild(ph);
+          }
+          if (isOut) {
+            const restockOverlay = document.createElement("span");
+            restockOverlay.className = "menu-restock-overlay";
+            restockOverlay.textContent = "Needs Restock";
+            thumb.appendChild(restockOverlay);
+          }
+
+          const identity = document.createElement("div");
+          identity.className = "on-display-identity menu-card-identity";
+
+          const titleEl = document.createElement("h3");
+          titleEl.className = "menu-card-title";
+          titleEl.textContent = mp.name;
+
+          const subEl = document.createElement("small");
+          subEl.className = "menu-card-sub";
+          const coffeeTags = [mp.coffeeServing, mp.coffeeBase].filter(Boolean);
+          if (mp.needsIngredients === false) {
+            subEl.textContent = "Direct item · " + (mp.linkedItemName || "Inventory");
+          } else if (Array.isArray(mp.sizes) && mp.sizes.length) {
+            subEl.textContent = coffeeTags.concat(mp.sizes.map(function (s) { return s.name; })).join(" · ");
+          } else {
+            subEl.textContent = coffeeTags.length ? coffeeTags.join(" · ") : mp.category;
+          }
+
+          const priceEl = document.createElement("strong");
+          priceEl.className = "on-display-price";
+          if (mp.needsIngredients !== false && Array.isArray(mp.sizes) && mp.sizes.length > 1) {
+            const prices = mp.sizes.map(function (s) { return Number(s.price || 0); });
+            const minP = Math.min.apply(null, prices);
+            const maxP = Math.max.apply(null, prices);
+            priceEl.textContent = minP === maxP ? money(minP) : (money(minP) + " – " + money(maxP));
+          } else {
+            priceEl.textContent = money(mp.price || (mp.sizes && mp.sizes[0]?.price) || 0);
+          }
+
+          identity.append(titleEl, subEl, priceEl);
+
+          const meta = document.createElement("div");
+          meta.className = "on-display-meta menu-card-footer";
+          const stockChip = document.createElement("span");
+          stockChip.className = "on-display-stock-chip" + (isOut ? " is-out-chip" : isLow ? " is-low-chip" : "");
+          stockChip.textContent = isOut
+            ? (avail.lackingIngredients.length ? "Lacking: " + avail.lackingIngredients[0] : "Needs Restock")
+            : (avail.maxServings + (avail.maxServings === 1 ? " serving available" : " servings available"));
+          meta.appendChild(stockChip);
+
+          card.append(top, thumb, identity, meta);
+          grid.appendChild(card);
+        });
+
+        if (empty) {
+          empty.hidden = matches.length > 0;
+          if (!matches.length) {
+            empty.textContent = list.length
+              ? "No products match your filter."
+              : 'No products yet. Click "+ Add Product" to create your first menu item.';
+          }
+        }
+        renderPaginationBar(paginationBar, matches.length, currentPage, PAGE_SIZE, function (p) { currentPage = p; renderMenuGrid(); });
+      }
+
+      search?.addEventListener("input", debounceFn(function () { currentPage = 1; renderMenuGrid(); }, 120));
+      status?.addEventListener("change", function () { currentPage = 1; renderMenuGrid(); });
+      window.addEventListener("townmart:inventory-updated", renderMenuGrid);
+      window.addEventListener("townmart:products-updated", renderMenuGrid);
+
+      renderMenuGrid();
+      if (typeof window.loadMenuProductsFromD1 === "function" && window.auth?.currentUser) {
+        Promise.all([
+          window.loadMenuProductsFromD1(biz.id).catch(function () { return null; }),
+          typeof window.loadProductsFromFirestore === "function" ? window.loadProductsFromFirestore(biz.id).catch(function () { return null; }) : Promise.resolve(null),
+        ]).then(function (results) {
+          const activeBiz = getActiveBusiness();
+          if (Array.isArray(results[0])) activeBiz.menuProducts = results[0];
+          if (Array.isArray(results[1])) activeBiz.items = results[1];
+          persistState();
+          renderMenuGrid();
+        });
+      }
+      return;
+    }
     const search = document.getElementById("productSearchInput");
     const status = document.getElementById("productStatusFilter");
     const empty = document.getElementById("productPageEmpty");
@@ -6814,11 +9357,26 @@
         if (!out) {
           const stockChip = document.createElement("span");
           stockChip.className = "on-display-stock-chip";
-          stockChip.textContent = avail + " on display";
+          if (product.isEggProduct) {
+            const e = getEggCounts(product);
+            stockChip.textContent = e.displayEggs + " eggs (" + avail + (avail === 1 ? " tray" : " trays") + ") on display";
+          } else if (product.isPowderProduct && Number(product.unitAmount || 0) > 0) {
+            const p = getPowderStats(product, true);
+            stockChip.textContent = avail + " stock · " + formatDecimal(p.openRemaining) + "/" + formatDecimal(p.unitAmount) + p.unit + " (−" + formatDecimal(p.serving) + p.unit + "/use)";
+          } else {
+            stockChip.textContent = avail + " on display";
+          }
           const expiryWrap = document.createElement("div");
           expiryWrap.className = "on-display-expiry";
           expiryWrap.appendChild(stockTrackingElement(product));
           meta.append(stockChip, expiryWrap);
+        }
+        const displayAside = buildSetAsideBadgeText(product);
+        if (displayAside) {
+          const asideChip = document.createElement("span");
+          asideChip.className = "product-set-aside-badge";
+          asideChip.textContent = "📦 " + displayAside;
+          meta.appendChild(asideChip);
         }
 
         const actions = document.createElement("div");
@@ -7086,6 +9644,569 @@
   function initCheckout() {
     const grid = document.getElementById("checkoutProductGrid");
     if (!grid) return;
+
+    if (isMenuBusiness()) {
+      const biz = getActiveBusiness();
+      const search = document.getElementById("checkoutSearch");
+      const shortcuts = document.getElementById("checkoutCategoryShortcuts");
+      const paginationBar = document.getElementById("checkoutPagination");
+      const countEl = document.getElementById("checkoutProductCount");
+      const noProductsEl = document.getElementById("checkoutNoProducts");
+      const cartItemsEl = document.getElementById("checkoutCartItems");
+      const totalEl = document.getElementById("checkoutTotal");
+      const cashInput = document.getElementById("checkoutCashReceived");
+      const quickCash = document.getElementById("checkoutQuickCash");
+      const changeRow = document.getElementById("checkoutChangeRow");
+      const changeLabel = document.getElementById("checkoutChangeLabel");
+      const changeAmount = document.getElementById("checkoutChangeAmount");
+      const clearBtn = document.getElementById("clearCheckout");
+      const completeBtn = document.getElementById("completeCheckout");
+
+      let selectedCategoryFilter = "";
+      let currentPage = 1;
+      const PAGE_SIZE = 9;
+      let currentTotalCents = 0;
+      let checkoutSubmitting = false;
+      const selectedSizeByProduct = new Map();
+      const cart = new Map(); // key: mpId:sizeId -> { mp, size, qty }
+
+      function getMenuList() {
+        const b = getActiveBusiness();
+        return Array.isArray(b?.menuProducts) ? b.menuProducts : [];
+      }
+      function getInvList() {
+        return read(keys.inventory, []).filter(function (it) {
+          return !it.businessId || it.businessId === activeBusinessId();
+        });
+      }
+      function hasValidCash() {
+        if (!cashInput) return true;
+        const raw = cashInput.value.trim();
+        if (raw === "") return false;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) && parsed >= 0;
+      }
+      function updateChange() {
+        if (completeBtn) completeBtn.disabled = checkoutSubmitting || !cart.size || !hasValidCash();
+        if (!changeAmount || !changeRow || !changeLabel) return;
+        const raw = cashInput ? cashInput.value.trim() : "";
+        if (!raw || currentTotalCents === 0) {
+          changeLabel.textContent = "Change";
+          changeAmount.textContent = "₱0.00";
+          changeRow.classList.remove("is-short", "is-ready");
+          return;
+        }
+        const paidCents = Math.round(Number(raw) * 100);
+        if (!Number.isFinite(paidCents) || paidCents < 0) return;
+        const diff = paidCents - currentTotalCents;
+        if (diff < 0) {
+          changeLabel.textContent = "Short by";
+          changeAmount.textContent = moneyCents(Math.abs(diff));
+          changeRow.classList.add("is-short");
+          changeRow.classList.remove("is-ready");
+        } else {
+          changeLabel.textContent = "Change";
+          changeAmount.textContent = moneyCents(diff);
+          changeRow.classList.remove("is-short");
+          changeRow.classList.add("is-ready");
+        }
+      }
+      function renderCart() {
+        if (!cartItemsEl || !totalEl) return;
+        cartItemsEl.replaceChildren();
+        currentTotalCents = 0;
+        if (!cart.size) {
+          const p = document.createElement("p");
+          p.className = "checkout-cart-empty";
+          p.textContent = "Select a product to add it to this checkout.";
+          cartItemsEl.appendChild(p);
+          totalEl.textContent = "₱0.00";
+          updateChange();
+          return;
+        }
+        const invSnapshot = getInvList();
+        cart.forEach(function (entry, key) {
+          const avail = evaluateMenuProductAvailability(entry.mp, invSnapshot);
+          const maxAvailable = Math.max(
+            1,
+            entry.size
+              ? (avail.sizes.find(function (s) { return s.size.id === entry.size.id; })?.maxServings || 0)
+              : avail.maxServings,
+          );
+          const unitPriceCents = entry.size
+            ? Number(entry.size.priceCents ?? Math.round(Number(entry.size.price || 0) * 100))
+            : Number(entry.mp.priceCents ?? Math.round(Number(entry.mp.price || 0) * 100));
+          const subCents = unitPriceCents * entry.qty;
+          currentTotalCents += subCents;
+
+          const row = document.createElement("div");
+          row.className = "checkout-cart-item";
+
+          const info = document.createElement("div");
+          info.className = "checkout-cart-info";
+          const title = document.createElement("strong");
+          const sizeTag = entry.size && ((entry.mp.sizes || []).length > 1 || String(entry.size.name || "").toLowerCase() !== "regular")
+            ? " (" + entry.size.name + ")"
+            : "";
+          title.textContent = entry.mp.name + sizeTag;
+          const unitP = document.createElement("small");
+          const realMax = entry.size
+            ? (avail.sizes.find(function (s) { return s.size.id === entry.size.id; })?.maxServings || 0)
+            : avail.maxServings;
+          unitP.textContent = moneyCents(unitPriceCents) + " each · " + realMax + " available";
+          info.append(title, unitP);
+
+          const controls = document.createElement("div");
+          controls.className = "checkout-quantity-controls";
+          const minus = document.createElement("button");
+          minus.type = "button";
+          minus.textContent = "−";
+          minus.setAttribute("aria-label", "Decrease " + entry.mp.name + " quantity");
+          const quantity = document.createElement("input");
+          quantity.type = "number";
+          quantity.min = "1";
+          quantity.step = "1";
+          quantity.max = String(maxAvailable);
+          quantity.value = String(entry.qty);
+          quantity.setAttribute("aria-label", entry.mp.name + " quantity");
+          const plus = document.createElement("button");
+          plus.type = "button";
+          plus.textContent = "+";
+          plus.setAttribute("aria-label", "Increase " + entry.mp.name + " quantity");
+          plus.disabled = entry.qty >= realMax;
+          minus.addEventListener("click", function () {
+            if (entry.qty <= 1) cart.delete(key);
+            else entry.qty -= 1;
+            renderCart();
+            renderProducts();
+          });
+          plus.addEventListener("click", function () {
+            if (entry.qty >= realMax) {
+              notify("Not enough ingredients in Inventory for more of " + entry.mp.name + ".");
+              return;
+            }
+            entry.qty += 1;
+            renderCart();
+            renderProducts();
+          });
+          quantity.addEventListener("change", function () {
+            const next = Number(quantity.value);
+            if (!Number.isInteger(next) || next < 1 || next > realMax) {
+              notify("Enter a whole quantity from 1 to " + realMax + ".");
+              quantity.value = String(entry.qty);
+              return;
+            }
+            entry.qty = next;
+            renderCart();
+            renderProducts();
+          });
+          const controlsStack = document.createElement("div");
+          controlsStack.className = "checkout-controls-stack";
+          controls.append(minus, quantity, plus);
+          const quickRow = document.createElement("div");
+          quickRow.className = "checkout-quick-qty";
+          quickRow.setAttribute("role", "group");
+          quickRow.setAttribute("aria-label", "Quick quantity adjustments for " + entry.mp.name);
+          [-5, 5, 10].forEach(function (step) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "qty-quick-btn" + (step < 0 ? " is-deduct" : "");
+            btn.textContent = (step > 0 ? "+" : "") + step;
+            btn.disabled = step < 0 ? entry.qty <= 1 : entry.qty >= realMax;
+            btn.addEventListener("click", function () {
+              const next = Math.min(realMax, Math.max(1, entry.qty + step));
+              if (next === entry.qty) return;
+              entry.qty = next;
+              renderCart();
+              renderProducts();
+            });
+            quickRow.appendChild(btn);
+          });
+          controlsStack.append(controls, quickRow);
+
+          const amount = document.createElement("b");
+          amount.className = "checkout-line-total";
+          amount.textContent = moneyCents(subCents);
+
+          row.append(info, controlsStack, amount);
+          cartItemsEl.appendChild(row);
+        });
+        totalEl.textContent = moneyCents(currentTotalCents);
+        updateChange();
+      }
+
+      function renderProducts() {
+        const list = getMenuList();
+        const inv = getInvList();
+        const cats = getMenuCategoriesForBusiness(getActiveBusiness());
+        if (shortcuts) {
+          shortcuts.replaceChildren();
+          const allChip = document.createElement("button");
+          allChip.type = "button";
+          allChip.className = "category-shortcut-btn" + (!selectedCategoryFilter ? " active" : "");
+          allChip.setAttribute("aria-pressed", String(!selectedCategoryFilter));
+          allChip.textContent = "All";
+          const allBadge = document.createElement("span");
+          allBadge.className = "category-shortcut-count";
+          allBadge.textContent = String(list.length);
+          allChip.appendChild(allBadge);
+          allChip.addEventListener("click", function () { selectedCategoryFilter = ""; currentPage = 1; renderProducts(); });
+          shortcuts.appendChild(allChip);
+          cats.forEach(function (c) {
+            const count = list.filter(function (m) { return String(m.category || "").toLowerCase() === c.name.toLowerCase(); }).length;
+            const isSel = selectedCategoryFilter.toLowerCase() === c.name.toLowerCase();
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "category-shortcut-btn" + (isSel ? " active" : "");
+            chip.setAttribute("aria-pressed", String(isSel));
+            chip.textContent = c.name;
+            if (count > 0) {
+              const badge = document.createElement("span");
+              badge.className = "category-shortcut-count";
+              badge.textContent = String(count);
+              chip.appendChild(badge);
+            }
+            chip.addEventListener("click", function () { selectedCategoryFilter = c.name; currentPage = 1; renderProducts(); });
+            shortcuts.appendChild(chip);
+          });
+        }
+
+        const q = String(search?.value || "").trim().toLowerCase();
+        const matches = list
+          .filter(function (mp) {
+            if (q && !(mp.name + " " + mp.category).toLowerCase().includes(q)) return false;
+            if (selectedCategoryFilter && String(mp.category || "").toLowerCase() !== selectedCategoryFilter.toLowerCase()) return false;
+            return true;
+          })
+          .map(function (mp) {
+            return { mp: mp, avail: evaluateMenuProductAvailability(mp, inv) };
+          })
+          .sort(function (a, b) {
+            const availDiff = (b.avail.available ? 1 : 0) - (a.avail.available ? 1 : 0);
+            if (availDiff !== 0) return availDiff;
+            const servDiff = Number(b.avail.maxServings || 0) - Number(a.avail.maxServings || 0);
+            if (servDiff !== 0) return servDiff;
+            return String(a.mp.name || "").localeCompare(String(b.mp.name || ""));
+          });
+
+        if (countEl) countEl.textContent = matches.length + (matches.length === 1 ? " product" : " products");
+        const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const paged = matches.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+        function addMenuSizeToCart(mp, sizeObj, maxServings) {
+          const sId = sizeObj ? sizeObj.id : "base";
+          const cartKey = mp.id + ":" + sId;
+          const current = cart.get(cartKey);
+          if (current) {
+            if (current.qty >= maxServings) {
+              notify("Maximum available servings reached for " + mp.name + (sizeObj ? " (" + sizeObj.name + ")" : "") + ".");
+              return false;
+            }
+            current.qty += 1;
+          } else {
+            cart.set(cartKey, { mp: mp, size: sizeObj || null, qty: 1 });
+          }
+          renderCart();
+          renderProducts();
+          return true;
+        }
+
+        function openCheckoutSizePicker(mp, avail) {
+          const dialog = document.createElement("dialog");
+          dialog.className = "app-dialog checkout-size-dialog";
+          dialog.setAttribute("aria-label", "Choose size for " + mp.name);
+
+          const head = document.createElement("div");
+          head.className = "dialog-heading";
+          const headLeft = document.createElement("div");
+          headLeft.className = "checkout-size-dialog-head";
+          if (mp.image) {
+            const thumb = document.createElement("img");
+            thumb.src = mp.image;
+            thumb.alt = "";
+            thumb.className = "checkout-size-dialog-thumb";
+            headLeft.appendChild(thumb);
+          }
+          const headCopy = document.createElement("div");
+          const eyebrow = document.createElement("p");
+          eyebrow.className = "eyebrow";
+          eyebrow.textContent = "CHOOSE SIZE";
+          const title = document.createElement("h2");
+          title.textContent = mp.name;
+          const sub = document.createElement("p");
+          sub.className = "form-note";
+          sub.style.margin = "2px 0 0";
+          const coffeeTags = [mp.coffeeServing, mp.coffeeBase].filter(Boolean).join(" · ");
+          sub.textContent = coffeeTags ? (mp.category + " · " + coffeeTags) : mp.category;
+          headCopy.append(eyebrow, title, sub);
+          headLeft.appendChild(headCopy);
+
+          const closeBtn = document.createElement("button");
+          closeBtn.type = "button";
+          closeBtn.className = "dialog-close";
+          closeBtn.setAttribute("aria-label", "Close size selector");
+          closeBtn.textContent = "×";
+          closeBtn.addEventListener("click", function () { dialog.close(); });
+          head.append(headLeft, closeBtn);
+
+          const listEl = document.createElement("div");
+          listEl.className = "checkout-size-options";
+          (avail.sizes || []).forEach(function (sEntry) {
+            const sKey = mp.id + ":" + sEntry.size.id;
+            const inCart = cart.get(sKey)?.qty || 0;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "checkout-size-option-btn" + (!sEntry.available ? " is-out" : "") + (inCart > 0 ? " is-in-cart" : "");
+            btn.disabled = !sEntry.available;
+
+            const left = document.createElement("span");
+            left.className = "checkout-size-option-left";
+            const sName = document.createElement("strong");
+            sName.textContent = sEntry.size.name;
+            if (inCart > 0) {
+              const badge = document.createElement("span");
+              badge.className = "checkout-size-in-cart-badge";
+              badge.textContent = inCart + " in cart";
+              sName.appendChild(badge);
+            }
+            const sMeta = document.createElement("small");
+            sMeta.textContent = sEntry.available
+              ? (sEntry.maxServings + (sEntry.maxServings === 1 ? " serving available" : " servings available"))
+              : "Needs Restock";
+            left.append(sName, sMeta);
+
+            const priceSpan = document.createElement("span");
+            priceSpan.className = "checkout-size-option-price";
+            priceSpan.textContent = money(Number(sEntry.size.price || 0));
+
+            btn.append(left, priceSpan);
+            btn.addEventListener("click", function () {
+              if (addMenuSizeToCart(mp, sEntry.size, Number(sEntry.maxServings || 0))) {
+                dialog.close();
+              }
+            });
+            listEl.appendChild(btn);
+          });
+
+          const actions = document.createElement("div");
+          actions.className = "dialog-actions";
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "button button-cancel";
+          cancelBtn.textContent = "Cancel";
+          cancelBtn.addEventListener("click", function () { dialog.close(); });
+          actions.appendChild(cancelBtn);
+
+          dialog.append(head, listEl, actions);
+          dialog.addEventListener("click", function (ev) {
+            if (ev.target === dialog) dialog.close();
+          });
+          dialog.addEventListener("close", function () { dialog.remove(); });
+          document.body.appendChild(dialog);
+          dialog.showModal();
+        }
+
+        grid.replaceChildren();
+        paged.forEach(function (itemEntry) {
+          const mp = itemEntry.mp;
+          const avail = itemEntry.avail;
+          const hasSizes = mp.needsIngredients !== false && Array.isArray(mp.sizes) && mp.sizes.length > 0;
+          const hasMultiSizes = hasSizes && mp.sizes.length > 1;
+          const singleSizeEntry = hasSizes ? avail.sizes[0] : null;
+          const activeAvailable = hasMultiSizes
+            ? Boolean(avail.available)
+            : (hasSizes ? Boolean(singleSizeEntry?.available) : avail.available);
+          const activeMax = hasMultiSizes
+            ? Number(avail.maxServings || 0)
+            : (hasSizes ? Number(singleSizeEntry?.maxServings || 0) : avail.maxServings);
+
+          let inCartQty = 0;
+          if (hasMultiSizes) {
+            (mp.sizes || []).forEach(function (sz) {
+              inCartQty += cart.get(mp.id + ":" + sz.id)?.qty || 0;
+            });
+          } else {
+            const singleKey = mp.id + ":" + (singleSizeEntry ? singleSizeEntry.size.id : "base");
+            inCartQty = cart.get(singleKey)?.qty || 0;
+          }
+
+          let priceLabel = "";
+          if (hasMultiSizes) {
+            const prices = mp.sizes.map(function (s) { return Number(s.price || 0); });
+            const minP = Math.min.apply(null, prices);
+            const maxP = Math.max.apply(null, prices);
+            priceLabel = minP === maxP ? money(minP) : (money(minP) + " – " + money(maxP));
+          } else {
+            const pVal = hasSizes ? Number(singleSizeEntry?.size?.price || 0) : Number(mp.price || 0);
+            priceLabel = money(pVal);
+          }
+
+          const card = document.createElement("div");
+          card.setAttribute("role", "button");
+          card.setAttribute("tabindex", activeAvailable ? "0" : "-1");
+          card.className = "checkout-product-card" + (!activeAvailable ? " out-of-stock" : "");
+
+          const image = document.createElement("span");
+          image.className = "checkout-product-image";
+          if (mp.image) {
+            const img = document.createElement("img");
+            img.src = mp.image;
+            img.alt = "";
+            img.loading = "lazy";
+            img.decoding = "async";
+            image.appendChild(img);
+          } else {
+            image.textContent = "▱";
+          }
+
+          const details = document.createElement("span");
+          details.className = "checkout-product-details";
+
+          const nameEl = document.createElement("strong");
+          nameEl.textContent = mp.name;
+
+          const metaEl = document.createElement("small");
+          const coffeeTags = [mp.coffeeServing, mp.coffeeBase].filter(Boolean).join(" · ");
+          const sizeHint = hasMultiSizes ? (mp.sizes.length + " sizes · ") : "";
+          metaEl.textContent = (coffeeTags ? coffeeTags + " · " : mp.category + " · ") + sizeHint + activeMax + " available";
+
+          const priceEl = document.createElement("b");
+          priceEl.textContent = priceLabel;
+
+          details.append(nameEl, metaEl, priceEl);
+
+          const addMark = document.createElement("span");
+          addMark.className = "checkout-add-mark";
+          addMark.textContent = inCartQty > 0
+            ? "✓ Added (" + inCartQty + ")"
+            : (hasMultiSizes ? "＋ Choose Size" : "＋ Add to Cart");
+
+          card.append(image, details, addMark);
+
+          if (!activeAvailable) {
+            const statusOverlay = document.createElement("span");
+            statusOverlay.className = "card-out-of-stock-overlay";
+            statusOverlay.textContent = "NEEDS RESTOCK";
+            card.appendChild(statusOverlay);
+          } else {
+            const onCardActivate = function () {
+              if (hasMultiSizes) {
+                openCheckoutSizePicker(mp, avail);
+              } else {
+                addMenuSizeToCart(mp, singleSizeEntry ? singleSizeEntry.size : null, activeMax);
+              }
+            };
+            card.addEventListener("click", onCardActivate);
+            card.addEventListener("keydown", function (ev) {
+              if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onCardActivate(); }
+            });
+          }
+
+          grid.appendChild(card);
+        });
+
+        if (noProductsEl) {
+          noProductsEl.hidden = matches.length > 0;
+          if (!matches.length) {
+            noProductsEl.textContent = list.length
+              ? "No products match your search."
+              : "No products yet. Add products on the Products page first.";
+          }
+        }
+        renderPaginationBar(paginationBar, matches.length, currentPage, PAGE_SIZE, function (p) { currentPage = p; renderProducts(); });
+      }
+
+      search?.addEventListener("input", debounceFn(function () { currentPage = 1; renderProducts(); }, 120));
+      cashInput?.addEventListener("input", updateChange);
+      quickCash?.addEventListener("click", function (e) {
+        const btn = e.target.closest("[data-quick-cash]");
+        if (!btn || !cashInput) return;
+        const val = btn.getAttribute("data-quick-cash");
+        if (val === "exact") {
+          cashInput.value = (currentTotalCents / 100).toFixed(2);
+        } else if (val === "clear") {
+          cashInput.value = "";
+        } else {
+          const add = Number(val);
+          if (Number.isFinite(add) && add > 0) {
+            const cur = Number(cashInput.value || 0);
+            const next = (Number.isFinite(cur) && cur > 0 ? cur : 0) + add;
+            cashInput.value = Number.isInteger(next) ? String(next) : next.toFixed(2);
+          }
+        }
+        updateChange();
+      });
+      clearBtn?.addEventListener("click", function () {
+        cart.clear();
+        if (cashInput) cashInput.value = "";
+        renderCart();
+        renderProducts();
+      });
+      completeBtn?.addEventListener("click", async function () {
+        if (checkoutSubmitting || !cart.size) return;
+        if (cashInput && hasValidCash()) {
+          const paidCents = Math.round(Number(cashInput.value.trim()) * 100);
+          if (paidCents < currentTotalCents) {
+            notify("Money received is less than the checkout total.");
+            return;
+          }
+        }
+        checkoutSubmitting = true;
+        updateChange();
+        try {
+          const activeBiz = getActiveBusiness();
+          const lines = Array.from(cart.values()).map(function (entry) {
+            return {
+              id: entry.mp.id,
+              menuProductId: entry.mp.id,
+              sizeId: entry.size ? entry.size.id : "",
+              quantity: entry.qty,
+              isMenuProduct: true,
+            };
+          });
+          const saleBase = { id: makeId() };
+          if (typeof window.commitSaleToFirestore === "function" && window.auth?.currentUser) {
+            const res = await window.commitSaleToFirestore(activeBiz.id, lines, saleBase);
+            if (res?.sale) {
+              const sales = Array.isArray(activeBiz.sales) ? activeBiz.sales : (activeBiz.sales = []);
+              sales.push(res.sale);
+            }
+            if (typeof window.loadProductsFromFirestore === "function") {
+              const refreshedInv = await window.loadProductsFromFirestore(activeBiz.id);
+              if (Array.isArray(refreshedInv)) activeBiz.items = refreshedInv;
+            }
+            persistState();
+          }
+          cart.clear();
+          if (cashInput) cashInput.value = "";
+          renderCart();
+          renderProducts();
+          notify("Checkout completed! Inventory ingredients deducted.");
+        } catch (err) {
+          notify(err.message || "Could not complete checkout.");
+        } finally {
+          checkoutSubmitting = false;
+          updateChange();
+        }
+      });
+
+      renderCart();
+      renderProducts();
+      if (typeof window.loadMenuProductsFromD1 === "function" && window.auth?.currentUser) {
+        Promise.all([
+          window.loadMenuProductsFromD1(biz.id).catch(function () { return null; }),
+          typeof window.loadProductsFromFirestore === "function" ? window.loadProductsFromFirestore(biz.id).catch(function () { return null; }) : Promise.resolve(null),
+        ]).then(function (results) {
+          const activeBiz = getActiveBusiness();
+          if (Array.isArray(results[0])) activeBiz.menuProducts = results[0];
+          if (Array.isArray(results[1])) activeBiz.items = results[1];
+          persistState();
+          renderProducts();
+        });
+      }
+      return;
+    }
     const search = document.getElementById("checkoutSearch");
     const shortcuts = document.getElementById("checkoutCategoryShortcuts");
     const paginationBar = document.getElementById("checkoutPagination");
@@ -7210,8 +10331,18 @@
         const name = document.createElement("strong");
         name.textContent = product.name;
         const meta = document.createElement("small");
-        meta.textContent =
-          product.category + " · " + availableQuantity + " available";
+        let cardMaxQty = availableQuantity;
+        if (product.isEggProduct) {
+          const e = getEggCounts(product);
+          meta.textContent = e.displayEggs + " eggs (" + availableQuantity + (availableQuantity === 1 ? " tray" : " trays") + ") available";
+        } else if (product.isPowderProduct && Number(product.unitAmount || 0) > 0) {
+          const p = getPowderStats(product, true);
+          cardMaxQty = p.serving > 0 ? Math.floor(p.totalRemaining / p.serving) : availableQuantity;
+          meta.textContent = formatDecimal(p.openRemaining) + "/" + formatDecimal(p.unitAmount) + p.unit + " open · −" + formatDecimal(p.serving) + p.unit + "/checkout";
+        } else {
+          meta.textContent =
+            product.category + " · " + availableQuantity + " available";
+        }
         const price = document.createElement("b");
         price.textContent = moneyCents(
           Number.isInteger(product.priceCents)
@@ -7222,18 +10353,28 @@
         const add = document.createElement("span");
         add.className = "checkout-add-mark";
         add.textContent = cart.has(product.id)
-          ? "✓ Added (" + cart.get(product.id).quantity + ")"
+          ? "✓ Added (" + cart.get(product.id).quantity + (cart.get(product.id).sellUnit === "egg" ? " eggs" : "") + ")"
           : "＋ Add to Cart";
         card.append(image, details, add);
-        if (outOfStock) {
+        if (outOfStock || cardMaxQty < 1) {
+          card.disabled = true;
+          card.classList.add("out-of-stock");
           const status = document.createElement("span");
           status.className = "card-out-of-stock-overlay";
           status.textContent = "OUT OF STOCK";
           card.appendChild(status);
         }
         card.addEventListener("click", function () {
-          const line = cart.get(product.id) || { id: product.id, quantity: 0 };
-          if (line.quantity < availableQuantity) line.quantity++;
+          const defaultUnit = product.isEggProduct
+            ? "egg"
+            : (product.isPowderProduct && Number(product.unitAmount || 0) > 0 ? "serving" : "unit");
+          const line = cart.get(product.id) || { id: product.id, quantity: 0, sellUnit: defaultUnit };
+          let clickMax = cardMaxQty;
+          if (product.isEggProduct) {
+            const e = getEggCounts(product);
+            clickMax = line.sellUnit === "egg" ? e.displayEggs : availableQuantity;
+          }
+          if (line.quantity < clickMax) line.quantity++;
           cart.set(product.id, line);
           renderProducts();
           renderCart();
@@ -7257,17 +10398,36 @@
           return item.id === entry[0];
         });
         const availableQuantity = product ? checkoutAvailableQuantity(product) : 0;
-        if (!product || availableQuantity <= 0) {
+        const sellUnit = String(entry[1].sellUnit || (product?.isEggProduct ? "egg" : (product?.isPowderProduct ? "serving" : "unit")));
+        let maxAvailable = availableQuantity;
+        let baseCents = product
+          ? (Number.isInteger(product.priceCents) ? product.priceCents : Math.round(Number(product.price || 0) * 100))
+          : 0;
+        let unitCents = baseCents;
+        let availText = availableQuantity + " available";
+        if (product?.isEggProduct) {
+          const e = getEggCounts(product);
+          if (sellUnit === "egg") {
+            maxAvailable = e.displayEggs;
+            unitCents = getEggPriceCents(product);
+            availText = e.displayEggs + " eggs available";
+          } else {
+            maxAvailable = availableQuantity;
+            availText = availableQuantity + " trays available";
+          }
+        } else if (product?.isPowderProduct && Number(product.unitAmount || 0) > 0) {
+          const p = getPowderStats(product, true);
+          maxAvailable = p.serving > 0 ? Math.floor(p.totalRemaining / p.serving) : availableQuantity;
+          availText = "−" + formatDecimal(p.serving * entry[1].quantity) + p.unit + " · " + formatDecimal(p.totalRemaining) + p.unit + " left";
+        }
+        if (!product || maxAvailable <= 0) {
           cart.delete(entry[0]);
           return;
         }
         entry[1].quantity = Math.min(
           entry[1].quantity,
-          availableQuantity,
+          maxAvailable,
         );
-        const unitCents = Number.isInteger(product.priceCents)
-          ? product.priceCents
-          : Math.round(Number(product.price || 0) * 100);
         const lineTotal = unitCents * entry[1].quantity;
         total += lineTotal;
         count += entry[1].quantity;
@@ -7279,8 +10439,27 @@
         name.textContent = product.name;
         const price = document.createElement("small");
         price.textContent =
-          moneyCents(unitCents) + " each · " + availableQuantity + " available";
+          moneyCents(unitCents) + (sellUnit === "egg" ? "/egg" : sellUnit === "tray" ? "/tray" : " each") + " · " + availText;
         info.append(name, price);
+        if (product.isEggProduct) {
+          const unitToggle = document.createElement("div");
+          unitToggle.className = "checkout-egg-unit-toggle";
+          [["egg", "Eggs"], ["tray", "Tray"]].forEach(function (opt) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "checkout-unit-pill" + (sellUnit === opt[0] ? " active" : "");
+            btn.textContent = opt[1];
+            btn.addEventListener("click", function () {
+              if (entry[1].sellUnit === opt[0]) return;
+              entry[1].sellUnit = opt[0];
+              entry[1].quantity = 1;
+              renderCart();
+              renderProducts();
+            });
+            unitToggle.appendChild(btn);
+          });
+          info.appendChild(unitToggle);
+        }
         const controls = document.createElement("div");
         controls.className = "checkout-quantity-controls";
         const minus = document.createElement("button");
@@ -7294,7 +10473,7 @@
         quantity.type = "number";
         quantity.min = "1";
         quantity.step = "1";
-        quantity.max = String(availableQuantity);
+        quantity.max = String(maxAvailable);
         quantity.value = String(entry[1].quantity);
         quantity.setAttribute("aria-label", product.name + " quantity");
         const plus = document.createElement("button");
@@ -7304,7 +10483,7 @@
           "aria-label",
           "Increase " + product.name + " quantity",
         );
-        plus.disabled = entry[1].quantity >= availableQuantity;
+        plus.disabled = entry[1].quantity >= maxAvailable;
         minus.addEventListener("click", function () {
           if (entry[1].quantity <= 1) cart.delete(product.id);
           else entry[1].quantity--;
@@ -7312,7 +10491,7 @@
           renderProducts();
         });
         plus.addEventListener("click", function () {
-          if (entry[1].quantity < availableQuantity) entry[1].quantity++;
+          if (entry[1].quantity < maxAvailable) entry[1].quantity++;
           renderCart();
           renderProducts();
         });
@@ -7321,10 +10500,10 @@
           if (
             !Number.isInteger(next) ||
             next < 1 ||
-            next > availableQuantity
+            next > maxAvailable
           ) {
             notify(
-              "Enter a whole quantity from 1 to " + availableQuantity + ".",
+              "Enter a whole quantity from 1 to " + maxAvailable + ".",
             );
             quantity.value = String(entry[1].quantity);
             return;
@@ -7347,9 +10526,9 @@
           btn.textContent = (step > 0 ? "+" : "") + step;
           btn.disabled = step < 0
             ? entry[1].quantity <= 1
-            : entry[1].quantity >= availableQuantity;
+            : entry[1].quantity >= maxAvailable;
           btn.addEventListener("click", function () {
-            const next = Math.min(availableQuantity, Math.max(1, entry[1].quantity + step));
+            const next = Math.min(maxAvailable, Math.max(1, entry[1].quantity + step));
             if (next === entry[1].quantity) return;
             entry[1].quantity = next;
             renderCart();
@@ -7380,11 +10559,22 @@
       btn.addEventListener("click", function () {
         if (!cashInput) return;
         const val = btn.dataset.quickCash;
-        cashInput.value = val === "exact" ? (currentTotalCents / 100).toFixed(2) : String(val);
+        if (val === "exact") {
+          cashInput.value = (currentTotalCents / 100).toFixed(2);
+        } else if (val === "clear") {
+          cashInput.value = "";
+        } else {
+          const add = Number(val);
+          if (Number.isFinite(add) && add > 0) {
+            const cur = Number(cashInput.value || 0);
+            const next = (Number.isFinite(cur) && cur > 0 ? cur : 0) + add;
+            cashInput.value = Number.isInteger(next) ? String(next) : next.toFixed(2);
+          }
+        }
         updateChangeDisplay();
       });
     });
-    search.addEventListener("input", function () { currentPage = 1; renderProducts(); });
+    search.addEventListener("input", debounceFn(function () { currentPage = 1; renderProducts(); }, 120));
     window.addEventListener("townmart:categories-updated", renderProducts);
     window.addEventListener("townmart:products-updated", function () {
       renderProducts();
@@ -7417,19 +10607,28 @@
           return;
         }
         const cartLines = Array.from(cart.entries()).map(function (entry) {
-          return { id: entry[0], quantity: entry[1].quantity };
+          return { id: entry[0], quantity: entry[1].quantity, sellUnit: entry[1].sellUnit || "" };
         });
         const checkoutItems = getItems(activeBusinessId());
         let cartTotal = 0;
         const summaryLines = cartLines.map(function (line) {
           const item = checkoutItems.find(function (product) { return product.id === line.id; });
-          const unitCents = item
+          const baseCents = item
             ? (Number.isInteger(item.priceCents) ? item.priceCents : Math.round(Number(item.price || 0) * 100))
             : 0;
+          let unitCents = baseCents;
+          let labelSuffix = "";
+          if (item?.isEggProduct && line.sellUnit === "egg") {
+            unitCents = getEggPriceCents(item);
+            labelSuffix = " (Eggs)";
+          } else if (item?.isPowderProduct && Number(item.unitAmount || 0) > 0) {
+            const p = getPowderStats(item, true);
+            labelSuffix = " (−" + formatDecimal(p.serving * line.quantity) + p.unit + ")";
+          }
           const lineTotalCents = unitCents * line.quantity;
           cartTotal += lineTotalCents;
           return {
-            name: item ? item.name : "Product",
+            name: (item ? item.name : "Product") + labelSuffix,
             quantity: line.quantity,
             lineTotalCents: lineTotalCents,
           };
@@ -8759,6 +11958,10 @@
         const name = document.createElement("strong");
         name.textContent = business.name;
         nameRow.appendChild(name);
+        const typeBadge = document.createElement("span");
+        typeBadge.className = "business-type-badge";
+        typeBadge.textContent = getBusinessType(business);
+        nameRow.appendChild(typeBadge);
         if (isActive) {
           const badge = document.createElement("span");
           badge.className = "business-active-badge";
@@ -8838,6 +12041,8 @@
           businessPhotoData = business.photo || "";
           document.getElementById("businessDialogHeading").textContent = "Edit business profile";
           document.getElementById("businessNameInput").value = business.name || "";
+          const typeSelect = document.getElementById("businessTypeInput");
+          if (typeSelect) typeSelect.value = getBusinessType(business);
           document.getElementById("businessAccentInput").value = accentColor;
           document.getElementById("businessPhotoInput").value = "";
           const preview = document.getElementById("businessPhotoPreview");
@@ -9256,6 +12461,8 @@
         businessPhotoData = "";
         document.getElementById("businessForm").reset();
         document.getElementById("businessDialogHeading").textContent = "Add business";
+        const typeSelect = document.getElementById("businessTypeInput");
+        if (typeSelect) typeSelect.value = "Store";
         document.getElementById("businessAccentInput").value = "#e77c1f";
         document.getElementById("saveBusinessButton").textContent = "Add business";
         document.getElementById("deleteBusinessButton").hidden = true;
@@ -9343,9 +12550,10 @@
           button.disabled = false;
           return;
         }
+        const bizType = document.getElementById("businessTypeInput")?.value || "Store";
         const result = editingBusinessId
-          ? await renameBusiness(editingBusinessId, name, businessPhotoData, document.getElementById("businessAccentInput").value)
-          : await createBusiness(name, document.getElementById("businessAccentInput").value, "", null, businessPhotoData);
+          ? await renameBusiness(editingBusinessId, name, businessPhotoData, document.getElementById("businessAccentInput").value, bizType)
+          : await createBusiness(name, document.getElementById("businessAccentInput").value, "", null, businessPhotoData, bizType);
         if (!result.ok) {
           error.textContent = result.error;
           button.disabled = false;
@@ -9636,6 +12844,10 @@
     );
     const compact = document.getElementById("compactCardsInput");
     const threshold = document.getElementById("lowStockThresholdInput");
+    const powderAmtInput = document.getElementById("powderCheckoutAmountInput");
+    const powderUnitInput = document.getElementById("powderCheckoutUnitInput");
+    const powderOverridesWrap = document.getElementById("powderServingOverridesWrap");
+    const powderServingList = document.getElementById("powderServingList");
     const themeMode = document.getElementById("themeModeInput");
     const themeToggle = document.getElementById("themeModeToggle");
     themeMode.value = document.documentElement.dataset.theme || "light";
@@ -9647,16 +12859,95 @@
     setAppearance(themeMode.value);
     compact.checked = Boolean(preferences.compactCards);
     threshold.value = String(preferences.lowStockThreshold);
-    function savePreferences() {
+    if (powderAmtInput) powderAmtInput.value = String(preferences.powderCheckoutAmount || 5);
+    if (powderUnitInput) powderUnitInput.value = String(preferences.powderCheckoutUnit || "g");
+    function renderPowderServingOverrides() {
+      if (!powderOverridesWrap || !powderServingList) return;
+      const powdered = getItems(activeBusinessId()).filter(function (item) {
+        return item && item.isPowderProduct && Number(item.unitAmount || 0) > 0;
+      });
+      powderOverridesWrap.hidden = powdered.length === 0;
+      powderServingList.replaceChildren();
+      powdered.forEach(function (item) {
+        const row = document.createElement("div");
+        row.className = "powder-serving-item";
+        const info = document.createElement("div");
+        const titleEl = document.createElement("strong");
+        titleEl.textContent = item.name;
+        const subEl = document.createElement("small");
+        subEl.textContent = formatDecimal(item.unitAmount) + " " + (item.measurementUnit || "g") + " per stock";
+        info.append(titleEl, subEl);
+        const ctrl = document.createElement("div");
+        ctrl.className = "powder-serving-ctrl";
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.min = "0.01";
+        inp.max = String(item.unitAmount);
+        inp.step = "any";
+        inp.value = String(item.checkoutDeduction > 0 ? item.checkoutDeduction : (preferences.powderCheckoutAmount || 5));
+        inp.setAttribute("aria-label", "Checkout serving for " + item.name);
+        const unitSpan = document.createElement("span");
+        unitSpan.textContent = item.measurementUnit || "g";
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "button button-soft button-xs";
+        saveBtn.textContent = "Save";
+        saveBtn.addEventListener("click", async function () {
+          const val = Number(inp.value);
+          if (!Number.isFinite(val) || val <= 0 || val > Number(item.unitAmount)) {
+            notify("Enter a serving from 0.01 to " + item.unitAmount + " " + (item.measurementUnit || "g") + ".");
+            return;
+          }
+          saveBtn.disabled = true;
+          try {
+            if (typeof window.updateProductMetadataInFirestore === "function") {
+              await window.updateProductMetadataInFirestore(activeBusinessId(), { id: item.id, name: item.name, price: item.price, checkoutDeduction: val });
+            }
+            item.checkoutDeduction = val;
+            persistState();
+            notify("Updated " + item.name + " checkout serving to " + formatDecimal(val) + " " + (item.measurementUnit || "g") + ".");
+          } catch (err) {
+            notify(err.message || "Could not update serving.");
+          } finally {
+            saveBtn.disabled = false;
+          }
+        });
+        ctrl.append(inp, unitSpan, saveBtn);
+        row.append(info, ctrl);
+        powderServingList.appendChild(row);
+      });
+    }
+    renderPowderServingOverrides();
+    window.addEventListener("townmart:products-updated", renderPowderServingOverrides);
+    async function savePreferences() {
       preferences.compactCards = compact.checked;
       preferences.lowStockThreshold = Math.max(
         0,
         Math.floor(Number(threshold.value) || 0),
       );
+      if (powderAmtInput) {
+        const amt = Number(powderAmtInput.value);
+        preferences.powderCheckoutAmount = Number.isFinite(amt) && amt > 0 ? Math.round(amt * 1000) / 1000 : 5;
+      }
+      if (powderUnitInput) {
+        preferences.powderCheckoutUnit = powderUnitInput.value || "g";
+      }
       write(keys.preferences, preferences);
+      if (typeof window.saveBusinessPreferencesToFirestore === "function") {
+        try {
+          await window.saveBusinessPreferencesToFirestore(activeBusinessId(), {
+            compactCards: preferences.compactCards,
+            lowStockThreshold: preferences.lowStockThreshold,
+            powderCheckoutAmount: preferences.powderCheckoutAmount,
+            powderCheckoutUnit: preferences.powderCheckoutUnit,
+          });
+        } catch (err) { /* fallback already stored locally */ }
+      }
     }
     compact.addEventListener("change", savePreferences);
     threshold.addEventListener("change", savePreferences);
+    powderAmtInput?.addEventListener("change", savePreferences);
+    powderUnitInput?.addEventListener("change", savePreferences);
     document.getElementById("settingsShowPassword")?.addEventListener("change", function () {
       const type = this.checked ? "text" : "password";
       ["currentPasswordInput", "newPasswordInput", "confirmNewPasswordInput"].forEach(function (id) {
@@ -10348,7 +13639,7 @@
             pricePhp: pricePhp,
           };
           if (days < 0) expired.push(entry);
-          else if (days <= 30) nearExpiry.push(entry);
+          else if (days <= 14) nearExpiry.push(entry);
         });
 
         if (qty < 1) {
@@ -10600,7 +13891,7 @@
         sheets.push(
           buildStyledSheet(
             "Near Expiry",
-            bizName + " — Near Expiry Products (Next 30 Days)",
+            bizName + " — Near Expiry Products (Next 14 Days)",
             subtitle + "  |  Total expiring batches: " + data.nearExpiry.length,
             [
               { label: "Code", width: 85 },
@@ -10648,7 +13939,7 @@
 
   function bootApplication() {
   const pageName = location.pathname.split("/").pop().toLowerCase().replace(/\.html$/, "");
-  if (pageName === "owner") {
+  if (pageName === "owner" || pageName === "zedsleepcreate") {
     initOwner();
     return;
   }
@@ -10658,14 +13949,25 @@
       if (!window.townMartD1Ready || !remoteUser || !remoteUser.uid) return;
       const state = getState();
       const remoteBusinesses = Array.isArray(window.auth.businesses) ? window.auth.businesses : [];
+      if (remoteBusinesses.length) {
+        const remoteIds = new Set(remoteBusinesses.map(function (b) { return b && b.id; }).filter(Boolean));
+        ["townmart", "tagpuan"].forEach(function (mockId) {
+          if (!remoteIds.has(mockId) && state.businesses[mockId]) {
+            delete state.businesses[mockId];
+          }
+        });
+      }
       remoteBusinesses.forEach(function (remoteBiz) {
         if (!remoteBiz || !remoteBiz.id) return;
         const existingBiz = state.businesses[remoteBiz.id];
+        const bizType = normalizeBusinessType(remoteBiz.businessType || remoteBiz.preferences?.businessType);
         if (existingBiz) {
           if (remoteBiz.name) existingBiz.name = remoteBiz.name;
+          existingBiz.businessType = bizType;
           if (remoteBiz.accent !== undefined) existingBiz.accent = remoteBiz.accent;
           if (remoteBiz.photo !== undefined) existingBiz.photo = remoteBiz.photo;
-          if (remoteBiz.preferences) existingBiz.preferences = remoteBiz.preferences;
+          if (remoteBiz.preferences) existingBiz.preferences = { ...remoteBiz.preferences, businessType: bizType };
+          if (Array.isArray(remoteBiz.menuProducts)) existingBiz.menuProducts = remoteBiz.menuProducts;
           if (Array.isArray(remoteBiz.categories) && remoteBiz.categories.length) {
             existingBiz.categories = remoteBiz.categories;
           }
@@ -10673,17 +13975,19 @@
           state.businesses[remoteBiz.id] = {
             id: remoteBiz.id,
             name: remoteBiz.name || remoteBiz.id,
+            businessType: bizType,
             createdAt: remoteBiz.createdAt || new Date().toISOString(),
             accent: remoteBiz.accent || "",
             photo: remoteBiz.photo || "",
             ownerUid: remoteBiz.ownerUid || "",
             categories: remoteBiz.categories || [],
             items: [],
+            menuProducts: Array.isArray(remoteBiz.menuProducts) ? remoteBiz.menuProducts : [],
             sales: [],
             stockMovements: [],
             history: [],
             requests: [],
-            preferences: remoteBiz.preferences || { compactCards: false, lowStockThreshold: 5 },
+            preferences: { ...(remoteBiz.preferences || { compactCards: false, lowStockThreshold: 5 }), businessType: bizType },
           };
         }
       });

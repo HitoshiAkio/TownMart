@@ -10,10 +10,10 @@
     <link rel="icon" href="assets/townmart-favicon.png?v=townmart-logo-20261209" type="image/png" />
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Checkouts</title>
-    <link rel="stylesheet" href="styles.css?v=instant-nav-20261210" />
+    <link rel="stylesheet" href="styles.css?v=mobile-modals-20261211" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=townmart-mobile-20261209"></script>
-    <script src="js/app.js?v=instant-nav-20261210" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=perf-20261211"></script>
+    <script src="js/app.js?v=size-popup-20261211" defer></script>
   </head>
   <body class="app-body staff-body" data-page="checkout">
     <div class="app-frame staff-frame">
@@ -39,7 +39,7 @@
         </nav>
         <div class="app-context-controls" id="workspaceSwitcherSlot"></div>
       </header>
-      <script src="js/header-sync.js?v=nav-theme-20261210"></script>
+      <script src="js/header-sync.js?v=menu-biz-20261211"></script>
       <main class="checkout-page-content">
         <div class="checkout-page-heading">
           <div>
@@ -98,9 +98,13 @@
               /></label>
               <div class="checkout-quick-cash" id="checkoutQuickCash" role="group" aria-label="Quick cash amounts">
                 <button type="button" class="button button-soft button-xs" data-quick-cash="exact">Exact</button>
-                <button type="button" class="button button-soft button-xs" data-quick-cash="100">₱100</button>
-                <button type="button" class="button button-soft button-xs" data-quick-cash="500">₱500</button>
-                <button type="button" class="button button-soft button-xs" data-quick-cash="1000">₱1,000</button>
+                <button type="button" class="button button-soft button-xs" data-quick-cash="5">+₱5</button>
+                <button type="button" class="button button-soft button-xs" data-quick-cash="10">+₱10</button>
+                <button type="button" class="button button-soft button-xs" data-quick-cash="50">+₱50</button>
+                <button type="button" class="button button-soft button-xs" data-quick-cash="100">+₱100</button>
+                <button type="button" class="button button-soft button-xs" data-quick-cash="500">+₱500</button>
+                <button type="button" class="button button-soft button-xs" data-quick-cash="1000">+₱1,000</button>
+                <button type="button" class="button button-soft button-xs" data-quick-cash="clear">Clear</button>
               </div>
               <div class="checkout-change-row" id="checkoutChangeRow">
                 <span id="checkoutChangeLabel">Change</span>

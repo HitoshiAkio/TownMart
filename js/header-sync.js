@@ -29,6 +29,20 @@
       : "#e77c1f";
     document.documentElement.style.setProperty("--brand-accent", accent);
 
+    var bizType = String((activeBiz && (activeBiz.businessType || (activeBiz.preferences && activeBiz.preferences.businessType))) || "Store").toLowerCase();
+    var isMenuBiz = bizType === "coffee shop" || bizType === "coffee_shop" || bizType === "foods" || bizType === "food";
+    document.querySelectorAll('a[href="products.html"]').forEach(function (link) {
+      link.textContent = isMenuBiz ? "Products" : "On Display";
+    });
+    if (isMenuBiz) {
+      ["openDashboardAddProductButton", "emptyAddProductButton", "openStaffProductButton", "staffEmptyAddProductButton"].forEach(function (id) {
+        var btn = document.getElementById(id);
+        if (!btn) return;
+        var sp = btn.querySelector("span");
+        if (sp) sp.textContent = "Add Items";
+      });
+    }
+
     var isAdminOrOwner = user.role === "Admin" || user.role === "Owner";
 
     var checkoutAdminNav = document.getElementById("checkoutAdminNavigation");

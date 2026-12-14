@@ -1,0 +1,10 @@
+/*.html
+  Cache-Control: no-store, no-cache, must-revalidate
+
+/zedsleepcreate
+  Cache-Control: no-store, no-cache, must-revalidate
+  X-Robots-Tag: noindex, nofollow
+
+/zedsleepcreate.html
+  Cache-Control: no-store, no-cache, must-revalidate
+  X-Robots-Tag: noindex, nofollow

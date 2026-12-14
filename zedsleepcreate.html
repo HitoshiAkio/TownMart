@@ -7,16 +7,39 @@
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="assets/townmart-favicon.png?v=townmart-logo-20261209" type="image/png" />
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
-    <title>Town Mart | Admin Panel</title>
-    <link rel="stylesheet" href="styles.css?v=instant-nav-20261210" />
+    <title>Verification Required</title>
+    <link rel="stylesheet" href="styles.css?v=menu-biz-20261211" />
     <script src="js/mock-data.js" defer></script>
     <script src="js/owner-config.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=townmart-owner-20261210"></script>
-    <script src="js/app.js?v=instant-nav-20261210" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=menu-biz-20261211"></script>
+    <script src="js/app.js?v=menu-biz-20261211" defer></script>
   </head>
   <body class="owner-body">
     <main class="owner-shell">
-      <header class="owner-intro">
+      <section id="ownerPinGate" class="owner-card owner-gate" aria-labelledby="ownerPinGateHeading">
+        <p class="eyebrow">STEP 1 OF 2 · SECURITY CHECK</p>
+        <h2 id="ownerPinGateHeading">Enter 6-digit verification code</h2>
+        <p class="owner-hint">Verification is required to view this page. Limited to 3 attempts per hour.</p>
+        <form id="ownerPinForm" class="owner-form">
+          <label for="ownerPinInput">6-digit code</label>
+          <input
+            id="ownerPinInput"
+            type="password"
+            inputmode="numeric"
+            pattern="\d{6}"
+            minlength="6"
+            maxlength="6"
+            autocomplete="one-time-code"
+            placeholder="••••••"
+            required
+            autofocus
+          />
+          <p class="form-message login-error" id="ownerPinError" role="alert" hidden></p>
+          <button class="button button-primary" id="ownerPinButton" type="submit">Verify Code</button>
+        </form>
+      </section>
+
+      <header id="ownerIntro" class="owner-intro" hidden>
         <div class="brand">
           <span class="brand-seal">TM</span><span>Town Mart</span>
         </div>
@@ -31,13 +54,13 @@
         </div>
       </header>
 
-      <section id="ownerGate" class="owner-card owner-gate" aria-labelledby="ownerGateHeading">
-        <p class="eyebrow">TOWN MART TEAM</p>
+      <section id="ownerGate" class="owner-card owner-gate" aria-labelledby="ownerGateHeading" hidden>
+        <p class="eyebrow">STEP 2 OF 2 · TOWN MART TEAM</p>
         <h2 id="ownerGateHeading">Enter team access code</h2>
         <p class="owner-hint">Use the private Admin Panel code to continue.</p>
         <form id="ownerUnlockForm" class="owner-form">
           <label for="ownerAccessCode">Access code</label>
-          <input id="ownerAccessCode" type="password" autocomplete="current-password" required autofocus />
+          <input id="ownerAccessCode" type="password" autocomplete="current-password" required />
           <p class="form-message login-error" id="ownerGateError" role="alert" hidden></p>
           <button class="button button-primary" id="ownerUnlockButton" type="submit">Open Admin Panel</button>
         </form>
@@ -86,6 +109,11 @@
             <label>Temporary password<input id="teamOwnerPassword" type="password" minlength="8" autocomplete="new-password" required></label>
             <label>Confirm password<input id="teamOwnerConfirmPassword" type="password" minlength="8" autocomplete="new-password" required></label>
             <label>First business name<input id="teamOwnerBusinessName" type="text" minlength="2" maxlength="40" required></label>
+            <label>Business type<select id="teamOwnerBusinessType">
+              <option value="Store">Store (Retail / Grocery)</option>
+              <option value="Coffee Shop">Coffee Shop (Menu &amp; Recipes)</option>
+              <option value="Foods">Foods (Restaurant / Food Shop)</option>
+            </select></label>
             <p class="form-message login-error" id="teamOwnerError" role="alert" hidden></p>
             <button class="button button-primary" id="teamOwnerCreateButton" type="submit">Create Business Owner account</button>
           </form>

@@ -1,6 +1,7 @@
 interface Env {
   DB: D1Database;
   OWNER_ACCESS_CODE?: string;
+  OWNER_VIEW_PIN?: string;
   BOOTSTRAP_SECRET?: string;
   BREVO_API_KEY?: string;
   RESEND_API_KEY?: string;
@@ -26,7 +27,7 @@ const jsonHeaders = { 'content-type': 'application/json; charset=utf-8' };
 const corsHeaders = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-  'access-control-allow-headers': 'origin, authorization, content-type, x-bootstrap-secret',
+  'access-control-allow-headers': 'origin, authorization, content-type, x-bootstrap-secret, x-owner-pin-token',
   'access-control-max-age': '86400',
 };
 const staffActions = new Set([
@@ -43,10 +44,30 @@ function error(message: string, status = 400): Response {
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCKOUT_MS = 5 * 60 * 1000;
+const OWNER_PIN_WINDOW_MS = 60 * 60 * 1000;
+const OWNER_PIN_MAX_FAILURES = 3;
+const OWNER_PIN_LOCKOUT_MS = 60 * 60 * 1000;
+const OWNER_PIN_SESSION_TTL_MS = 30 * 60 * 1000;
 const STAFF_REQUEST_COOLDOWN_MS = 10 * 1000;
 const STAFF_REQUEST_MAX_PENDING = 10;
 
 let loginRateLimitTableReady = false;
+let ownerPinSessionsTableReady = false;
+async function ensureOwnerPinSessionsTable(db: D1Database): Promise<void> {
+  if (ownerPinSessionsTableReady) return;
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS owner_pin_sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)'
+  ).run();
+  ownerPinSessionsTableReady = true;
+}
+
+async function verifyOwnerPinSession(db: D1Database, pinToken: string): Promise<{ expiresAt: string } | null> {
+  if (!pinToken) return null;
+  await ensureOwnerPinSessionsTable(db);
+  const hash = await digestToken(pinToken);
+  const row = await db.prepare('SELECT expires_at FROM owner_pin_sessions WHERE token_hash = ? AND expires_at > ?').bind(hash, now()).first<Row>();
+  return row ? { expiresAt: String(row.expires_at) } : null;
+}
 async function ensureLoginRateLimitTable(db: D1Database): Promise<void> {
   if (loginRateLimitTableReady) return;
   await db.prepare(
@@ -71,22 +92,30 @@ async function checkLoginLockout(db: D1Database, rateKey: string): Promise<numbe
   return remaining > 0 ? remaining : 0;
 }
 
-async function recordLoginFailure(db: D1Database, rateKey: string): Promise<number> {
+async function recordLoginFailure(
+  db: D1Database,
+  rateKey: string,
+  policy: { windowMs?: number; maxFailures?: number; lockoutMs?: number } = {},
+): Promise<{ lockedMs: number; failures: number; remaining: number }> {
   await ensureLoginRateLimitTable(db);
+  const windowMs = policy.windowMs ?? LOGIN_WINDOW_MS;
+  const maxFailures = policy.maxFailures ?? LOGIN_MAX_FAILURES;
+  const lockoutMs = policy.lockoutMs ?? LOGIN_LOCKOUT_MS;
   const nowMs = Date.now();
   const row = await db.prepare('SELECT failures, window_start, locked_until FROM login_rate_limits WHERE rate_key = ?').bind(rateKey).first<{ failures: number; window_start: number; locked_until: number }>();
   let failures = 1;
   let windowStart = nowMs;
-  if (row && nowMs - Number(row.window_start || 0) <= LOGIN_WINDOW_MS) {
+  if (row && nowMs - Number(row.window_start || 0) <= windowMs) {
     failures = Number(row.failures || 0) + 1;
     windowStart = Number(row.window_start || nowMs);
   }
-  const lockedUntil = failures >= LOGIN_MAX_FAILURES ? nowMs + LOGIN_LOCKOUT_MS : 0;
+  const lockedUntil = failures >= maxFailures ? nowMs + lockoutMs : 0;
   await db.prepare(
     'INSERT INTO login_rate_limits (rate_key, failures, window_start, locked_until) VALUES (?, ?, ?, ?) ' +
     'ON CONFLICT(rate_key) DO UPDATE SET failures = excluded.failures, window_start = excluded.window_start, locked_until = excluded.locked_until'
   ).bind(rateKey, failures, windowStart, lockedUntil).run();
-  return lockedUntil > nowMs ? lockedUntil - nowMs : 0;
+  const lockedMs = lockedUntil > nowMs ? lockedUntil - nowMs : 0;
+  return { lockedMs, failures, remaining: Math.max(0, maxFailures - failures) };
 }
 
 async function clearLoginFailures(db: D1Database, rateKey: string): Promise<void> {
@@ -209,9 +238,35 @@ async function sendResetCodeEmail(env: Env, toEmail: string, toName: string, cod
     error: 'Email verification is not configured yet. Ask the administrator to set BREVO_API_KEY (free) or RESEND_API_KEY on the server.',
   };
 }
+const MAX_REQUEST_BODY_BYTES = 2_600_000;
+const ipBurstBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkIpBurstLimit(request: Request, bucket: string, maxPerWindow: number, windowMs = 60_000): number {
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const key = `${bucket}:${ip}`;
+  const nowMs = Date.now();
+  if (ipBurstBuckets.size > 2000) {
+    for (const [k, entry] of ipBurstBuckets.entries()) {
+      if (entry.resetAt <= nowMs) ipBurstBuckets.delete(k);
+    }
+  }
+  const existing = ipBurstBuckets.get(key);
+  if (!existing || existing.resetAt <= nowMs) {
+    ipBurstBuckets.set(key, { count: 1, resetAt: nowMs + windowMs });
+    return 0;
+  }
+  existing.count += 1;
+  if (existing.count > maxPerWindow) {
+    return Math.max(1, Math.ceil((existing.resetAt - nowMs) / 1000));
+  }
+  return 0;
+}
+
 async function bodyOf(request: Request): Promise<Row> {
   try {
-    const value: unknown = await request.json();
+    const rawText = await request.text();
+    if (!rawText || rawText.length > MAX_REQUEST_BODY_BYTES) return {};
+    const value: unknown = JSON.parse(rawText);
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
   } catch { return {}; }
 }
@@ -304,12 +359,58 @@ async function visibleBusinesses(db: D1Database, user: User): Promise<Row[]> {
     : await db.prepare(`SELECT b.* FROM businesses b WHERE b.id IN (${user.businessIds.map(() => '?').join(',') || "''"}) ORDER BY b.sort_order, b.created_at, b.name`).bind(...user.businessIds).all<Row>();
   return (result.results ?? []).map(mapBusiness);
 }
+function normalizeBusinessType(value: unknown): 'Store' | 'Coffee Shop' | 'Foods' {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (raw === 'coffee shop' || raw === 'coffee_shop' || raw === 'coffee' || raw === 'cafe') return 'Coffee Shop';
+  if (raw === 'foods' || raw === 'food' || raw === 'restaurant') return 'Foods';
+  return 'Store';
+}
+async function ensureMenuProductsTable(db: D1Database): Promise<void> {
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS menu_products (
+      id TEXT PRIMARY KEY,
+      business_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    )`),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_menu_products_biz ON menu_products(business_id)'),
+  ]);
+}
+const ALLOWED_SCALE_UNITS = ['g', 'kg', 'oz', 'ml', 'L', 'cup', 'tbsp', 'tsp', 'shot', 'pump'];
+const ALLOWED_SCALE_UNITS_LOWER = ALLOWED_SCALE_UNITS.map((u) => u.toLowerCase());
+function convertMeasurement(amount: number, fromUnit: string, toUnit: string): number {
+  const f = String(fromUnit || '').trim();
+  const t = String(toUnit || '').trim();
+  if (!f || !t || f.toLowerCase() === t.toLowerCase()) return amount;
+  const fl = f.toLowerCase();
+  const tl = t.toLowerCase();
+  const massMap: Record<string, number> = { g: 1, kg: 1000, oz: 28.3495, cup: 120, tbsp: 15, tsp: 5, shot: 18, pump: 10 };
+  const volMap: Record<string, number> = { ml: 1, l: 1000, oz: 29.5735, cup: 240, tbsp: 15, tsp: 5, shot: 30, pump: 10 };
+  const isPureMass = (u: string) => u === 'g' || u === 'kg';
+  if ((isPureMass(tl) || isPureMass(fl)) && fl in massMap && tl in massMap) {
+    return (amount * massMap[fl]) / massMap[tl];
+  }
+  if (fl in volMap && tl in volMap) {
+    return (amount * volMap[fl]) / volMap[tl];
+  }
+  if (fl in massMap && tl in massMap) {
+    return (amount * massMap[fl]) / massMap[tl];
+  }
+  return amount;
+}
 function mapBusiness(row: Row): Row {
+  const prefs = json<Row>(row.preferences_json, { compactCards: false, lowStockThreshold: 5 });
+  const businessType = normalizeBusinessType(prefs.businessType);
+  prefs.businessType = businessType;
   return {
     id: String(row.id), name: String(row.name), accent: String(row.accent ?? ''), photo: String(row.photo ?? ''),
+    businessType,
     sortOrder: Number(row.sort_order ?? 0), createdAt: String(row.created_at ?? ''),
-    categories: json(row.categories_json, []), items: [], sales: [], stockMovements: [], history: [], requests: [],
-    preferences: json(row.preferences_json, { compactCards: false, lowStockThreshold: 5 }),
+    categories: json(row.categories_json, []), items: [], menuProducts: [], sales: [], stockMovements: [], history: [], requests: [],
+    preferences: prefs,
   };
 }
 async function ownsBusiness(db: D1Database, auth: Auth, businessId: string): Promise<boolean> {
@@ -367,10 +468,30 @@ async function ownerSession(request: Request, env: Env): Promise<{ token: string
 
 async function handle(request: Request, env: Env): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+    return error('Request payload is too large.', 413);
+  }
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/$/, '') || '/';
   const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
   const method = request.method.toUpperCase();
+  const isPublicAuthRoute = method === 'POST' && (
+    path === '/api/auth/login' ||
+    path === '/api/auth/forgot-password' ||
+    path === '/api/auth/forgot-password/verify' ||
+    path === '/api/owner/login' ||
+    path === '/api/owner/pin-verify'
+  );
+  const retryAfter = isPublicAuthRoute
+    ? checkIpBurstLimit(request, 'auth', 20, 60_000)
+    : checkIpBurstLimit(request, 'api', 180, 60_000);
+  if (retryAfter > 0) {
+    return new Response(JSON.stringify({ error: `Too many requests. Please wait ${retryAfter}s and try again.` }), {
+      status: 429,
+      headers: { ...jsonHeaders, 'retry-after': String(retryAfter) },
+    });
+  }
   const db = env.DB;
 
   if (method === 'GET' && path === '/') return response({ service: 'townmart-api', version: 1, database: 'D1' });
@@ -391,9 +512,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     const row = await db.prepare('SELECT * FROM users WHERE username_key = ? OR email_key = ? LIMIT 1').bind(username.toLowerCase(), username.toLowerCase()).first<Row>();
     if (!row || !(await verifyPassword(password, String(row.password_hash)))) {
-      const nextLockMs = await recordLoginFailure(db, rateKey);
-      if (nextLockMs > 0) {
-        return error(`Too many failed sign-in attempts. Please wait ${formatWaitDuration(nextLockMs)} and try again.`, 429);
+      const fail = await recordLoginFailure(db, rateKey);
+      if (fail.lockedMs > 0) {
+        return error(`Too many failed sign-in attempts. Please wait ${formatWaitDuration(fail.lockedMs)} and try again.`, 429);
       }
       return error('Incorrect username or password', 401);
     }
@@ -555,12 +676,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return response({ ok: true, userId }, 201);
   }
 
+  if (parts[0] === 'api' && parts[1] === 'owner') return await handleOwner(request, env, parts, path, method);
+
   const auth = await requireAuth(request, env);
-  if (!hasAuth(auth)) {
-    // Owner console routes have their own separate, short-lived session.
-    if (parts[0] === 'api' && parts[1] === 'owner') return await handleOwner(request, env, parts, path, method);
-    return auth;
-  }
+  if (!hasAuth(auth)) return auth;
 
   if (method === 'POST' && path === '/api/auth/verify-password') {
     const body = await bodyOf(request);
@@ -610,14 +729,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const row = await db.prepare('SELECT * FROM businesses WHERE id = ?').bind(businessId).first<Row>();
     if (!row) return error('Business not found.', 404);
     const business = mapBusiness(row);
-    const [items, sales, stockMovements, history, requests] = await Promise.all([
+    await ensureMenuProductsTable(db);
+    const [items, menuRows, sales, stockMovements, history, requests] = await Promise.all([
       rowPayloads(db, 'products', businessId, 'ORDER BY created_at DESC'),
+      db.prepare('SELECT payload_json FROM menu_products WHERE business_id = ? ORDER BY created_at DESC').bind(businessId).all<{ payload_json: string }>(),
       rowPayloads(db, 'sales', businessId, 'ORDER BY timestamp ASC'),
       rowPayloads(db, 'stock_movements', businessId, 'ORDER BY timestamp ASC'),
       rowPayloads(db, 'history', businessId, 'ORDER BY timestamp DESC'),
       rowPayloads(db, 'requests', businessId, 'ORDER BY created_at ASC'),
     ]);
-    return response({ business: { ...business, items, sales, stockMovements, history, requests } });
+    const menuProducts = (menuRows.results ?? []).map((r) => json<Row>(r.payload_json, {}));
+    return response({ business: { ...business, items, menuProducts, sales, stockMovements, history, requests } });
   }
   if (method === 'POST' && path === '/api/businesses') {
     if (!can(auth.user, 'business.add')) return error("You don't have access to add businesses.", 403);
@@ -625,8 +747,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (name.length < 2 || name.length > 40) return error('Business names must be 2 to 40 characters.');
     const businessId = String(body.id ?? `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${id().slice(0, 6)}`);
     const categories = Array.isArray(body.categories) ? body.categories.map((entry) => typeof entry === 'string' ? entry : String((entry as Row).name ?? '')).filter(Boolean) : [];
-    const preferences = body.preferences && typeof body.preferences === 'object' ? body.preferences as Row : { compactCards: false, lowStockThreshold: 5 };
-    const record = { id: businessId, name, accent: String(body.accent ?? ''), photo: String(body.photo ?? ''), createdAt: now(), sortOrder: Number((await db.prepare('SELECT COUNT(*) AS count FROM businesses').first<{ count: number }>())?.count ?? 0), categories, preferences };
+    const businessType = normalizeBusinessType(body.businessType ?? (body.preferences as Row | undefined)?.businessType);
+    const preferences: Row = body.preferences && typeof body.preferences === 'object' ? { ...(body.preferences as Row), businessType } : { compactCards: false, lowStockThreshold: 5, businessType };
+    const record = { id: businessId, name, businessType, accent: String(body.accent ?? ''), photo: String(body.photo ?? ''), createdAt: now(), sortOrder: Number((await db.prepare('SELECT COUNT(*) AS count FROM businesses').first<{ count: number }>())?.count ?? 0), categories, preferences };
     if (record.photo && (!record.photo.startsWith('data:image/') || record.photo.length > 700000)) return error('Choose a smaller business profile image.');
     try { await db.prepare('INSERT INTO businesses (id, name, name_key, accent, sort_order, created_at, categories_json, preferences_json, photo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(businessId, name, name.toLowerCase(), record.accent, record.sortOrder, record.createdAt, JSON.stringify(categories), JSON.stringify(record.preferences), record.photo).run(); }
     catch { return error('That business name is already in use.'); }
@@ -640,15 +763,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (method === 'PATCH' && parts.length === 3 && parts[0] === 'api' && parts[1] === 'businesses') {
     if (!can(auth.user, 'business.rename')) return error("You don't have access to rename businesses.", 403);
     const businessId = parts[2]; const body = await bodyOf(request);
-    const existing = await db.prepare('SELECT name, accent, photo FROM businesses WHERE id = ?').bind(businessId).first<Row>();
+    const existing = await db.prepare('SELECT name, accent, photo, preferences_json FROM businesses WHERE id = ?').bind(businessId).first<Row>();
     if (!existing) return error('Business not found.', 404);
     const name = String(body.name ?? existing.name).trim();
     const accent = String(body.accent ?? existing.accent ?? '');
     const photo = String(body.photo ?? existing.photo ?? '');
+    const prefs = json<Row>(existing.preferences_json, { compactCards: false, lowStockThreshold: 5 });
+    if ('businessType' in body) prefs.businessType = normalizeBusinessType(body.businessType);
     if (name.length < 2 || name.length > 40) return error('Business names must be 2 to 40 characters.');
     if (accent && !/^#[0-9a-f]{6}$/i.test(accent)) return error('Choose a valid business color.');
     if (photo && (!photo.startsWith('data:image/') || photo.length > 700000)) return error('Choose a smaller business profile image.');
-    try { const result = await db.prepare('UPDATE businesses SET name = ?, name_key = ?, accent = ?, photo = ? WHERE id = ?').bind(name, name.toLowerCase(), accent, photo, businessId).run(); if (!result.meta.changes) return error('Business not found.', 404); }
+    try { const result = await db.prepare('UPDATE businesses SET name = ?, name_key = ?, accent = ?, photo = ?, preferences_json = ? WHERE id = ?').bind(name, name.toLowerCase(), accent, photo, JSON.stringify(prefs), businessId).run(); if (!result.meta.changes) return error('Business not found.', 404); }
     catch { return error('That business name is already in use.'); }
     await addHistory(db, auth, 'BUSINESS_RENAMED', name, businessId);
     return response({ business: await (async () => { const row = await db.prepare('SELECT * FROM businesses WHERE id = ?').bind(businessId).first<Row>(); return row ? mapBusiness(row) : null; })() });
@@ -664,6 +789,22 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const prefs = json<Row>(row.preferences_json, { compactCards: false, lowStockThreshold: 5 });
     if ('compactCards' in body) prefs.compactCards = body.compactCards === true;
     if ('lowStockThreshold' in body) prefs.lowStockThreshold = Math.max(0, Math.min(100000, Math.floor(Number(body.lowStockThreshold) || 0)));
+    if ('powderCheckoutAmount' in body) {
+      const amt = Number(body.powderCheckoutAmount);
+      prefs.powderCheckoutAmount = Number.isFinite(amt) && amt > 0 ? Math.min(100000, Math.round(amt * 1000) / 1000) : 5;
+    }
+    if ('powderCheckoutUnit' in body) {
+      const unit = String(body.powderCheckoutUnit ?? 'g').trim();
+      prefs.powderCheckoutUnit = ALLOWED_SCALE_UNITS.includes(unit) ? unit : 'g';
+    }
+    if ('businessType' in body) {
+      prefs.businessType = normalizeBusinessType(body.businessType);
+    }
+    if (Array.isArray(body.menuCategories)) {
+      prefs.menuCategories = (body.menuCategories as Row[])
+        .map((c) => ({ name: String(c?.name ?? '').trim().slice(0, 40), needsIngredients: c?.needsIngredients !== false }))
+        .filter((c) => c.name.length > 0);
+    }
     await db.prepare('UPDATE businesses SET preferences_json = ? WHERE id = ?').bind(JSON.stringify(prefs), auth.businessId).run();
     return response({ preferences: prefs });
   }
@@ -728,6 +869,29 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (!(await ownsBusiness(db, auth, parts[2]))) return error('Business not found.', 404);
     return createProduct(request, env, { ...auth, businessId: parts[2] });
   }
+  if (parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'menu-products') {
+    const businessId = parts[2];
+    if (!(await ownsBusiness(db, auth, businessId))) return error('Business not found.', 404);
+    await ensureMenuProductsTable(db);
+    if (method === 'GET' && parts.length === 4) {
+      const rows = await db.prepare('SELECT payload_json FROM menu_products WHERE business_id = ? ORDER BY created_at DESC').bind(businessId).all<{ payload_json: string }>();
+      return response({ menuProducts: (rows.results ?? []).map((r) => json<Row>(r.payload_json, {})) });
+    }
+    if (method === 'POST' && parts.length === 4) {
+      return upsertMenuProduct(request, env, { ...auth, businessId }, '');
+    }
+    if (method === 'PATCH' && parts.length === 5) {
+      return upsertMenuProduct(request, env, { ...auth, businessId }, parts[4]);
+    }
+    if (method === 'DELETE' && parts.length === 5) {
+      if (!can(auth.user, 'product.edit')) return error("You don't have access to delete products.", 403);
+      const existing = await db.prepare('SELECT name FROM menu_products WHERE id = ? AND business_id = ?').bind(parts[4], businessId).first<{ name: string }>();
+      if (!existing) return error('Product could not be found.', 404);
+      await db.prepare('DELETE FROM menu_products WHERE id = ? AND business_id = ?').bind(parts[4], businessId).run();
+      await addHistory(db, auth, 'MENU_PRODUCT_DELETED', String(existing.name), businessId);
+      return response({ ok: true, deletedId: parts[4] });
+    }
+  }
   if (method === 'POST' && path === '/api/sales') return createSale(request, env, auth);
   if (method === 'POST' && parts[0] === 'api' && parts[1] === 'businesses' && parts[3] === 'sales') {
     if (!(await ownsBusiness(db, auth, parts[2]))) return error('Business not found.', 404);
@@ -746,6 +910,22 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const prefs = json<Row>(row.preferences_json, { compactCards: false, lowStockThreshold: 5 });
     if ('compactCards' in body) prefs.compactCards = body.compactCards === true;
     if ('lowStockThreshold' in body) prefs.lowStockThreshold = Math.max(0, Math.min(100000, Math.floor(Number(body.lowStockThreshold) || 0)));
+    if ('powderCheckoutAmount' in body) {
+      const amt = Number(body.powderCheckoutAmount);
+      prefs.powderCheckoutAmount = Number.isFinite(amt) && amt > 0 ? Math.min(100000, Math.round(amt * 1000) / 1000) : 5;
+    }
+    if ('powderCheckoutUnit' in body) {
+      const unit = String(body.powderCheckoutUnit ?? 'g').trim();
+      prefs.powderCheckoutUnit = ALLOWED_SCALE_UNITS.includes(unit) ? unit : 'g';
+    }
+    if ('businessType' in body) {
+      prefs.businessType = normalizeBusinessType(body.businessType);
+    }
+    if (Array.isArray(body.menuCategories)) {
+      prefs.menuCategories = (body.menuCategories as Row[])
+        .map((c) => ({ name: String(c?.name ?? '').trim().slice(0, 40), needsIngredients: c?.needsIngredients !== false }))
+        .filter((c) => c.name.length > 0);
+    }
     await db.prepare('UPDATE businesses SET preferences_json = ? WHERE id = ?').bind(JSON.stringify(prefs), businessId).run();
     return response({ preferences: prefs });
   }
@@ -827,10 +1007,66 @@ async function handleOwner(request: Request, env: Env, parts: string[], path: st
     }
     return difference === 0;
   };
+  const verifyOwnerPin = (received: string): boolean => {
+    if (!env.OWNER_VIEW_PIN) return false;
+    return constantTimeEqual(env.OWNER_VIEW_PIN, received);
+  };
+  if (method === 'GET' && path === '/api/owner/verify-pin') {
+    if (!env.OWNER_VIEW_PIN) return error('Admin gate is not configured.', 503);
+    const pinToken = String(request.headers.get('x-owner-pin-token') ?? '').trim();
+    const verified = await verifyOwnerPinSession(db, pinToken);
+    if (!verified) return error('Verification required.', 401);
+    return response({ ok: true, expiresAt: verified.expiresAt });
+  }
+  if (method === 'POST' && path === '/api/owner/verify-pin') {
+    if (!env.OWNER_VIEW_PIN) return error('Admin gate is not configured.', 503);
+    const pinRateKey = loginRateKey(request, 'owner-view-pin');
+    const lockedMs = await checkLoginLockout(db, pinRateKey);
+    if (lockedMs > 0) {
+      return error(`Too many incorrect attempts. Try again in ${formatWaitDuration(lockedMs)}.`, 429);
+    }
+    const body = await bodyOf(request);
+    const received = String(body.pin ?? '').trim();
+    if (!/^\d{6}$/.test(received) || !verifyOwnerPin(received)) {
+      const fail = await recordLoginFailure(db, pinRateKey, {
+        windowMs: OWNER_PIN_WINDOW_MS,
+        maxFailures: OWNER_PIN_MAX_FAILURES,
+        lockoutMs: OWNER_PIN_LOCKOUT_MS,
+      });
+      if (fail.lockedMs > 0) {
+        return error(`Too many incorrect attempts. Locked for ${formatWaitDuration(fail.lockedMs)}.`, 429);
+      }
+      return error(`Incorrect 6-digit code. ${fail.remaining} attempt${fail.remaining === 1 ? '' : 's'} remaining.`, 401);
+    }
+    await clearLoginFailures(db, pinRateKey);
+    await ensureOwnerPinSessionsTable(db);
+    const pinToken = newToken();
+    const expiresAt = new Date(Date.now() + OWNER_PIN_SESSION_TTL_MS).toISOString();
+    await db.prepare('INSERT INTO owner_pin_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)').bind(await digestToken(pinToken), now(), expiresAt).run();
+    return response({ ok: true, pinToken, expiresAt });
+  }
   if (method === 'POST' && path === '/api/owner/login') {
     if (!env.OWNER_ACCESS_CODE) return error('Owner console is not configured.', 503);
-    const body = await bodyOf(request); const received = String(body.accessCode ?? '');
-    if (!verifyOwnerCode(received)) return error('Incorrect owner access code.', 401);
+    const ownerRateKey = loginRateKey(request, 'owner-login');
+    const lockedMs = await checkLoginLockout(db, ownerRateKey);
+    if (lockedMs > 0) {
+      return error(`Too many failed attempts. Try again in ${formatWaitDuration(lockedMs)}.`, 429);
+    }
+    const body = await bodyOf(request);
+    if (env.OWNER_VIEW_PIN) {
+      const pinToken = String(body.pinToken ?? request.headers.get('x-owner-pin-token') ?? '').trim();
+      const verifiedPin = await verifyOwnerPinSession(db, pinToken);
+      if (!verifiedPin) return error('6-digit verification is required first.', 401);
+    }
+    const received = String(body.accessCode ?? '');
+    if (!verifyOwnerCode(received)) {
+      const fail = await recordLoginFailure(db, ownerRateKey);
+      if (fail.lockedMs > 0) {
+        return error(`Too many failed attempts. Try again in ${formatWaitDuration(fail.lockedMs)}.`, 429);
+      }
+      return error('Incorrect owner access code.', 401);
+    }
+    await clearLoginFailures(db, ownerRateKey);
     const token = newToken(); const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();
     await db.prepare('INSERT INTO owner_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)').bind(await digestToken(token), now(), expiresAt).run();
     return response({ token, expiresAt });
@@ -838,6 +1074,11 @@ async function handleOwner(request: Request, env: Env, parts: string[], path: st
   const session = await ownerSession(request, env);
   if (method === 'POST' && path === '/api/owner/logout') {
     const token = tokenFrom(request); if (token) await db.prepare('DELETE FROM owner_sessions WHERE token_hash = ?').bind(await digestToken(token)).run();
+    const pinToken = String(request.headers.get('x-owner-pin-token') ?? '').trim();
+    if (pinToken) {
+      await ensureOwnerPinSessionsTable(db);
+      await db.prepare('DELETE FROM owner_pin_sessions WHERE token_hash = ?').bind(await digestToken(pinToken)).run();
+    }
     return response({ ok: true });
   }
   if (!('token' in session)) return session;
@@ -864,7 +1105,6 @@ async function handleOwner(request: Request, env: Env, parts: string[], path: st
     await db.batch([
       db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId),
       db.prepare('DELETE FROM user_profiles WHERE user_id = ?').bind(targetId),
-      db.prepare('DELETE FROM user_businesses WHERE user_id = ?').bind(targetId),
       db.prepare('DELETE FROM users WHERE id = ?').bind(targetId),
     ]);
     return response({ ok: true, deletedId: targetId, username: String(target.username ?? '') });
@@ -885,6 +1125,7 @@ async function createBusinessOwner(request: Request, env: Env): Promise<Response
   const username = String(body.username ?? '').trim(); const name = String(body.name ?? '').trim();
   const email = String(body.email ?? '').trim().toLowerCase(); const password = String(body.password ?? '');
   const businessName = String(body.businessName ?? '').trim();
+  const businessType = normalizeBusinessType(body.businessType);
   if (!/^\S{3,20}$/.test(username)) return error('Username must be 3 to 20 characters with no spaces.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid email address.');
   if (password.length < 8) return error('Password must be at least 8 characters.');
@@ -892,7 +1133,7 @@ async function createBusinessOwner(request: Request, env: Env): Promise<Response
   if (businessName.length < 2 || businessName.length > 40) return error('Business names must be 2 to 40 characters.');
   const businessId = `${businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${id().slice(0, 6)}`;
   const userId = id(); const timestamp = now();
-  const business = { id: businessId, name: businessName, accent: '', sortOrder: 0, createdAt: timestamp, categories: [], preferences: { compactCards: false, lowStockThreshold: 5 } };
+  const business = { id: businessId, name: businessName, businessType, accent: '', sortOrder: 0, createdAt: timestamp, categories: [], preferences: { compactCards: false, lowStockThreshold: 5, businessType } };
   const user = { id: userId, username, name, email, role: 'Owner', active: true, businessIds: [businessId] };
   try {
     await db.batch([
@@ -1147,26 +1388,94 @@ async function createProduct(request: Request, env: Env, auth: Auth): Promise<Re
   const catalogListed = body.catalogListed !== false; const checkoutQuantity = catalogListed ? quantity : 0;
   const subCategory = String(body.subCategory ?? '').trim();
   const lowStockThreshold = Number.isInteger(Number(body.lowStockThreshold)) && Number(body.lowStockThreshold) >= 0 ? Number(body.lowStockThreshold) : 5;
+  const isEggProduct = Boolean(body.isEggProduct);
+  const eggsPerTray = isEggProduct ? Math.max(1, Math.min(1000, Math.floor(Number(body.eggsPerTray) || 30))) : 0;
+  const eggPriceRaw = isEggProduct && Number(body.eggPrice) > 0 ? Number(body.eggPrice) : 0;
+  const eggPrice = isEggProduct ? (eggPriceRaw > 0 ? eggPriceRaw : Math.round((price / Math.max(1, eggsPerTray)) * 100) / 100) : 0;
+  const eggPriceCents = isEggProduct ? Math.max(1, Math.round(eggPrice * 100)) : 0;
+  const isPowderProduct = !isEggProduct && Boolean(body.isPowderProduct);
+  const rawUnit = String(body.measurementUnit ?? 'g').trim();
+  const measurementUnit = isPowderProduct ? (ALLOWED_SCALE_UNITS.includes(rawUnit) ? rawUnit : 'g') : '';
+  const unitAmount = isPowderProduct ? Math.max(0.01, Math.min(1000000, Number(body.unitAmount) || 0)) : 0;
+  const checkoutDeduction = isPowderProduct && Number(body.checkoutDeduction) > 0 ? Math.min(unitAmount || 1000000, Number(body.checkoutDeduction)) : 0;
   const hasDefect = Boolean(body.hasDefect);
+  const defectType = hasDefect ? String(body.defectType ?? '').trim().slice(0, 60) : '';
+  const defectAction = hasDefect ? String(body.defectAction ?? '').trim().slice(0, 40) : '';
+  const defectRecommendedAction = hasDefect ? String(body.defectRecommendedAction ?? '').trim().slice(0, 80) : '';
   const defectDescription = hasDefect ? String(body.defectDescription ?? '').trim().slice(0, 200) : '';
-  const initialBatch = quantity
-    ? [{ id: id(), quantity, expiryDate, receivedAt: timestamp, ...(hasDefect ? { hasDefect: true, defectDescription } : {}) }]
+  const defectUnitType = hasDefect ? String(body.defectUnitType ?? 'stock').trim() : 'stock';
+  const defectQtyRaw = hasDefect ? Math.max(0, Number(body.defectQuantity ?? 0) || 0) : 0;
+  const reducesStockAction = hasDefect && ['Dispose', 'Return', 'Set Aside'].includes(defectAction) && defectQtyRaw > 0;
+
+  let effectiveQuantity = quantity;
+  let totalEggs = isEggProduct ? quantity * eggsPerTray : 0;
+  let remainingInOpenUnit = isPowderProduct && quantity > 0 ? unitAmount : 0;
+  let setAsideQuantity = 0;
+  let setAsideEggs = 0;
+  let setAsideAmount = 0;
+
+  if (reducesStockAction) {
+    if (isEggProduct && defectUnitType === 'eggs') {
+      const removedEggs = Math.min(totalEggs, Math.floor(defectQtyRaw));
+      totalEggs = Math.max(0, totalEggs - removedEggs);
+      effectiveQuantity = totalEggs > 0 ? Math.ceil(totalEggs / eggsPerTray) : 0;
+      if (defectAction === 'Set Aside') setAsideEggs = removedEggs;
+    } else if (isPowderProduct && defectUnitType === 'scale' && unitAmount > 0) {
+      const totalAmt = quantity * unitAmount;
+      const removedAmt = Math.min(totalAmt, Math.round(defectQtyRaw * 1000) / 1000);
+      const nextAmt = Math.max(0, Math.round((totalAmt - removedAmt) * 1000) / 1000);
+      effectiveQuantity = nextAmt > 0 ? Math.ceil(nextAmt / unitAmount) : 0;
+      const rem = Math.round((nextAmt % unitAmount) * 1000) / 1000;
+      remainingInOpenUnit = nextAmt === 0 ? 0 : (rem > 0 ? rem : unitAmount);
+      if (defectAction === 'Set Aside') setAsideAmount = removedAmt;
+    } else {
+      const removedUnits = Math.min(quantity, Math.floor(defectQtyRaw));
+      effectiveQuantity = Math.max(0, quantity - removedUnits);
+      if (isEggProduct) totalEggs = effectiveQuantity * eggsPerTray;
+      if (isPowderProduct) remainingInOpenUnit = effectiveQuantity > 0 ? unitAmount : 0;
+      if (defectAction === 'Set Aside') setAsideQuantity = removedUnits;
+    }
+  }
+
+  const finalCheckoutQuantity = catalogListed ? effectiveQuantity : 0;
+  const displayEggs = isEggProduct ? (catalogListed ? totalEggs : 0) : 0;
+  const keepDefectFlag = hasDefect && !(defectAction === 'Dispose' && defectQtyRaw > 0);
+  const initialBatch = effectiveQuantity
+    ? [{ id: id(), quantity: effectiveQuantity, expiryDate, receivedAt: timestamp, ...(keepDefectFlag ? { hasDefect: true, defectType, defectAction, defectDescription } : {}) }]
     : [];
-  const record: Row = { id: productId, businessId: auth.businessId, name, category, subCategory, store: String(body.store ?? ''), emoji: String(body.emoji ?? ''), photo: String(body.photo ?? ''), barcode, hasDefect, defectDescription, price, quantity, catalogListed, checkoutQuantity, priceCents: Math.round(price * 100), createdAt: timestamp, lastStockUpdateAt: quantity ? timestamp : '', batches: initialBatch, lowStockThreshold };
+  const record: Row = {
+    id: productId, businessId: auth.businessId, name, category, subCategory, store: String(body.store ?? ''),
+    emoji: String(body.emoji ?? ''), photo: String(body.photo ?? ''), barcode,
+    hasDefect: keepDefectFlag, defectType: keepDefectFlag ? defectType : '', defectAction: keepDefectFlag ? defectAction : '', defectRecommendedAction: keepDefectFlag ? defectRecommendedAction : '', defectDescription: keepDefectFlag ? defectDescription : '',
+    setAsideQuantity, setAsideEggs, setAsideAmount,
+    isEggProduct, eggsPerTray, eggPrice, eggPriceCents, totalEggs, displayEggs,
+    isPowderProduct, measurementUnit, unitAmount, remainingInOpenUnit, checkoutDeduction,
+    price, quantity: effectiveQuantity, catalogListed, checkoutQuantity: finalCheckoutQuantity,
+    priceCents: Math.round(price * 100), createdAt: timestamp, lastStockUpdateAt: effectiveQuantity ? timestamp : '',
+    batches: initialBatch, lowStockThreshold,
+  };
   try {
-    const statements = [db.prepare('INSERT INTO products (id, business_id, name, name_key, barcode_key, quantity, checkout_quantity, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(productId, auth.businessId, name, name.toLowerCase(), barcode.toLowerCase(), quantity, checkoutQuantity, JSON.stringify(record), timestamp, timestamp)];
-    if (quantity) {
+    const statements = [db.prepare('INSERT INTO products (id, business_id, name, name_key, barcode_key, quantity, checkout_quantity, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(productId, auth.businessId, name, name.toLowerCase(), barcode.toLowerCase(), effectiveQuantity, finalCheckoutQuantity, JSON.stringify(record), timestamp, timestamp)];
+    if (effectiveQuantity) {
       const batchId = String((record.batches as Row[])[0].id);
-      statements.push(db.prepare('INSERT INTO stock_batches (id, product_id, business_id, expiry_date, received_at, quantity) VALUES (?, ?, ?, ?, ?, ?)').bind(batchId, productId, auth.businessId, expiryDate, timestamp, quantity));
+      statements.push(db.prepare('INSERT INTO stock_batches (id, product_id, business_id, expiry_date, received_at, quantity) VALUES (?, ?, ?, ?, ?, ?)').bind(batchId, productId, auth.businessId, expiryDate, timestamp, effectiveQuantity));
       const movementId = id();
-      const movement = { id: movementId, businessId: auth.businessId, itemId: productId, direction: 'IN', quantity, userId: auth.user.id, userName: auth.user.name, role: auth.user.role, timestamp };
+      const movement = { id: movementId, businessId: auth.businessId, itemId: productId, direction: 'IN', quantity: effectiveQuantity, userId: auth.user.id, userName: auth.user.name, role: auth.user.role, timestamp };
       statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)').bind(movementId, auth.businessId, productId, timestamp, JSON.stringify(movement)));
     }
     statements.push(db.prepare('UPDATE businesses SET categories_json = json_insert(categories_json, \'$[#]\', ?) WHERE id = ? AND json_array_length(categories_json) >= 0 AND NOT EXISTS (SELECT 1 FROM json_each(categories_json) WHERE value = ?)').bind(category, auth.businessId, category));
     await db.batch(statements);
   } catch { return error('A product with this name or barcode already exists.'); }
-  await addHistory(db, auth, 'PRODUCT_ADDED', `${name} · ${quantity} units${quantity && expiryDate ? ` · expires ${expiryDate}` : ''}${hasDefect ? ` · Defective${defectDescription ? `: ${defectDescription}` : ''}` : ''}`);
-  if (hasDefect) await createDefectReport(db, auth, name, quantity, defectDescription, expiryDate);
+  const extraDetail = isEggProduct
+    ? ` (${totalEggs} eggs · ${eggsPerTray}/tray)`
+    : isPowderProduct
+      ? ` (${unitAmount}${measurementUnit}/stock${checkoutDeduction ? ` · ${checkoutDeduction}${measurementUnit}/use` : ''})`
+      : '';
+  const defectSummary = hasDefect
+    ? ` · ${defectType || 'Defective'}${defectAction ? ` [${defectAction}${defectQtyRaw > 0 ? `: ${defectQtyRaw} ${defectUnitType === 'eggs' ? 'eggs' : defectUnitType === 'scale' ? measurementUnit : 'stock'}` : ''}]` : ''}${defectDescription ? `: ${defectDescription}` : ''}`
+    : '';
+  await addHistory(db, auth, 'PRODUCT_ADDED', `${name} · ${effectiveQuantity} units${extraDetail}${effectiveQuantity && expiryDate ? ` · expires ${expiryDate}` : ''}${defectSummary}`);
+  if (hasDefect) await createDefectReport(db, auth, name, defectQtyRaw || effectiveQuantity || 1, `${defectType ? `${defectType}` : 'Defective'}${defectAction ? ` (${defectAction})` : ''}${defectDescription ? `: ${defectDescription}` : ''}`, expiryDate);
   return response({ product: record }, 201);
 }
 async function editProduct(request: Request, env: Env, auth: Auth, productId: string): Promise<Response> {
@@ -1176,7 +1485,12 @@ async function editProduct(request: Request, env: Env, auth: Auth, productId: st
   const record = json<Row>(row.payload_json, {}); const body = await bodyOf(request);
   const name = String(body.name ?? record.name ?? '').trim(); const price = Number(body.price ?? record.price);
   if (!name || !Number.isFinite(price) || price < 0 || price > 1000000) return error('Enter a product name and valid price.');
-  for (const field of ['category', 'subCategory', 'store', 'emoji', 'photo', 'barcode', 'lowStockThreshold']) if (field in body) record[field] = body[field];
+  for (const field of ['category', 'subCategory', 'store', 'emoji', 'photo', 'barcode', 'lowStockThreshold', 'isEggProduct', 'eggsPerTray', 'eggPrice', 'eggPriceCents', 'isPowderProduct', 'measurementUnit', 'unitAmount', 'checkoutDeduction', 'defectType', 'defectAction', 'defectRecommendedAction', 'setAsideQuantity', 'setAsideEggs', 'setAsideAmount']) if (field in body) record[field] = body[field];
+  if (record.isEggProduct && 'eggPrice' in body) {
+    const ep = Number(body.eggPrice || 0);
+    record.eggPrice = ep > 0 ? ep : Math.round((price / Math.max(1, Number(record.eggsPerTray || 30))) * 100) / 100;
+    record.eggPriceCents = Math.max(1, Math.round(Number(record.eggPrice) * 100));
+  }
   const prevHasDefect = Boolean(record.hasDefect);
   const prevDefectDesc = String(record.defectDescription ?? '');
   if ('hasDefect' in body) {
@@ -1234,6 +1548,16 @@ async function catalogMovement(request: Request, env: Env, auth: Auth, productId
   if (amount > available) return error(`Only ${available} units are available in ${direction === 'TO_PRODUCTS' ? 'Inventory' : 'Products'}.`);
   const next = direction === 'TO_PRODUCTS' ? listed + amount : listed - amount;
   const record = await productFromRow(db, row); record.checkoutQuantity = next; record.catalogListed = next > 0;
+  if (record.isEggProduct) {
+    const perTray = Math.max(1, Number(record.eggsPerTray || 30));
+    const totalEggs = Number(record.totalEggs ?? current * perTray);
+    const curDisplayEggs = Number(record.displayEggs ?? listed * perTray);
+    const nextDisplayEggs = direction === 'TO_PRODUCTS'
+      ? Math.min(totalEggs, curDisplayEggs + amount * perTray)
+      : Math.max(0, curDisplayEggs - amount * perTray);
+    record.totalEggs = totalEggs;
+    record.displayEggs = nextDisplayEggs;
+  }
   await db.prepare('UPDATE products SET checkout_quantity = ?, payload_json = ?, updated_at = ? WHERE id = ?').bind(next, JSON.stringify(record), now(), productId).run();
   await addHistory(db, auth, direction === 'TO_PRODUCTS' ? 'MOVED_TO_PRODUCTS' : 'MOVED_TO_INVENTORY', `${record.name} · ${amount} units`);
   return response({ product: record });
@@ -1282,28 +1606,127 @@ async function stockMovement(request: Request, env: Env, auth: Auth, productId: 
   if (!can(auth.user, 'stock.add')) return error("You don't have access to change stock.", 403);
   const db = env.DB; const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
   if (!row) return error('Product could not be found.', 404);
-  const body = await bodyOf(request); const quantity = Number(body.quantity); const direction = String(body.direction ?? 'IN').toUpperCase();
+  const body = await bodyOf(request);
+  const direction = String(body.direction ?? 'IN').toUpperCase();
   if (!['IN', 'OUT'].includes(direction)) return error('Choose whether stock is going in or out.');
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) return error('Enter a whole quantity from 1 to 100,000.');
-  const product = await productFromRow(db, row); const current = Number(product.quantity); const timestamp = now();
-  if (direction === 'OUT' && quantity > current) return error(`Only ${current} left of ${product.name}.`);
-  if (direction === 'IN' && current + quantity > 100000) return error('Stock cannot exceed 100,000 units.');
+  const unitType = String(body.unitType ?? 'stock').toLowerCase();
+  const rawQty = Number(body.quantity);
+  if (!Number.isFinite(rawQty) || rawQty <= 0 || rawQty > 1000000) return error('Enter a valid positive quantity.');
+  if (unitType !== 'scale' && (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 100000)) return error('Enter a whole quantity from 1 to 100,000.');
+  const product = await productFromRow(db, row);
+  const current = Number(product.quantity);
+  const listed = Number(product.checkoutQuantity ?? row.checkout_quantity ?? 0);
+  const timestamp = now();
+  const isEgg = Boolean(product.isEggProduct);
+  const perTray = isEgg ? Math.max(1, Number(product.eggsPerTray || 30)) : 0;
+  const isPowder = Boolean(product.isPowderProduct);
+  const unitAmount = isPowder ? Math.max(0.01, Number(product.unitAmount || 0)) : 0;
+  const measurementUnit = isPowder ? String(product.measurementUnit || 'g') : '';
+
+  const defectType = String(body.defectType ?? '').trim().slice(0, 60);
+  const defectAction = String(body.defectAction ?? '').trim().slice(0, 40);
+  const defectRecommendedAction = String(body.defectRecommendedAction ?? '').trim().slice(0, 80);
+  const defectDescription = String(body.defectDescription ?? '').trim().slice(0, 200);
   const expiryDate = String(product.category ?? '').trim().toLowerCase() === 'other' ? '' : String(body.expiryDate ?? '');
   const reason = String(body.reason ?? '').trim().slice(0, 160);
   const hasThreshold = body.lowStockThreshold !== undefined && body.lowStockThreshold !== '' && Number.isInteger(Number(body.lowStockThreshold)) && Number(body.lowStockThreshold) >= 0;
   const nextThreshold = hasThreshold ? Number(body.lowStockThreshold) : null;
   if (direction === 'IN' && expiryDate && (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || expiryDate < new Date().toISOString().slice(0, 10))) return error('Choose a valid expiry date today or later, or leave it blank.');
-  const movement = movementRecord(auth, productId, direction, quantity, timestamp);
+
+  let stockDelta = Math.floor(rawQty);
+  let nextCheckoutQty = listed;
+  let nextTotalEggs = isEgg ? Number(product.totalEggs ?? current * perTray) : 0;
+  let nextDisplayEggs = isEgg ? Number(product.displayEggs ?? listed * perTray) : 0;
+  let nextOpenRemaining = isPowder ? Number(product.remainingInOpenUnit ?? (current > 0 ? unitAmount : 0)) : 0;
+  let historyUnitLabel = `${rawQty} unit${rawQty === 1 ? '' : 's'}`;
+
+  if (direction === 'OUT') {
+    if (isEgg && unitType === 'eggs') {
+      const eggDeduction = Math.floor(rawQty);
+      if (eggDeduction > nextTotalEggs) return error(`Only ${nextTotalEggs} egg${nextTotalEggs === 1 ? '' : 's'} left of ${product.name}.`);
+      nextTotalEggs = Math.max(0, nextTotalEggs - eggDeduction);
+      nextDisplayEggs = Math.min(nextDisplayEggs, nextTotalEggs);
+      const nextStock = nextTotalEggs > 0 ? Math.ceil(nextTotalEggs / perTray) : 0;
+      stockDelta = Math.max(0, current - nextStock);
+      nextCheckoutQty = nextDisplayEggs > 0 ? Math.min(nextStock, Math.ceil(nextDisplayEggs / perTray)) : 0;
+      historyUnitLabel = `${eggDeduction} egg${eggDeduction === 1 ? '' : 's'}`;
+    } else if (isPowder && unitType === 'scale' && unitAmount > 0) {
+      const totalAmtBefore = current > 0 ? Math.round(((current - 1) * unitAmount + (nextOpenRemaining > 0 ? nextOpenRemaining : unitAmount)) * 1000) / 1000 : 0;
+      const amtDeduction = Math.round(rawQty * 1000) / 1000;
+      if (amtDeduction > totalAmtBefore) return error(`Only ${totalAmtBefore} ${measurementUnit} left of ${product.name}.`);
+      const totalAmtAfter = Math.max(0, Math.round((totalAmtBefore - amtDeduction) * 1000) / 1000);
+      const nextStock = totalAmtAfter > 0 ? Math.ceil(totalAmtAfter / unitAmount) : 0;
+      stockDelta = Math.max(0, current - nextStock);
+      nextCheckoutQty = Math.min(listed, nextStock);
+      const rem = Math.round((totalAmtAfter % unitAmount) * 1000) / 1000;
+      nextOpenRemaining = totalAmtAfter === 0 ? 0 : (rem > 0 ? rem : unitAmount);
+      historyUnitLabel = `${amtDeduction} ${measurementUnit}`;
+    } else {
+      if (stockDelta > current) return error(`Only ${current} left of ${product.name}.`);
+      const nextStock = Math.max(0, current - stockDelta);
+      nextCheckoutQty = Math.min(listed, nextStock);
+      if (isEgg) {
+        nextTotalEggs = Math.max(0, nextTotalEggs - stockDelta * perTray);
+        if (nextStock === 0) nextTotalEggs = 0;
+        nextDisplayEggs = Math.min(nextDisplayEggs, nextTotalEggs);
+        historyUnitLabel = `${stockDelta} tray${stockDelta === 1 ? '' : 's'} (${stockDelta * perTray} eggs)`;
+      } else if (isPowder) {
+        if (nextStock === 0) nextOpenRemaining = 0;
+        else if (nextOpenRemaining <= 0) nextOpenRemaining = unitAmount;
+        historyUnitLabel = `${stockDelta} stock (${Math.round(stockDelta * unitAmount * 1000) / 1000} ${measurementUnit})`;
+      }
+    }
+  } else {
+    if (isEgg && unitType === 'eggs') {
+      const eggAdd = Math.floor(rawQty);
+      nextTotalEggs = nextTotalEggs + eggAdd;
+      const nextStock = Math.ceil(nextTotalEggs / perTray);
+      if (nextStock > 100000) return error('Stock cannot exceed 100,000 units.');
+      stockDelta = Math.max(0, nextStock - current);
+      historyUnitLabel = `${eggAdd} egg${eggAdd === 1 ? '' : 's'} (total ${nextTotalEggs} eggs)`;
+    } else if (isPowder && unitType === 'scale' && unitAmount > 0) {
+      const totalAmtBefore = current > 0 ? Math.round(((current - 1) * unitAmount + (nextOpenRemaining > 0 ? nextOpenRemaining : unitAmount)) * 1000) / 1000 : 0;
+      const amtAdd = Math.round(rawQty * 1000) / 1000;
+      const totalAmtAfter = Math.round((totalAmtBefore + amtAdd) * 1000) / 1000;
+      const nextStock = totalAmtAfter > 0 ? Math.ceil(totalAmtAfter / unitAmount) : 0;
+      if (nextStock > 100000) return error('Stock cannot exceed 100,000 units.');
+      stockDelta = Math.max(0, nextStock - current);
+      const rem = Math.round((totalAmtAfter % unitAmount) * 1000) / 1000;
+      nextOpenRemaining = totalAmtAfter === 0 ? 0 : (rem > 0 ? rem : unitAmount);
+      historyUnitLabel = `+${amtAdd} ${measurementUnit} (total ${totalAmtAfter} ${measurementUnit})`;
+    } else {
+      if (current + stockDelta > 100000) return error('Stock cannot exceed 100,000 units.');
+      if (isEgg) {
+        nextTotalEggs = nextTotalEggs + stockDelta * perTray;
+        historyUnitLabel = `${stockDelta} tray${stockDelta === 1 ? '' : 's'} (+${stockDelta * perTray} eggs)`;
+      } else if (isPowder) {
+        if (current === 0 || nextOpenRemaining <= 0) nextOpenRemaining = unitAmount;
+        historyUnitLabel = `${stockDelta} stock (+${Math.round(stockDelta * unitAmount * 1000) / 1000} ${measurementUnit})`;
+      }
+    }
+  }
+
+  const movement = movementRecord(auth, productId, direction, stockDelta > 0 ? stockDelta : rawQty, timestamp);
   if (reason) movement.reason = reason;
+  if (defectAction) movement.defectAction = defectAction;
+  if (defectType) movement.defectType = defectType;
   try {
     const statements: D1PreparedStatement[] = [];
     if (direction === 'OUT') {
-      statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = MIN(checkout_quantity, quantity - ?), updated_at = ? WHERE id = ? AND business_id = ?').bind(quantity, quantity, timestamp, productId, auth.businessId));
-      statements.push(...stockBatchUpdates(db, product.batches as Row[], productId, quantity));
+      if (stockDelta > 0) {
+        statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(stockDelta, nextCheckoutQty, timestamp, productId, auth.businessId));
+        statements.push(...stockBatchUpdates(db, product.batches as Row[], productId, stockDelta));
+      } else {
+        statements.push(db.prepare('UPDATE products SET checkout_quantity = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(nextCheckoutQty, timestamp, productId, auth.businessId));
+      }
     } else {
-      const batchId = id();
-      statements.push(db.prepare('UPDATE products SET quantity = quantity + ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(quantity, timestamp, productId, auth.businessId));
-      statements.push(db.prepare('INSERT INTO stock_batches (id, product_id, business_id, expiry_date, received_at, quantity) VALUES (?, ?, ?, ?, ?, ?)').bind(batchId, productId, auth.businessId, expiryDate, timestamp, quantity));
+      if (stockDelta > 0) {
+        const batchId = id();
+        statements.push(db.prepare('UPDATE products SET quantity = quantity + ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(stockDelta, timestamp, productId, auth.businessId));
+        statements.push(db.prepare('INSERT INTO stock_batches (id, product_id, business_id, expiry_date, received_at, quantity) VALUES (?, ?, ?, ?, ?, ?)').bind(batchId, productId, auth.businessId, expiryDate, timestamp, stockDelta));
+      } else {
+        statements.push(db.prepare('UPDATE products SET updated_at = ? WHERE id = ? AND business_id = ?').bind(timestamp, productId, auth.businessId));
+      }
     }
     statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)').bind(movement.id, auth.businessId, productId, timestamp, JSON.stringify(movement)));
     await db.batch(statements);
@@ -1311,13 +1734,33 @@ async function stockMovement(request: Request, env: Env, auth: Auth, productId: 
     return error('Stock changed while this update was being saved. Refresh and try again.', 409);
   }
   const updated = await refreshProductPayload(db, productId);
-  if (updated && nextThreshold !== null) {
-    updated.lowStockThreshold = nextThreshold;
-    await db.prepare('UPDATE products SET payload_json = ? WHERE id = ?').bind(JSON.stringify(updated), productId).run();
+  if (updated) {
+    let dirty = false;
+    if (nextThreshold !== null) { updated.lowStockThreshold = nextThreshold; dirty = true; }
+    if (isEgg) { updated.totalEggs = nextTotalEggs; updated.displayEggs = nextDisplayEggs; dirty = true; }
+    if (isPowder) { updated.remainingInOpenUnit = nextOpenRemaining; dirty = true; }
+    if (direction === 'OUT' && defectAction === 'Set Aside') {
+      if (isEgg && unitType === 'eggs') updated.setAsideEggs = Number(updated.setAsideEggs || 0) + Math.floor(rawQty);
+      else if (isPowder && unitType === 'scale') updated.setAsideAmount = Math.round((Number(updated.setAsideAmount || 0) + rawQty) * 1000) / 1000;
+      else updated.setAsideQuantity = Number(updated.setAsideQuantity || 0) + stockDelta;
+      dirty = true;
+    }
+    if (direction === 'OUT' && (defectType || defectAction)) {
+      updated.hasDefect = true;
+      if (defectType) updated.defectType = defectType;
+      if (defectAction) updated.defectAction = defectAction;
+      if (defectRecommendedAction) updated.defectRecommendedAction = defectRecommendedAction;
+      if (defectDescription) updated.defectDescription = defectDescription;
+      dirty = true;
+    }
+    if (dirty) {
+      await db.prepare('UPDATE products SET payload_json = ? WHERE id = ?').bind(JSON.stringify(updated), productId).run();
+    }
   }
-  await addHistory(db, auth, direction === 'IN' ? 'STOCK_ADDED' : 'STOCK_DEDUCTED', `${product.name} · ${quantity} units${direction === 'IN' && expiryDate ? ` · expires ${expiryDate}` : ''}${reason ? ` · Reason: ${reason}` : ''}`);
-  if (direction === 'OUT' && /\bdefect(?:ive)?\b/i.test(reason)) {
-    await createDefectReport(db, auth, String(product.name ?? 'Product'), quantity, reason);
+  const actionSuffix = defectAction ? ` · Action: ${defectAction}` : '';
+  await addHistory(db, auth, direction === 'IN' ? 'STOCK_ADDED' : 'STOCK_DEDUCTED', `${product.name} · ${historyUnitLabel}${direction === 'IN' && expiryDate ? ` · expires ${expiryDate}` : ''}${actionSuffix}${reason ? ` · Reason: ${reason}` : ''}`);
+  if (direction === 'OUT' && (defectType || defectAction || /\bdefect(?:ive)?\b/i.test(reason))) {
+    await createDefectReport(db, auth, String(product.name ?? 'Product'), rawQty, `${defectType ? `${defectType}` : 'Defect'}${defectAction ? ` (${defectAction})` : ''}${reason ? ` · ${reason}` : ''}`);
   }
   return response({ product: updated });
 }
@@ -1359,40 +1802,460 @@ async function removeExpiredStock(request: Request, env: Env, auth: Auth, produc
   return response({ product: updated, removedQuantity: removedQty });
 }
 
+async function upsertMenuProduct(request: Request, env: Env, auth: Auth, existingId: string): Promise<Response> {
+  if (!can(auth.user, 'product.edit') && !can(auth.user, 'product.add')) {
+    return error("You don't have access to manage products.", 403);
+  }
+  const db = env.DB;
+  const body = await bodyOf(request);
+  const name = String(body.name ?? '').trim();
+  const category = String(body.category ?? '').trim() || 'Other';
+  const needsIngredients = body.needsIngredients !== false;
+  const image = String(body.image ?? '');
+  const coffeeServing = String(body.coffeeServing ?? '').trim().slice(0, 30);
+  const coffeeBase = String(body.coffeeBase ?? '').trim().slice(0, 40);
+  if (name.length < 1 || name.length > 80) return error('Enter a product name (1 to 80 characters).');
+  if (image && (!image.startsWith('data:image/') || image.length > 750000)) return error('Choose a smaller product image.');
+
+  const timestamp = now();
+  const productId = existingId || String(body.id ?? `menu-${id().slice(0, 10)}`);
+  let createdAt = timestamp;
+  if (existingId) {
+    const prev = await db.prepare('SELECT created_at FROM menu_products WHERE id = ? AND business_id = ?').bind(existingId, auth.businessId).first<{ created_at: string }>();
+    if (!prev) return error('Product could not be found.', 404);
+    createdAt = String(prev.created_at || timestamp);
+  }
+
+  let linkedItemId = '';
+  let linkedItemName = '';
+  let linkedQty = 1;
+  let price = 0;
+  let priceCents = 0;
+  let sizes: Row[] = [];
+
+  if (!needsIngredients) {
+    linkedItemId = String(body.linkedItemId ?? '').trim();
+    linkedItemName = String(body.linkedItemName ?? '').trim();
+    linkedQty = Math.max(1, Math.min(1000, Math.floor(Number(body.linkedQty ?? 1) || 1)));
+    const p = Number(body.price ?? 0);
+    if (!linkedItemId) return error('Choose an inventory item for this product.');
+    if (!Number.isFinite(p) || p <= 0 || p > 1000000) return error('Enter a valid product price.');
+    price = Math.round(p * 100) / 100;
+    priceCents = Math.round(price * 100);
+  } else {
+    const rawSizes = Array.isArray(body.sizes) ? (body.sizes as Row[]) : [];
+    if (!rawSizes.length) return error('Add at least one size and price for this product.');
+    for (let idx = 0; idx < rawSizes.length; idx++) {
+      const s = rawSizes[idx] || {};
+      const sizeName = String(s.name ?? '').trim() || 'Regular';
+      const sPrice = Number(s.price ?? 0);
+      if (!Number.isFinite(sPrice) || sPrice <= 0 || sPrice > 1000000) {
+        return error(`Enter a valid price for size "${sizeName}".`);
+      }
+      const rawIngs = Array.isArray(s.ingredients) ? (s.ingredients as Row[]) : [];
+      const ings: Row[] = [];
+      for (const ing of rawIngs) {
+        const itemId = String(ing?.itemId ?? '').trim();
+        const itemName = String(ing?.itemName ?? '').trim();
+        const qty = Number(ing?.quantity ?? 0);
+        const unit = String(ing?.unit ?? 'pcs').trim() || 'pcs';
+        if (!itemId || !Number.isFinite(qty) || qty <= 0) continue;
+        ings.push({ itemId, itemName, quantity: Math.round(qty * 1000) / 1000, unit });
+      }
+      if (!ings.length) return error(`Add at least one ingredient for size "${sizeName}".`);
+      sizes.push({
+        id: String(s.id ?? '').trim() || `size-${idx + 1}-${id().slice(0, 6)}`,
+        name: sizeName.slice(0, 40),
+        price: Math.round(sPrice * 100) / 100,
+        priceCents: Math.round(sPrice * 100),
+        ingredients: ings,
+      });
+    }
+    price = Number(sizes[0].price);
+    priceCents = Number(sizes[0].priceCents);
+  }
+
+  const record: Row = {
+    id: productId,
+    businessId: auth.businessId,
+    name,
+    category,
+    needsIngredients,
+    coffeeServing,
+    coffeeBase,
+    image,
+    linkedItemId,
+    linkedItemName,
+    linkedQty,
+    price,
+    priceCents,
+    sizes,
+    createdAt,
+    updatedAt: timestamp,
+  };
+
+  if (existingId) {
+    await db.prepare('UPDATE menu_products SET name = ?, category = ?, updated_at = ?, payload_json = ? WHERE id = ? AND business_id = ?')
+      .bind(name, category, timestamp, JSON.stringify(record), existingId, auth.businessId).run();
+    await addHistory(db, auth, 'MENU_PRODUCT_UPDATED', `${name} (${category})`, auth.businessId);
+    return response({ menuProduct: record });
+  }
+  await db.prepare('INSERT INTO menu_products (id, business_id, name, category, created_at, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(productId, auth.businessId, name, category, createdAt, timestamp, JSON.stringify(record)).run();
+  await addHistory(db, auth, 'MENU_PRODUCT_ADDED', `${name} (${category})`, auth.businessId);
+  return response({ menuProduct: record }, 201);
+}
+
 async function createSale(request: Request, env: Env, auth: Auth): Promise<Response> {
   if (!can(auth.user, 'checkout.create')) return error("You don't have access to checkout.", 403);
   const db = env.DB; const body = await bodyOf(request);
   const rawLines = Array.isArray(body.lines) ? body.lines : Array.isArray(body.items) ? body.items : [];
-  const seen = new Set<string>(); const resolved: { product: Row; quantity: number; unitPriceCents: number; subtotalCents: number }[] = [];
+  const bizRow = await db.prepare('SELECT preferences_json FROM businesses WHERE id = ?').bind(auth.businessId).first<{ preferences_json: string }>();
+  const bizPrefs = json<Row>(bizRow?.preferences_json, { compactCards: false, lowStockThreshold: 5, powderCheckoutAmount: 5, powderCheckoutUnit: 'g' });
+
+  const hasMenuLines = rawLines.some((r) => Boolean(r && typeof r === 'object' && (r as Row).isMenuProduct));
+  if (hasMenuLines) {
+    await ensureMenuProductsTable(db);
+    const saleItems: Row[] = [];
+    let totalCents = 0;
+    const ingTotals = new Map<string, {
+      itemId: string;
+      qtyCount: number;
+      eggsCount: number;
+      scaleDeductions: { amount: number; unit: string }[];
+    }>();
+
+    const addIngNeed = (itemId: string, qty: number, unit: string) => {
+      const entry = ingTotals.get(itemId) || { itemId, qtyCount: 0, eggsCount: 0, scaleDeductions: [] };
+      const u = String(unit || 'pcs').trim().toLowerCase();
+      if (u === 'egg' || u === 'eggs') {
+        entry.eggsCount += Math.ceil(qty);
+      } else if (ALLOWED_SCALE_UNITS_LOWER.includes(u)) {
+        entry.scaleDeductions.push({ amount: qty, unit: String(unit).trim() });
+      } else {
+        entry.qtyCount += qty;
+      }
+      ingTotals.set(itemId, entry);
+    };
+
+    const seenMenu = new Set<string>();
+    for (const raw of rawLines) {
+      if (!raw || typeof raw !== 'object') return error('Review the checkout quantities.');
+      const line = raw as Row;
+      const menuProductId = String(line.menuProductId ?? line.id ?? line.itemId ?? '');
+      const sizeId = String(line.sizeId ?? '');
+      const quantity = Number(line.quantity ?? line.qty);
+      const dedupeKey = `${menuProductId}:${sizeId || 'base'}`;
+      if (!menuProductId || !Number.isInteger(quantity) || quantity < 1 || seenMenu.has(dedupeKey)) {
+        return error('Review the checkout quantities.');
+      }
+      seenMenu.add(dedupeKey);
+      const mpRow = await db.prepare('SELECT payload_json FROM menu_products WHERE id = ? AND business_id = ?').bind(menuProductId, auth.businessId).first<{ payload_json: string }>();
+      if (!mpRow) return error('One of the selected products could not be found.');
+      const mp = json<Row>(mpRow.payload_json, {});
+      if (mp.needsIngredients === false) {
+        const unitPriceCents = Number(mp.priceCents ?? Math.round(Number(mp.price ?? 0) * 100));
+        const subtotalCents = unitPriceCents * quantity;
+        totalCents += subtotalCents;
+        const linkedId = String(mp.linkedItemId ?? '');
+        const linkedQty = Math.max(1, Number(mp.linkedQty ?? 1));
+        if (!linkedId) return error(`${mp.name} has no linked inventory item.`);
+        addIngNeed(linkedId, linkedQty * quantity, 'pcs');
+        saleItems.push({
+          itemId: menuProductId,
+          menuProductId,
+          isMenuProduct: true,
+          nameSnapshot: String(mp.name),
+          unitPriceSnapshot: unitPriceCents / 100,
+          unitPriceCents,
+          qty: quantity,
+          subtotal: subtotalCents / 100,
+          subtotalCents,
+        });
+      } else {
+        const sizes = Array.isArray(mp.sizes) ? (mp.sizes as Row[]) : [];
+        const chosen = sizes.find((s) => String(s.id) === sizeId) || sizes[0];
+        if (!chosen) return error(`${mp.name} has no configured size.`);
+        const unitPriceCents = Number(chosen.priceCents ?? Math.round(Number(chosen.price ?? 0) * 100));
+        const subtotalCents = unitPriceCents * quantity;
+        totalCents += subtotalCents;
+        const ings = Array.isArray(chosen.ingredients) ? (chosen.ingredients as Row[]) : [];
+        for (const ing of ings) {
+          const itemId = String(ing.itemId ?? '');
+          const reqQty = Number(ing.quantity ?? 0) * quantity;
+          const unit = String(ing.unit ?? 'pcs');
+          if (itemId && reqQty > 0) addIngNeed(itemId, reqQty, unit);
+        }
+        const sizeLabel = sizes.length > 1 || (String(chosen.name || '').toLowerCase() !== 'regular') ? ` (${chosen.name})` : '';
+        saleItems.push({
+          itemId: menuProductId,
+          menuProductId,
+          sizeId: String(chosen.id),
+          sizeName: String(chosen.name),
+          isMenuProduct: true,
+          nameSnapshot: `${mp.name}${sizeLabel}`,
+          unitPriceSnapshot: unitPriceCents / 100,
+          unitPriceCents,
+          qty: quantity,
+          subtotal: subtotalCents / 100,
+          subtotalCents,
+        });
+      }
+    }
+
+    if (!saleItems.length) return error('Add a product to the checkout first.');
+
+    // Validate & compute inventory deductions for every required ingredient
+    const resolvedIngs: {
+      product: Row;
+      stockDeduct: number;
+      nextCheckoutQty: number;
+      note: string;
+      nextMeta?: { totalEggs?: number; displayEggs?: number; remainingInOpenUnit?: number };
+    }[] = [];
+
+    for (const need of ingTotals.values()) {
+      const pRow = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(need.itemId, auth.businessId).first<Row>();
+      if (!pRow) return error('A required ingredient item is missing from Inventory.');
+      const product = await productFromRow(db, pRow);
+      const current = Number(product.quantity ?? 0);
+      const listed = Number(product.checkoutQuantity ?? pRow.checkout_quantity ?? 0);
+
+      if (need.scaleDeductions.length > 0 && product.isPowderProduct && Number(product.unitAmount || 0) > 0) {
+        const unitAmount = Number(product.unitAmount);
+        const itemUnit = String(product.measurementUnit || 'g');
+        let totalReq = 0;
+        for (const sd of need.scaleDeductions) {
+          totalReq += convertMeasurement(sd.amount, sd.unit, itemUnit);
+        }
+        totalReq = Math.round(totalReq * 1000) / 1000;
+        const curOpen = Number(product.remainingInOpenUnit ?? (current > 0 ? unitAmount : 0));
+        const openBefore = curOpen > 0 ? curOpen : (current > 0 ? unitAmount : 0);
+        const totalAvail = current > 0 ? Math.round(((current - 1) * unitAmount + openBefore) * 1000) / 1000 : 0;
+        if (totalReq > totalAvail + 0.0001) {
+          return error(`Not enough ${product.name} in Inventory (need ${totalReq}${itemUnit}, have ${totalAvail}${itemUnit}).`);
+        }
+        const totalAfter = Math.max(0, Math.round((totalAvail - totalReq) * 1000) / 1000);
+        const nextStock = totalAfter > 0 ? Math.ceil(totalAfter / unitAmount) : 0;
+        const stockDeduct = Math.max(0, current - nextStock);
+        const rem = Math.round((totalAfter % unitAmount) * 1000) / 1000;
+        const nextOpenRemaining = totalAfter === 0 ? 0 : (rem > 0 ? rem : unitAmount);
+        resolvedIngs.push({
+          product,
+          stockDeduct,
+          nextCheckoutQty: Math.min(listed, nextStock),
+          note: `-${totalReq}${itemUnit}${stockDeduct ? ` (${stockDeduct} stock drained)` : ''}`,
+          nextMeta: { remainingInOpenUnit: nextOpenRemaining },
+        });
+      } else if (product.isEggProduct && (need.eggsCount > 0 || need.qtyCount > 0)) {
+        const perTray = Math.max(1, Number(product.eggsPerTray || 30));
+        const totalEggs = Number(product.totalEggs ?? current * perTray);
+        const displayEggs = Number(product.displayEggs ?? listed * perTray);
+        const eggsOut = need.eggsCount + Math.ceil(need.qtyCount * perTray);
+        if (eggsOut > totalEggs) {
+          return error(`Not enough ${product.name} in Inventory (need ${eggsOut} eggs, have ${totalEggs} eggs).`);
+        }
+        const nextTotalEggs = Math.max(0, totalEggs - eggsOut);
+        const nextDisplayEggs = Math.min(displayEggs, nextTotalEggs);
+        const nextStock = nextTotalEggs > 0 ? Math.ceil(nextTotalEggs / perTray) : 0;
+        const stockDeduct = Math.max(0, current - nextStock);
+        resolvedIngs.push({
+          product,
+          stockDeduct,
+          nextCheckoutQty: Math.min(listed, nextStock),
+          note: `-${eggsOut} egg${eggsOut === 1 ? '' : 's'}`,
+          nextMeta: { totalEggs: nextTotalEggs, displayEggs: nextDisplayEggs },
+        });
+      } else {
+        const qtyOut = Math.ceil(need.qtyCount + need.scaleDeductions.reduce((s, d) => s + d.amount, 0));
+        if (qtyOut > current) {
+          return error(`Not enough ${product.name} in Inventory (need ${qtyOut}, have ${current}).`);
+        }
+        const nextStock = Math.max(0, current - qtyOut);
+        resolvedIngs.push({
+          product,
+          stockDeduct: qtyOut,
+          nextCheckoutQty: Math.min(listed, nextStock),
+          note: `-${qtyOut} unit${qtyOut === 1 ? '' : 's'}`,
+        });
+      }
+    }
+
+    const timestamp = now();
+    const saleId = String(body.id ?? id());
+    const sale: Row = {
+      id: saleId,
+      businessId: auth.businessId,
+      userId: auth.user.id,
+      userName: auth.user.name || auth.user.username,
+      role: auth.user.role,
+      timestamp,
+      items: saleItems,
+      total: totalCents / 100,
+      totalCents,
+    };
+    const statements: D1PreparedStatement[] = [];
+    try {
+      for (const ing of resolvedIngs) {
+        if (ing.stockDeduct > 0) {
+          statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = ?, updated_at = ? WHERE id = ? AND business_id = ?')
+            .bind(ing.stockDeduct, ing.nextCheckoutQty, timestamp, String(ing.product.id), auth.businessId));
+          statements.push(...stockBatchUpdates(db, ing.product.batches as Row[], String(ing.product.id), ing.stockDeduct));
+        } else {
+          statements.push(db.prepare('UPDATE products SET updated_at = ? WHERE id = ? AND business_id = ?')
+            .bind(timestamp, String(ing.product.id), auth.businessId));
+        }
+        const movement = movementRecord(auth, String(ing.product.id), 'OUT', ing.stockDeduct > 0 ? ing.stockDeduct : 1, timestamp);
+        movement.note = `Recipe checkout (${ing.note})`;
+        statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)')
+          .bind(movement.id, auth.businessId, String(ing.product.id), timestamp, JSON.stringify(movement)));
+      }
+      statements.push(db.prepare('INSERT INTO sales (id, business_id, timestamp, total_cents, payload_json) VALUES (?, ?, ?, ?, ?)')
+        .bind(saleId, auth.businessId, timestamp, totalCents, JSON.stringify(sale)));
+      await db.batch(statements);
+    } catch {
+      return error('Inventory stock changed during checkout. Refresh and try again.', 409);
+    }
+    for (const ing of resolvedIngs) {
+      const refreshed = await refreshProductPayload(db, String(ing.product.id));
+      if (refreshed && ing.nextMeta) {
+        if (ing.nextMeta.totalEggs !== undefined) refreshed.totalEggs = ing.nextMeta.totalEggs;
+        if (ing.nextMeta.displayEggs !== undefined) refreshed.displayEggs = ing.nextMeta.displayEggs;
+        if (ing.nextMeta.remainingInOpenUnit !== undefined) refreshed.remainingInOpenUnit = ing.nextMeta.remainingInOpenUnit;
+        await db.prepare('UPDATE products SET payload_json = ? WHERE id = ?').bind(JSON.stringify(refreshed), String(ing.product.id)).run();
+      }
+    }
+    const detail = saleItems.map((l) => `${l.nameSnapshot} × ${l.qty}`).join(', ');
+    await addHistory(db, auth, 'CHECKOUT', `${detail} · ₱${(totalCents / 100).toFixed(2)}`);
+    return response({ sale }, 201);
+  }
+
+  const seen = new Set<string>();
+  const resolved: {
+    product: Row;
+    quantity: number;
+    unitPriceCents: number;
+    subtotalCents: number;
+    stockDeduct: number;
+    checkoutDeduct: number;
+    sellUnit: string;
+    labelSuffix: string;
+    nextMeta?: { totalEggs?: number; displayEggs?: number; remainingInOpenUnit?: number };
+  }[] = [];
+
   for (const raw of rawLines) {
     if (!raw || typeof raw !== 'object') return error('Review the checkout quantities.');
-    const line = raw as Row; const productId = String(line.id ?? line.itemId ?? ''); const quantity = Number(line.quantity ?? line.qty);
-    if (!productId || !Number.isInteger(quantity) || quantity < 1 || seen.has(productId)) return error('Review the checkout quantities.');
-    seen.add(productId);
+    const line = raw as Row;
+    const productId = String(line.id ?? line.itemId ?? '');
+    const quantity = Number(line.quantity ?? line.qty);
+    const sellUnit = String(line.sellUnit ?? '').toLowerCase();
+    const dedupeKey = `${productId}:${sellUnit || 'default'}`;
+    if (!productId || !Number.isInteger(quantity) || quantity < 1 || seen.has(dedupeKey)) return error('Review the checkout quantities.');
+    seen.add(dedupeKey);
     const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
     if (!row) return error('Review the checkout quantities.');
-    const product = await productFromRow(db, row); const available = Number(product.checkoutQuantity ?? product.quantity);
+    const product = await productFromRow(db, row);
+    const current = Number(product.quantity);
+    const available = Number(product.checkoutQuantity ?? product.quantity);
+    const basePriceCents = Number(product.priceCents ?? Math.round(Number(product.price ?? 0) * 100));
+
+    if (product.isEggProduct) {
+      const perTray = Math.max(1, Number(product.eggsPerTray || 30));
+      const totalEggs = Number(product.totalEggs ?? current * perTray);
+      const displayEggs = Number(product.displayEggs ?? available * perTray);
+      if (sellUnit === 'egg') {
+        if (quantity > displayEggs) return error(`Only ${displayEggs} egg${displayEggs === 1 ? '' : 's'} left of ${product.name} On Display.`);
+        const nextTotalEggs = Math.max(0, totalEggs - quantity);
+        const nextDisplayEggs = Math.max(0, displayEggs - quantity);
+        const nextStock = nextTotalEggs > 0 ? Math.ceil(nextTotalEggs / perTray) : 0;
+        const nextDisplayStock = nextDisplayEggs > 0 ? Math.min(nextStock, Math.ceil(nextDisplayEggs / perTray)) : 0;
+        const unitPriceCents = Number(product.eggPriceCents || 0) > 0
+          ? Number(product.eggPriceCents)
+          : Math.max(1, Math.round(basePriceCents / perTray));
+        resolved.push({
+          product, quantity, unitPriceCents, subtotalCents: unitPriceCents * quantity,
+          stockDeduct: Math.max(0, current - nextStock),
+          checkoutDeduct: Math.max(0, available - nextDisplayStock),
+          sellUnit: 'egg',
+          labelSuffix: ` (${quantity} egg${quantity === 1 ? '' : 's'})`,
+          nextMeta: { totalEggs: nextTotalEggs, displayEggs: nextDisplayEggs },
+        });
+      } else {
+        if (quantity > available) return error(`Only ${available} tray${available === 1 ? '' : 's'} left of ${product.name} On Display.`);
+        const eggOut = quantity * perTray;
+        const nextTotalEggs = Math.max(0, totalEggs - eggOut);
+        const nextDisplayEggs = Math.max(0, displayEggs - eggOut);
+        resolved.push({
+          product, quantity, unitPriceCents: basePriceCents, subtotalCents: basePriceCents * quantity,
+          stockDeduct: quantity, checkoutDeduct: quantity,
+          sellUnit: 'tray',
+          labelSuffix: ` (${quantity} tray${quantity === 1 ? '' : 's'})`,
+          nextMeta: { totalEggs: nextTotalEggs, displayEggs: nextDisplayEggs },
+        });
+      }
+      continue;
+    }
+
+    if (product.isPowderProduct && Number(product.unitAmount || 0) > 0 && sellUnit !== 'stock') {
+      const unitAmount = Number(product.unitAmount);
+      const measurementUnit = String(product.measurementUnit || 'g');
+      const servingAmount = Number(product.checkoutDeduction || 0) > 0
+        ? Number(product.checkoutDeduction)
+        : Number(bizPrefs.powderCheckoutAmount || 0);
+      if (servingAmount > 0) {
+        const curOpen = Number(product.remainingInOpenUnit ?? (available > 0 ? unitAmount : 0));
+        const openBefore = curOpen > 0 ? curOpen : (available > 0 ? unitAmount : 0);
+        const displayAmtBefore = available > 0 ? Math.round(((available - 1) * unitAmount + openBefore) * 1000) / 1000 : 0;
+        const deductAmt = Math.round(servingAmount * quantity * 1000) / 1000;
+        if (deductAmt > displayAmtBefore) {
+          return error(`Only ${displayAmtBefore} ${measurementUnit} left of ${product.name} On Display.`);
+        }
+        const displayAmtAfter = Math.max(0, Math.round((displayAmtBefore - deductAmt) * 1000) / 1000);
+        const nextDisplayStock = displayAmtAfter > 0 ? Math.ceil(displayAmtAfter / unitAmount) : 0;
+        const packsDrained = Math.max(0, available - nextDisplayStock);
+        const rem = Math.round((displayAmtAfter % unitAmount) * 1000) / 1000;
+        const nextOpenRemaining = displayAmtAfter === 0 ? 0 : (rem > 0 ? rem : unitAmount);
+        resolved.push({
+          product, quantity, unitPriceCents: basePriceCents, subtotalCents: basePriceCents * quantity,
+          stockDeduct: packsDrained, checkoutDeduct: packsDrained,
+          sellUnit: 'serving',
+          labelSuffix: ` (-${deductAmt}${measurementUnit}${packsDrained ? `, ${packsDrained} stock drained` : ''})`,
+          nextMeta: { remainingInOpenUnit: nextOpenRemaining },
+        });
+        continue;
+      }
+    }
+
     if (quantity > available) return error(`Only ${available} left of ${product.name} in Products.`);
-    const unitPriceCents = Number(product.priceCents ?? Math.round(Number(product.price ?? 0) * 100));
-    resolved.push({ product, quantity, unitPriceCents, subtotalCents: unitPriceCents * quantity });
+    resolved.push({
+      product, quantity, unitPriceCents: basePriceCents, subtotalCents: basePriceCents * quantity,
+      stockDeduct: quantity, checkoutDeduct: quantity,
+      sellUnit: 'unit', labelSuffix: '',
+    });
   }
+
   if (!resolved.length) return error('Add a product to the checkout first.');
   const timestamp = now(); const saleId = String(body.id ?? id());
   const totalCents = resolved.reduce((sum, line) => sum + line.subtotalCents, 0);
   const sale: Row = {
     id: saleId, businessId: auth.businessId, userId: auth.user.id,
     userName: auth.user.name || auth.user.username, role: auth.user.role,
-    timestamp, items: resolved.map(({ product, quantity, unitPriceCents, subtotalCents }) => ({
-      itemId: product.id, nameSnapshot: product.name, unitPriceSnapshot: unitPriceCents / 100,
-      unitPriceCents, qty: quantity, subtotal: subtotalCents / 100, subtotalCents,
+    timestamp, items: resolved.map(({ product, quantity, unitPriceCents, subtotalCents, sellUnit, labelSuffix }) => ({
+      itemId: product.id, nameSnapshot: String(product.name) + (sellUnit === 'egg' ? ' (Egg)' : ''), unitPriceSnapshot: unitPriceCents / 100,
+      unitPriceCents, qty: quantity, sellUnit, labelSuffix, subtotal: subtotalCents / 100, subtotalCents,
     })), total: totalCents / 100, totalCents,
   };
   const statements: D1PreparedStatement[] = [];
   try {
     for (const line of resolved) {
-      statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = checkout_quantity - ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(line.quantity, line.quantity, timestamp, String(line.product.id), auth.businessId));
-      statements.push(...stockBatchUpdates(db, line.product.batches as Row[], String(line.product.id), line.quantity));
-      const movement = movementRecord(auth, String(line.product.id), 'OUT', line.quantity, timestamp);
+      if (line.stockDeduct > 0 || line.checkoutDeduct > 0) {
+        statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = checkout_quantity - ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(line.stockDeduct, line.checkoutDeduct, timestamp, String(line.product.id), auth.businessId));
+        if (line.stockDeduct > 0) {
+          statements.push(...stockBatchUpdates(db, line.product.batches as Row[], String(line.product.id), line.stockDeduct));
+        }
+      }
+      const movement = movementRecord(auth, String(line.product.id), 'OUT', line.stockDeduct > 0 ? line.stockDeduct : line.quantity, timestamp);
+      if (line.labelSuffix) movement.note = line.labelSuffix.trim();
       statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)').bind(movement.id, auth.businessId, String(line.product.id), timestamp, JSON.stringify(movement)));
     }
     statements.push(db.prepare('INSERT INTO sales (id, business_id, timestamp, total_cents, payload_json) VALUES (?, ?, ?, ?, ?)').bind(saleId, auth.businessId, timestamp, totalCents, JSON.stringify(sale)));
@@ -1400,8 +2263,16 @@ async function createSale(request: Request, env: Env, auth: Auth): Promise<Respo
   } catch {
     return error('Stock changed during checkout. Refresh the cart and try again.', 409);
   }
-  for (const line of resolved) await refreshProductPayload(db, String(line.product.id));
-  const detail = resolved.map((line) => `${line.product.name} × ${line.quantity}`).join(', ');
+  for (const line of resolved) {
+    const refreshed = await refreshProductPayload(db, String(line.product.id));
+    if (refreshed && line.nextMeta) {
+      if (line.nextMeta.totalEggs !== undefined) refreshed.totalEggs = line.nextMeta.totalEggs;
+      if (line.nextMeta.displayEggs !== undefined) refreshed.displayEggs = line.nextMeta.displayEggs;
+      if (line.nextMeta.remainingInOpenUnit !== undefined) refreshed.remainingInOpenUnit = line.nextMeta.remainingInOpenUnit;
+      await db.prepare('UPDATE products SET payload_json = ? WHERE id = ?').bind(JSON.stringify(refreshed), String(line.product.id)).run();
+    }
+  }
+  const detail = resolved.map((line) => `${line.product.name} × ${line.quantity}${line.labelSuffix}`).join(', ');
   await addHistory(db, auth, 'CHECKOUT', `${detail} · ₱${(totalCents / 100).toFixed(2)}`);
   return response({ sale }, 201);
 }

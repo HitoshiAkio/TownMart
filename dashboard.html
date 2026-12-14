@@ -10,11 +10,11 @@
     <link rel="icon" href="assets/townmart-favicon.png?v=townmart-logo-20261209" type="image/png" />
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Dashboard</title>
-    <link rel="stylesheet" href="styles.css?v=instant-nav-20261210" />
+    <link rel="stylesheet" href="styles.css?v=staff-badge-20261214" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=townmart-xlsx-20261209"></script>
+    <script type="module" src="js/cloudflare-client.js?v=perf-20261211"></script>
     <script src="js/xlsx-export.js?v=townmart-xlsx-20261209" defer></script>
-    <script src="js/app.js?v=instant-nav-20261210" defer></script>
+    <script src="js/app.js?v=staff-mobile-20261211" defer></script>
   </head>
   <body class="app-body" data-page="inventory">
     <div class="app-frame">
@@ -34,7 +34,7 @@
         </nav>
         <div class="app-context-controls" id="workspaceSwitcherSlot"></div>
       </header>
-      <script src="js/header-sync.js?v=nav-theme-20261210"></script>
+      <script src="js/header-sync.js?v=menu-biz-20261211"></script>
 
       <main class="dashboard-content">
         <div class="dashboard-export-bar">
@@ -232,8 +232,51 @@
           <button class="dialog-close" id="closeInventoryAddStockButton" type="button" aria-label="Close">×</button>
         </div>
         <p class="stock-product-current" id="inventoryAddStockCurrent"></p>
-        <p class="form-note">The new delivery is added to Inventory as its own batch. You can move units to On Display separately.</p>
-        <label class="form-field" for="inventoryAddStockQuantity">Quantity to add<input id="inventoryAddStockQuantity" type="number" min="1" step="1" value="1" required /></label>
+        <p class="form-note" id="inventoryAddStockBatchNote">The new delivery is added to Inventory as its own batch. You can move units to On Display separately.</p>
+        <div class="add-stock-egg-unit-wrap" id="inventoryAddStockEggUnitWrap" hidden>
+          <label class="form-field" for="inventoryAddStockUnitSelect">Add by
+            <select id="inventoryAddStockUnitSelect">
+              <option value="stock">Trays (stock)</option>
+              <option value="eggs">Individual eggs</option>
+            </select>
+          </label>
+          <p class="form-note" id="inventoryAddStockEggPreview"></p>
+        </div>
+        <div class="special-stock-box" id="inventoryAddStockPowderWrap" hidden>
+          <p class="special-box-title">Measurement Scale</p>
+          <p class="form-note" id="inventoryAddStockPowderInfo" style="margin: 0;"></p>
+          <details class="menu-conversion-rules" id="inventoryAddStockCustomScaleDetails" style="margin-top: 0.45rem;">
+            <summary>Different pack size for this delivery? (optional)</summary>
+            <div class="form-pair" style="margin-top: 0.5rem;">
+              <label class="form-field" for="inventoryAddStockCustomAmount"
+                >Amount per stock<input
+                  id="inventoryAddStockCustomAmount"
+                  type="number"
+                  min="0.01"
+                  max="100000"
+                  step="any"
+                  placeholder="Leave blank to use saved scale"
+              /></label>
+              <label class="form-field" for="inventoryAddStockCustomUnit"
+                >Scale unit<select id="inventoryAddStockCustomUnit">
+                  <option value="">Same as saved unit</option>
+                  <option value="g">Grams (g)</option>
+                  <option value="oz">Ounces (oz)</option>
+                  <option value="kg">Kilograms (kg)</option>
+                  <option value="ml">Milliliters (ml)</option>
+                  <option value="L">Liters (L)</option>
+                  <option value="cup">Cup (cup)</option>
+                  <option value="tbsp">Tablespoon (tbsp)</option>
+                  <option value="tsp">Teaspoon (tsp)</option>
+                  <option value="shot">Shot (shot)</option>
+                  <option value="pump">Pump (pump)</option>
+                </select></label
+              >
+            </div>
+          </details>
+          <p class="form-note" id="inventoryAddStockPowderPreview" style="margin: 0.4rem 0 0;"></p>
+        </div>
+        <label class="form-field" for="inventoryAddStockQuantity"><span id="inventoryAddStockQtyLabel">Quantity to add</span><input id="inventoryAddStockQuantity" type="number" min="1" step="1" value="1" required /></label>
         <label class="form-field" for="inventoryAddStockLowStock">Low stock reminder level<input id="inventoryAddStockLowStock" type="number" min="0" max="10000" step="1" value="5" /></label>
         <label class="form-field" for="inventoryAddStockExpiry" id="inventoryAddStockExpiryField">Expiry date for this batch (optional)<input id="inventoryAddStockExpiry" type="date" /></label>
         <p class="form-note" id="inventoryAddStockNoExpiryNote" hidden>No expiry date is needed for items categorized under Other.</p>
@@ -297,11 +340,52 @@
                 <span>Broken / Defective product</span>
               </label>
               <div class="defect-description-wrap" id="productDefectDescriptionWrap" hidden>
+                <label class="form-field" for="productDefectTypeSelect"
+                  >Damage type<select id="productDefectTypeSelect" name="defectType">
+                    <option value="">Choose damage type</option>
+                    <option value="Broken">Broken</option>
+                    <option value="Expired">Expired</option>
+                    <option value="Defective">Defective</option>
+                    <option value="Scratched">Scratched</option>
+                    <option value="Missing parts">Missing parts</option>
+                    <option value="Packaging damage">Packaging damage</option>
+                    <option value="Water damage">Water damage</option>
+                  </select></label
+                >
+                <p class="defect-recommended-pill" id="productDefectRecommendedBadge" hidden></p>
+                <label class="form-field" for="productDefectActionSelect"
+                  >Action<select id="productDefectActionSelect" name="defectAction">
+                    <option value="Set Aside">Set Aside</option>
+                    <option value="Dispose">Dispose</option>
+                    <option value="Return">Return</option>
+                    <option value="Repair">Repair</option>
+                    <option value="Discount">Discount</option>
+                    <option value="Repackage">Repackage</option>
+                    <option value="Inspect">Inspect</option>
+                  </select></label
+                >
+                <div class="defect-qty-grid" id="productDefectQtyRow">
+                  <label class="form-field" for="productDefectUnitSelect" id="productDefectUnitWrap" hidden
+                    >Deduct by<select id="productDefectUnitSelect" name="defectUnitType">
+                      <option value="stock">Stock</option>
+                    </select></label
+                  >
+                  <label class="form-field" for="productDefectQuantityInput"
+                    ><span id="productDefectQtyLabel">Affected stock</span><input
+                      id="productDefectQuantityInput"
+                      name="defectQuantity"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value="0"
+                      placeholder="0"
+                  /></label>
+                </div>
                 <label class="form-field" for="productDefectDescription"
-                  >Defect description<textarea
+                  >Notes (optional)<textarea
                     id="productDefectDescription"
                     name="defectDescription"
-                    rows="3"
+                    rows="2"
                     maxlength="200"
                     placeholder="Describe the defect or damage..."
                   ></textarea></label
@@ -315,14 +399,17 @@
                 id="productNameInput"
                 name="name"
                 type="text"
-                list="productItemSuggestions"
+                autocomplete="off"
                 placeholder="e.g. Fresh Milk"
                 required
-                maxlength="70" /><datalist id="productItemSuggestions"></datalist></label
+                maxlength="70" /></label
             >
-            <div class="item-suggestion-chips" id="productSuggestionChips" hidden></div>
-            <label class="form-field" for="productCategoryInput"
-              >Product category<select
+            <div class="form-field category-field-group">
+              <div class="category-label-row">
+                <label for="productCategoryInput">Product category</label>
+                <button class="button button-soft button-xs inline-add-cat-btn" id="toggleInlineCategoryBtn" type="button">+ New category</button>
+              </div>
+              <select
                 id="productCategoryInput"
                 name="category"
                 required
@@ -331,6 +418,7 @@
                 <option>Dairy and Eggs</option>
                 <option>Pasta</option>
                 <option>Beverages</option>
+                <option>Coffee &amp; Powders</option>
                 <option>Condiments &amp; Sauces</option>
                 <option>Cooking Essentials</option>
                 <option>Cleaning Supplies</option>
@@ -338,8 +426,12 @@
                 <option>Baking Supplies</option>
                 <option>Health and Wellness</option>
                 <option>Other</option>
-              </select></label
-            ><label class="form-field" for="productSubCategoryInput" id="productSubCategoryField"
+              </select>
+              <div class="inline-add-category-wrap" id="inlineAddCategoryWrap" hidden>
+                <input id="inlineNewCategoryInput" type="text" maxlength="40" placeholder="Enter new category name..." autocomplete="off" />
+                <button class="button button-primary button-xs" id="saveInlineCategoryBtn" type="button">Add</button>
+              </div>
+            </div><label class="form-field" for="productSubCategoryInput" id="productSubCategoryField"
               >Sub-category (optional)<select
                 id="productSubCategoryInput"
                 name="subCategory"
@@ -347,6 +439,102 @@
                 <option value="">Choose sub-category</option>
               </select></label
             >
+            <div class="special-stock-box" id="productEggOptionsWrap" hidden>
+              <label class="special-check-label" for="productIsEggCheck">
+                <input type="checkbox" id="productIsEggCheck" name="isEggProduct" />
+                <span>Egg product (track trays &amp; individual eggs)</span>
+              </label>
+              <div class="special-stock-fields" id="productEggDetailsWrap" hidden>
+                <div class="form-pair">
+                  <label class="form-field" for="productEggsPerTrayInput"
+                    >Eggs per tray<input
+                      id="productEggsPerTrayInput"
+                      name="eggsPerTray"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      step="1"
+                      value="30"
+                  /></label>
+                  <label class="form-field" for="productEggPriceInput"
+                    >Price per egg (PHP)<input
+                      id="productEggPriceInput"
+                      name="eggPrice"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Auto from tray"
+                  /></label>
+                </div>
+                <div class="special-stock-summary">
+                  <small>Calculated total</small>
+                  <strong id="productTotalEggsPreview">0 eggs</strong>
+                </div>
+              </div>
+            </div>
+            <div class="special-stock-box" id="productScaleToggleWrap" hidden>
+              <label class="special-check-label" for="productIsMeasuredCheck">
+                <input type="checkbox" id="productIsMeasuredCheck" name="isMeasuredProduct" />
+                <span>Measured by scale (powder / liquid — e.g. g, kg, oz, ml, L)</span>
+              </label>
+            </div>
+            <div class="special-stock-box" id="productPowderOptionsWrap" hidden>
+              <p class="special-box-title">Measurement Scale (Powder / Liquid)</p>
+              <div class="form-pair">
+                <label class="form-field" for="productMeasurementUnitInput"
+                  >Scale unit<select id="productMeasurementUnitInput" name="measurementUnit">
+                    <option value="g">Grams (g)</option>
+                    <option value="oz">Ounces (oz)</option>
+                    <option value="kg">Kilograms (kg)</option>
+                    <option value="ml">Milliliters (ml)</option>
+                    <option value="L">Liters (L)</option>
+                    <option value="cup">Cup (cup)</option>
+                    <option value="tbsp">Tablespoon (tbsp)</option>
+                    <option value="tsp">Teaspoon (tsp)</option>
+                    <option value="shot">Shot (shot)</option>
+                    <option value="pump">Pump (pump)</option>
+                  </select></label
+                >
+                <label class="form-field" for="productUnitAmountInput"
+                  >Amount per stock<input
+                    id="productUnitAmountInput"
+                    name="unitAmount"
+                    type="number"
+                    min="0.01"
+                    max="100000"
+                    step="any"
+                    placeholder="e.g. 20"
+                /></label>
+              </div>
+              <div class="form-pair">
+                <label class="form-field" for="productCheckoutDeductionInput"
+                  ><span id="productDeductionLabelText">Deduction per checkout (optional)</span><input
+                    id="productCheckoutDeductionInput"
+                    name="checkoutDeduction"
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="any"
+                    placeholder="e.g. 2"
+                /></label>
+                <label class="form-field" for="productDeductionUnitInput"
+                  >Deduction unit<select id="productDeductionUnitInput" name="deductionUnit">
+                    <option value="">Same as scale unit</option>
+                    <option value="g">Grams (g)</option>
+                    <option value="oz">Ounces (oz)</option>
+                    <option value="kg">Kilograms (kg)</option>
+                    <option value="ml">Milliliters (ml)</option>
+                    <option value="L">Liters (L)</option>
+                    <option value="cup">Cup (cup)</option>
+                    <option value="tbsp">Tablespoon (tbsp)</option>
+                    <option value="tsp">Teaspoon (tsp)</option>
+                    <option value="shot">Shot (shot)</option>
+                    <option value="pump">Pump (pump)</option>
+                  </select></label
+                >
+              </div>
+              <p class="form-note" id="productPowderPreview"></p>
+            </div>
             <div class="form-pair">
               <label class="form-field" for="productQuantityInput"
                 >Starting Inventory quantity<input
@@ -358,7 +546,7 @@
                   placeholder="0"
                   required /></label
               ><label class="form-field" for="productPriceInput"
-                >Price (PHP)<input
+                ><span id="productPriceLabel">Price (PHP)</span><input
                   id="productPriceInput"
                   name="price"
                   type="number"
@@ -431,10 +619,36 @@
         <div class="defect-option-box">
           <label class="defect-check-label" for="deductStockDefectCheck">
             <input type="checkbox" id="deductStockDefectCheck" />
-            <span>Defective / Broken product</span>
+            <span>Defective / Damaged product action</span>
           </label>
           <div class="defect-description-wrap" id="deductStockDefectDescriptionWrap" hidden>
-            <label class="form-field" for="deductStockDefectDescription">Defect description
+            <div class="form-pair">
+              <label class="form-field" for="deductStockDamageType">Damage type
+                <select id="deductStockDamageType">
+                  <option value="">Choose damage type</option>
+                  <option value="Broken">Broken</option>
+                  <option value="Expired">Expired</option>
+                  <option value="Defective">Defective</option>
+                  <option value="Scratched">Scratched</option>
+                  <option value="Missing parts">Missing parts</option>
+                  <option value="Packaging damage">Packaging damage</option>
+                  <option value="Water damage">Water damage</option>
+                </select>
+              </label>
+              <label class="form-field" for="deductStockActionSelect">Action
+                <select id="deductStockActionSelect">
+                  <option value="Dispose">Dispose</option>
+                  <option value="Set Aside">Set Aside</option>
+                  <option value="Return">Return</option>
+                  <option value="Repair">Repair</option>
+                  <option value="Discount">Discount</option>
+                  <option value="Repackage">Repackage</option>
+                  <option value="Inspect">Inspect</option>
+                </select>
+              </label>
+            </div>
+            <p class="defect-recommended-pill" id="deductStockRecommendedBadge" hidden></p>
+            <label class="form-field" for="deductStockDefectDescription">Notes (optional)
               <textarea id="deductStockDefectDescription" rows="2" maxlength="200" placeholder="Describe the defect or damage..."></textarea>
             </label>
           </div>
@@ -474,7 +688,7 @@
             <input type="checkbox" id="exportOptNearExpiry" value="nearExpiry" checked />
             <span class="export-option-copy">
               <strong>Near Expiry Products</strong>
-              <small>Expiring within the next 30 days</small>
+              <small>Expiring within the next 14 days</small>
             </span>
             <span class="export-option-count is-warning" id="exportCountNearExpiry">0</span>
           </label>

@@ -1,5 +1,5 @@
 {
-  "name": "townmart-cloudflare-api",
+  "name": "townmart-tism-api",
   "private": true,
   "type": "module",
   "scripts": {

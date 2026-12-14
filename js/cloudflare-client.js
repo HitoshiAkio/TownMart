@@ -1,14 +1,15 @@
-const API_BASE = "https://townmart-api.townmart-cloudflare-api.workers.dev";
+const API_BASE = "https://townmart-api.townmart-tism-api.workers.dev";
 const TOKEN_KEY = "townMartD1Session";
 let token = "";
 
 const userFrom = (user) => user ? { ...user, uid: user.uid || user.id } : null;
 const businessFrom = (business) => ({
   ...business,
+  businessType: business.businessType || business.preferences?.businessType || "Store",
   categories: (business.categories || []).map((entry) => typeof entry === "string"
     ? { id: entry, businessId: business.id, name: entry }
     : entry),
-  items: business.items || [], sales: business.sales || [],
+  items: business.items || [], menuProducts: business.menuProducts || [], sales: business.sales || [],
   stockMovements: business.stockMovements || [], history: business.history || [],
   requests: business.requests || [],
   preferences: business.preferences || { compactCards: false, lowStockThreshold: 5 },
@@ -138,9 +139,24 @@ window.deleteAuthAccount = async function (uid, password) {
   return api("/api/users/" + encodeURIComponent(uid), "DELETE", { password });
 };
 
+let switchingBusinessPromise = null;
+let switchingBusinessTarget = "";
 async function useBusiness(businessId) {
   if (!businessId) return;
-  await api("/api/session/business", "POST", { businessId });
+  if (String(authFacade.activeBusinessId || "") === String(businessId)) return;
+  if (switchingBusinessPromise && switchingBusinessTarget === String(businessId)) {
+    return switchingBusinessPromise;
+  }
+  switchingBusinessTarget = String(businessId);
+  switchingBusinessPromise = api("/api/session/business", "POST", { businessId })
+    .then(() => {
+      authFacade.activeBusinessId = String(businessId);
+    })
+    .finally(() => {
+      switchingBusinessPromise = null;
+      switchingBusinessTarget = "";
+    });
+  return switchingBusinessPromise;
 }
 window.loadBusinessesFromFirestore = async function (businessIds = []) {
   const result = await api("/api/businesses");
@@ -152,7 +168,7 @@ window.listBusinessesFromFirestore = async function () {
 };
 window.saveBusinessToFirestore = async function (business) {
   if (business.id) {
-    try { await api("/api/businesses/" + encodeURIComponent(business.id)); await api("/api/businesses/" + encodeURIComponent(business.id), "PATCH", { name: business.name, accent: business.accent || "", photo: business.photo || "" }); }
+    try { await api("/api/businesses/" + encodeURIComponent(business.id)); await api("/api/businesses/" + encodeURIComponent(business.id), "PATCH", { name: business.name, accent: business.accent || "", photo: business.photo || "", businessType: business.businessType || business.preferences?.businessType || "Store" }); }
     catch (error) { if (error.status !== 404) throw error; await api("/api/businesses", "POST", business); }
   } else await api("/api/businesses", "POST", business);
   return true;
@@ -184,24 +200,50 @@ window.loadProductsFromFirestore = async function (businessId) {
   const result = await api("/api/products");
   return result.products || [];
 };
-window.subscribeProductsFromFirestore = function (businessId, onUpdate, onError) {
+function createPoller(intervalMs, fetcher, onUpdate, onError) {
   let stopped = false;
-  const refresh = () => window.loadProductsFromFirestore(businessId).then(onUpdate).catch((error) => onError?.(error));
-  refresh(); const timer = setInterval(refresh, 12000);
-  return () => { stopped = true; clearInterval(timer); void stopped; };
+  let inFlight = false;
+  let lastSig = null;
+  const run = async (force = false) => {
+    if (stopped || inFlight) return;
+    if (!force && typeof document !== "undefined" && document.hidden) return;
+    inFlight = true;
+    try {
+      const data = await fetcher();
+      if (stopped) return;
+      let sig = "";
+      try { sig = JSON.stringify(data); } catch { sig = String(Date.now()); }
+      if (sig !== lastSig) {
+        lastSig = sig;
+        onUpdate(data);
+      }
+    } catch (error) {
+      if (!stopped) onError?.(error);
+    } finally {
+      inFlight = false;
+    }
+  };
+  run(true);
+  const timer = setInterval(() => run(false), intervalMs);
+  const onVis = () => { if (!document.hidden) run(false); };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVis);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVis);
+  };
+}
+window.subscribeProductsFromFirestore = function (businessId, onUpdate, onError) {
+  return createPoller(20000, () => window.loadProductsFromFirestore(businessId), onUpdate, onError);
 };
 window.subscribeSalesFromFirestore = function (businessId, onUpdate, onError) {
-  let timer;
-  const refresh = async () => { try { await useBusiness(businessId); onUpdate((await api("/api/sales")).sales || []); } catch (error) { onError?.(error); } };
-  refresh(); timer = setInterval(refresh, 15000); return () => clearInterval(timer);
+  return createPoller(25000, async () => { await useBusiness(businessId); return (await api("/api/sales")).sales || []; }, onUpdate, onError);
 };
 window.subscribeHistoryFromFirestore = function (businessId, onUpdate, onError) {
-  const refresh = async () => { try { await useBusiness(businessId); onUpdate((await api("/api/history")).entries || []); } catch (error) { onError?.(error); } };
-  refresh(); const timer = setInterval(refresh, 15000); return () => clearInterval(timer);
+  return createPoller(25000, async () => { await useBusiness(businessId); return (await api("/api/history")).entries || []; }, onUpdate, onError);
 };
 window.subscribeRequestsFromFirestore = function (businessId, onUpdate, onError) {
-  const refresh = async () => { try { await useBusiness(businessId); onUpdate((await api("/api/requests")).requests || []); } catch (error) { onError?.(error); } };
-  refresh(); const timer = setInterval(refresh, 15000); return () => clearInterval(timer);
+  return createPoller(25000, async () => { await useBusiness(businessId); return (await api("/api/requests")).requests || []; }, onUpdate, onError);
 };
 window.createProductInFirestore = async function (businessId, product) {
   await useBusiness(businessId);
@@ -232,6 +274,21 @@ window.changeProductStockInFirestore = async function (_businessId, productId, d
   }
   if (details.reason) {
     payload.reason = String(details.reason).trim().slice(0, 160);
+  }
+  if (details.unitType) {
+    payload.unitType = String(details.unitType).trim();
+  }
+  if (details.defectType) {
+    payload.defectType = String(details.defectType).trim().slice(0, 60);
+  }
+  if (details.defectAction) {
+    payload.defectAction = String(details.defectAction).trim().slice(0, 40);
+  }
+  if (details.defectRecommendedAction) {
+    payload.defectRecommendedAction = String(details.defectRecommendedAction).trim().slice(0, 80);
+  }
+  if (details.defectDescription) {
+    payload.defectDescription = String(details.defectDescription).trim().slice(0, 200);
   }
   const result = await api("/api/products/" + encodeURIComponent(productId) + "/stock-movements", "POST", payload);
   return result.product;
@@ -264,11 +321,36 @@ window.moveCatalogStockToInventoryInFirestore = async function (_businessId, pro
 window.moveInventoryStockToProductsInFirestore = async function (_businessId, productId, quantity) {
   return (await api("/api/products/" + encodeURIComponent(productId) + "/catalog-movements", "POST", { quantity, direction: "TO_PRODUCTS" })).product;
 };
+window.loadMenuProductsFromD1 = async function (businessId) {
+  const result = await api("/api/businesses/" + encodeURIComponent(businessId) + "/menu-products");
+  return result.menuProducts || [];
+};
+window.saveMenuProductToD1 = async function (businessId, menuProduct, isEdit = false) {
+  const base = "/api/businesses/" + encodeURIComponent(businessId) + "/menu-products";
+  const result = isEdit && menuProduct.id
+    ? await api(base + "/" + encodeURIComponent(menuProduct.id), "PATCH", menuProduct)
+    : await api(base, "POST", menuProduct);
+  return result.menuProduct;
+};
+window.deleteMenuProductFromD1 = async function (businessId, menuProductId) {
+  await api("/api/businesses/" + encodeURIComponent(businessId) + "/menu-products/" + encodeURIComponent(menuProductId), "DELETE");
+  return true;
+};
 window.commitSaleToFirestore = async function (businessId, cartLines, saleBase) {
   const result = await api("/api/businesses/" + encodeURIComponent(businessId) + "/sales", "POST", {
-    id: saleBase.id, items: cartLines.map((line) => ({ itemId: line.id, qty: line.quantity })),
+    id: saleBase.id,
+    items: cartLines.map((line) => ({
+      itemId: line.id,
+      qty: line.quantity,
+      ...(line.sellUnit ? { sellUnit: line.sellUnit } : {}),
+      ...(line.isMenuProduct ? { isMenuProduct: true, menuProductId: line.menuProductId || line.id, sizeId: line.sizeId || "" } : {}),
+    })),
   });
   return { sale: result.sale, products: [] };
+};
+window.saveBusinessPreferencesToFirestore = async function (businessId, prefs) {
+  const result = await api("/api/businesses/" + encodeURIComponent(businessId) + "/preferences", "PATCH", prefs);
+  return result.preferences;
 };
 window.saveRequestToFirestore = async function (businessId, request) {
   const result = await api("/api/businesses/" + encodeURIComponent(businessId) + "/requests", "POST", request);

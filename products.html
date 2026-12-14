@@ -10,10 +10,10 @@
     <link rel="icon" href="assets/townmart-favicon.png?v=townmart-logo-20261209" type="image/png" />
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | On Display</title>
-    <link rel="stylesheet" href="styles.css?v=instant-nav-20261210" />
+    <link rel="stylesheet" href="styles.css?v=mobile-modals-20261211" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=townmart-mobile-20261209"></script>
-    <script src="js/app.js?v=instant-nav-20261210" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=perf-20261211"></script>
+    <script src="js/app.js?v=cafe-deduct-20261211" defer></script>
   </head>
   <body class="app-body" data-page="products">
     <div class="app-frame">
@@ -34,13 +34,16 @@
         </nav>
         <div class="app-context-controls" id="workspaceSwitcherSlot"></div>
       </header>
-      <script src="js/header-sync.js?v=panel-staff-fix-20261210"></script>
+      <script src="js/header-sync.js?v=menu-biz-20261211"></script>
       <main class="product-page-content">
         <section class="product-overview card-surface">
           <div class="product-overview-heading">
             <div>
-              <p class="eyebrow">STORE DISPLAY</p>
-              <h1>On Display <span class="count-badge" id="onDisplayCountBadge">0</span></h1>
+              <p class="eyebrow" id="productsPageEyebrow">STORE DISPLAY</p>
+              <h1 id="productsPageHeading">On Display <span class="count-badge" id="onDisplayCountBadge">0</span></h1>
+            </div>
+            <div class="product-overview-actions">
+              <button class="button button-primary" id="addMenuProductButton" type="button" hidden>+ Add Product</button>
             </div>
           </div>
           <div class="category-shortcuts" id="productCategoryShortcuts" role="group" aria-label="Product category shortcuts"></div>
@@ -123,11 +126,52 @@
                 <span>Broken / Defective product</span>
               </label>
               <div class="defect-description-wrap" id="productDefectDescriptionWrap" hidden>
+                <label class="form-field" for="productDefectTypeSelect"
+                  >Damage type<select id="productDefectTypeSelect" name="defectType">
+                    <option value="">Choose damage type</option>
+                    <option value="Broken">Broken</option>
+                    <option value="Expired">Expired</option>
+                    <option value="Defective">Defective</option>
+                    <option value="Scratched">Scratched</option>
+                    <option value="Missing parts">Missing parts</option>
+                    <option value="Packaging damage">Packaging damage</option>
+                    <option value="Water damage">Water damage</option>
+                  </select></label
+                >
+                <p class="defect-recommended-pill" id="productDefectRecommendedBadge" hidden></p>
+                <label class="form-field" for="productDefectActionSelect"
+                  >Action<select id="productDefectActionSelect" name="defectAction">
+                    <option value="Set Aside">Set Aside</option>
+                    <option value="Dispose">Dispose</option>
+                    <option value="Return">Return</option>
+                    <option value="Repair">Repair</option>
+                    <option value="Discount">Discount</option>
+                    <option value="Repackage">Repackage</option>
+                    <option value="Inspect">Inspect</option>
+                  </select></label
+                >
+                <div class="defect-qty-grid" id="productDefectQtyRow">
+                  <label class="form-field" for="productDefectUnitSelect" id="productDefectUnitWrap" hidden
+                    >Deduct by<select id="productDefectUnitSelect" name="defectUnitType">
+                      <option value="stock">Stock</option>
+                    </select></label
+                  >
+                  <label class="form-field" for="productDefectQuantityInput"
+                    ><span id="productDefectQtyLabel">Affected stock</span><input
+                      id="productDefectQuantityInput"
+                      name="defectQuantity"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value="0"
+                      placeholder="0"
+                  /></label>
+                </div>
                 <label class="form-field" for="productDefectDescription"
-                  >Defect description<textarea
+                  >Notes (optional)<textarea
                     id="productDefectDescription"
                     name="defectDescription"
-                    rows="3"
+                    rows="2"
                     maxlength="200"
                     placeholder="Describe the defect or damage..."
                   ></textarea></label
@@ -141,14 +185,17 @@
                 id="productNameInput"
                 name="name"
                 type="text"
-                list="productItemSuggestions"
+                autocomplete="off"
                 placeholder="e.g. Fresh Milk"
                 required
-                maxlength="70" /><datalist id="productItemSuggestions"></datalist></label
+                maxlength="70" /></label
             >
-            <div class="item-suggestion-chips" id="productSuggestionChips" hidden></div>
-            <label class="form-field" for="productCategoryInput"
-              >Product category<select
+            <div class="form-field category-field-group">
+              <div class="category-label-row">
+                <label for="productCategoryInput">Product category</label>
+                <button class="button button-soft button-xs inline-add-cat-btn" id="toggleInlineCategoryBtn" type="button">+ New category</button>
+              </div>
+              <select
                 id="productCategoryInput"
                 name="category"
                 required
@@ -157,6 +204,7 @@
                 <option>Dairy and Eggs</option>
                 <option>Pasta</option>
                 <option>Beverages</option>
+                <option>Coffee &amp; Powders</option>
                 <option>Condiments &amp; Sauces</option>
                 <option>Cooking Essentials</option>
                 <option>Cleaning Supplies</option>
@@ -164,8 +212,12 @@
                 <option>Baking Supplies</option>
                 <option>Health and Wellness</option>
                 <option>Other</option>
-              </select></label
-            ><label class="form-field" for="productSubCategoryInput" id="productSubCategoryField"
+              </select>
+              <div class="inline-add-category-wrap" id="inlineAddCategoryWrap" hidden>
+                <input id="inlineNewCategoryInput" type="text" maxlength="40" placeholder="Enter new category name..." autocomplete="off" />
+                <button class="button button-primary button-xs" id="saveInlineCategoryBtn" type="button">Add</button>
+              </div>
+            </div><label class="form-field" for="productSubCategoryInput" id="productSubCategoryField"
               >Sub-category (optional)<select
                 id="productSubCategoryInput"
                 name="subCategory"
@@ -173,6 +225,79 @@
                 <option value="">Choose sub-category</option>
               </select></label
             >
+            <div class="special-stock-box" id="productEggOptionsWrap" hidden>
+              <label class="special-check-label" for="productIsEggCheck">
+                <input type="checkbox" id="productIsEggCheck" name="isEggProduct" />
+                <span>Egg product (track trays &amp; individual eggs)</span>
+              </label>
+              <div class="special-stock-fields" id="productEggDetailsWrap" hidden>
+                <div class="form-pair">
+                  <label class="form-field" for="productEggsPerTrayInput"
+                    >Eggs per tray<input
+                      id="productEggsPerTrayInput"
+                      name="eggsPerTray"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      step="1"
+                      value="30"
+                  /></label>
+                  <label class="form-field" for="productEggPriceInput"
+                    >Price per egg (PHP)<input
+                      id="productEggPriceInput"
+                      name="eggPrice"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Auto from tray"
+                  /></label>
+                </div>
+                <div class="special-stock-summary">
+                  <small>Calculated total</small>
+                  <strong id="productTotalEggsPreview">0 eggs</strong>
+                </div>
+              </div>
+            </div>
+            <div class="special-stock-box" id="productPowderOptionsWrap" hidden>
+              <p class="special-box-title">Measurement Scale (Coffee / Powder)</p>
+              <div class="form-pair">
+                <label class="form-field" for="productMeasurementUnitInput"
+                  >Scale unit<select id="productMeasurementUnitInput" name="measurementUnit">
+                    <option value="g">Grams (g)</option>
+                    <option value="oz">Ounces (oz)</option>
+                    <option value="kg">Kilograms (kg)</option>
+                    <option value="ml">Milliliters (ml)</option>
+                    <option value="L">Liters (L)</option>
+                    <option value="cup">Cup (cup)</option>
+                    <option value="tbsp">Tablespoon (tbsp)</option>
+                    <option value="tsp">Teaspoon (tsp)</option>
+                    <option value="shot">Shot (shot)</option>
+                    <option value="pump">Pump (pump)</option>
+                  </select></label
+                >
+                <label class="form-field" for="productUnitAmountInput"
+                  >Amount per stock<input
+                    id="productUnitAmountInput"
+                    name="unitAmount"
+                    type="number"
+                    min="0.01"
+                    max="100000"
+                    step="any"
+                    placeholder="e.g. 20"
+                /></label>
+              </div>
+              <label class="form-field" for="productCheckoutDeductionInput"
+                >Deduction per checkout (optional — uses Settings default if blank)<input
+                  id="productCheckoutDeductionInput"
+                  name="checkoutDeduction"
+                  type="number"
+                  min="0"
+                  max="100000"
+                  step="any"
+                  placeholder="e.g. 5"
+              /></label>
+              <p class="form-note" id="productPowderPreview"></p>
+            </div>
             <div class="form-pair">
               <label class="form-field" for="productQuantityInput"
                 >Starting Inventory quantity<input
@@ -184,7 +309,7 @@
                   placeholder="0"
                   required /></label
               ><label class="form-field" for="productPriceInput"
-                >Price (PHP)<input
+                ><span id="productPriceLabel">Price (PHP)</span><input
                   id="productPriceInput"
                   name="price"
                   type="number"
@@ -293,6 +418,168 @@
         </div>
       </form>
     </dialog>
+    <dialog class="app-dialog menu-product-dialog" id="menuProductDialog" aria-labelledby="menuProductDialogHeading">
+      <form class="dialog-form" id="menuProductForm">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow" id="menuProductDialogEyebrow">MENU &amp; PRODUCTS</p>
+            <h2 id="menuProductDialogHeading">Add Product</h2>
+          </div>
+          <button class="dialog-close" id="closeMenuProductDialogButton" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="product-form-layout menu-product-form-layout">
+          <div class="photo-column">
+            <label class="photo-drop" for="menuProductPhotoInput">
+              <img id="menuProductPhotoPreview" alt="Product photo preview" hidden />
+              <span class="photo-plus" aria-hidden="true">+</span>
+              <span id="menuProductPhotoHint">Add product image</span>
+            </label>
+            <input class="visually-hidden" id="menuProductPhotoInput" type="file" accept="image/*" capture="environment" />
+            <button class="button button-soft reset-photo" id="resetMenuProductPhotoButton" type="button">↻ Reset photo</button>
+          </div>
+          <div class="form-fields">
+            <label class="form-field" for="menuProductNameInput">Product Name *
+              <input id="menuProductNameInput" name="name" type="text" maxlength="80" placeholder="e.g. Iced Spanish Latte" autocomplete="off" required />
+            </label>
+            <div class="category-field-group">
+              <div class="category-label-row">
+                <label class="form-field-label" for="menuProductCategorySelect">Product Category *</label>
+                <button class="button button-soft button-xs" id="toggleMenuCategoryAddBtn" type="button">+ New category</button>
+              </div>
+              <label class="form-field menu-category-select-wrap" for="menuProductCategorySelect">
+                <select id="menuProductCategorySelect" name="category" required>
+                  <option value="">Select category</option>
+                </select>
+              </label>
+              <div class="inline-category-box menu-inline-category-box" id="menuCategoryAddBox" hidden>
+                <div class="inline-add-category-wrap">
+                  <input id="menuNewCategoryInput" type="text" maxlength="40" placeholder="e.g. Frappe, Pastries" autocomplete="off" />
+                  <button class="button button-primary button-xs" id="saveMenuCategoryBtn" type="button">Add</button>
+                  <button class="button button-soft button-xs" id="cancelMenuCategoryBtn" type="button">Cancel</button>
+                </div>
+                <label class="menu-category-ing-check" for="menuNewCategoryNeedsIngredients">
+                  <input id="menuNewCategoryNeedsIngredients" type="checkbox" checked />
+                  <span>Requires ingredients / recipe (uncheck for ready-to-sell items like Soft Drinks)</span>
+                </label>
+                <p class="form-message" id="menuNewCategoryMsg" role="status"></p>
+              </div>
+            </div>
+
+            <div class="menu-direct-item-box" id="menuCoffeeOptionsSection" hidden>
+              <div class="menu-section-header">
+                <div>
+                  <h3>Coffee Details</h3>
+                  <p class="field-hint">Specify serving style and whether this drink is coffee-based or non-coffee (caffeine-free).</p>
+                </div>
+              </div>
+              <div class="two-col-fields">
+                <label class="form-field" for="menuCoffeeServingSelect">Serving Style
+                  <select id="menuCoffeeServingSelect">
+                    <option value="Iced">Iced</option>
+                    <option value="Hot">Hot</option>
+                    <option value="Iced / Hot">Both (Iced / Hot)</option>
+                  </select>
+                </label>
+                <label class="form-field" for="menuCoffeeBaseSelect">Drink Base
+                  <select id="menuCoffeeBaseSelect">
+                    <option value="Coffee-Based">Coffee-Based (Caffeinated)</option>
+                    <option value="Non-Coffee">Non-Coffee (Caffeine-Free)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="menu-direct-item-box" id="menuDirectItemSection" hidden>
+              <div class="menu-section-header">
+                <div>
+                  <h3>Direct Inventory Item</h3>
+                  <p class="field-hint">This category takes directly from Inventory stock on checkout (no recipe needed).</p>
+                </div>
+              </div>
+              <label class="form-field" for="menuLinkedItemSelect">Choose Inventory Item *
+                <select id="menuLinkedItemSelect">
+                  <option value="">Select an item from Inventory</option>
+                </select>
+              </label>
+              <div class="two-col-fields">
+                <label class="form-field" for="menuDirectPriceInput">Product Price (PHP) *
+                  <input id="menuDirectPriceInput" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" />
+                </label>
+                <label class="form-field" for="menuDirectQtyInput">Stock deducted per checkout
+                  <input id="menuDirectQtyInput" type="number" min="1" step="1" value="1" />
+                </label>
+              </div>
+            </div>
+
+            <div class="menu-recipe-section" id="menuRecipeSection" hidden>
+              <div class="menu-section-header">
+                <div>
+                  <h3>Sizes, Pricing &amp; Ingredients</h3>
+                  <p class="field-hint">Set the size, price, and ingredients. Click &ldquo;+ Add Size&rdquo; if this product has multiple sizes.</p>
+                </div>
+                <button class="button button-soft button-xs" id="addMenuSizeBtn" type="button">+ Add Size</button>
+              </div>
+              <div class="menu-sizes-list" id="menuSizesContainer"></div>
+              <details class="menu-conversion-rules">
+                <summary>Measurement Conversion Rules (Auto-Calculated on Checkout)</summary>
+                <div class="menu-conversion-rules-grid">
+                  <span><strong>1 tbsp</strong> = 15 g (dry) / 15 ml (liquid)</span>
+                  <span><strong>1 tsp</strong> = 5 g (dry) / 5 ml (liquid)</span>
+                  <span><strong>1 cup</strong> = 120 g (dry) / 240 ml (liquid)</span>
+                  <span><strong>1 shot</strong> = 18 g (coffee) / 30 ml (espresso)</span>
+                  <span><strong>1 pump</strong> = 10 ml (syrup)</span>
+                  <span><strong>1 oz</strong> = 28.35 g / 29.57 ml</span>
+                </div>
+              </details>
+            </div>
+
+            <p class="form-message" id="menuProductFormError" role="alert" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button class="button button-cancel" id="cancelMenuProductButton" type="button">Cancel</button>
+          <button class="button button-primary" id="saveMenuProductButton" type="submit">Save Product</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog menu-review-dialog" id="menuProductReviewDialog" aria-labelledby="menuProductReviewHeading">
+      <div class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">CONFIRM PRODUCT</p>
+            <h2 id="menuProductReviewHeading">Review Product Details</h2>
+          </div>
+          <button class="dialog-close" id="closeMenuReviewButton" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="owner-hint">Please review everything below before saving this product to your menu.</p>
+        <div class="menu-review-body" id="menuProductReviewBody"></div>
+        <p class="form-message" id="menuProductReviewError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="button button-soft" id="backToEditMenuProductButton" type="button">Back to Edit</button>
+          <button class="button button-primary" id="confirmSaveMenuProductButton" type="button">Confirm &amp; Save</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="app-dialog menu-detail-dialog" id="menuProductDetailDialog" aria-labelledby="menuProductDetailHeading">
+      <div class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow" id="menuProductDetailCategory">PRODUCT DETAILS</p>
+            <h2 id="menuProductDetailHeading">Product</h2>
+          </div>
+          <button class="dialog-close" id="closeMenuDetailButton" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="menu-detail-body" id="menuProductDetailBody"></div>
+        <div class="dialog-actions" id="menuProductDetailActions">
+          <button class="button button-danger" id="deleteMenuProductButton" type="button" hidden>Delete</button>
+          <button class="button button-soft" id="editMenuProductButton" type="button" hidden>Edit Product</button>
+          <button class="button button-primary" id="closeMenuDetailFooterButton" type="button">Close</button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="toast" id="appToast" role="status" aria-live="polite"></div>
   </body>
 </html>

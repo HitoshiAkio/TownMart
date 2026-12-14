@@ -8,7 +8,7 @@
  * /api/owner/login route.
  */
 window.INVENTORY_OWNER_CONFIG = {
-  apiBaseUrl: "https://townmart-api.townmart-cloudflare-api.workers.dev",
+  apiBaseUrl: "https://townmart-api.townmart-tism-api.workers.dev",
   accessCode: "",
   unlockMinutes: 30,
 };

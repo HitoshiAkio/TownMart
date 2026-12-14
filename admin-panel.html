@@ -7,10 +7,10 @@
     <link rel="icon" href="assets/townmart-favicon.png?v=townmart-logo-20261209" type="image/png" />
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Owner Panel</title>
-    <link rel="stylesheet" href="styles.css?v=staff-cards-20261210" />
+    <link rel="stylesheet" href="styles.css?v=mobile-modals-20261211" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=owner-pw-guard-20261210"></script>
-    <script src="js/app.js?v=owner-pw-guard-20261210" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=perf-20261211"></script>
+    <script src="js/app.js?v=perf-20261211" defer></script>
   </head>
   <body class="app-body panel-body" data-page="panel">
     <div class="admin-shell">
@@ -88,7 +88,7 @@
           <nav class="main-nav" aria-label="Main navigation">
             <a class="nav-pill" href="dashboard.html">Dashboard</a>
             <a class="nav-pill active" href="admin-panel.html" aria-current="page">Owner Panel</a>
-            <a class="nav-pill" id="teamPanelLink" href="owner.html" hidden>Admin Panel</a>
+            <a class="nav-pill" id="teamPanelLink" href="zedsleepcreate.html" hidden>Admin Panel</a>
             <a class="nav-pill" href="checkout.html">Checkouts</a>
             <a class="nav-pill" href="products.html">On Display</a>
           </nav>
@@ -105,7 +105,7 @@
           </div>
           <div class="app-context-controls" id="workspaceSwitcherSlot"></div>
         </header>
-        <script src="js/header-sync.js?v=nav-theme-20261210"></script>
+        <script src="js/header-sync.js?v=menu-biz-20261211"></script>
         <section class="admin-view" id="businessesView" data-panel-view hidden>
           <div class="admin-page-heading">
             <div>
@@ -266,6 +266,7 @@
                     <option>Dairy and Eggs</option>
                     <option>Pasta</option>
                     <option>Beverages</option>
+                    <option>Coffee &amp; Powders</option>
                     <option>Condiments &amp; Sauces</option>
                     <option>Cooking Essentials</option>
                     <option>Cleaning Supplies</option>
@@ -483,6 +484,39 @@
                 value="5"
                 aria-label="Low stock reminder level"
             /></label>
+            <div class="preference-row powder-preference-row">
+              <span>
+                <strong>Coffee / Powder checkout serving</strong>
+                <small>Default amount deducted from an open powdered stock per checkout (when 0 is reached, 1 full stock is deducted).</small>
+              </span>
+              <div class="powder-pref-inputs">
+                <input
+                  id="powderCheckoutAmountInput"
+                  type="number"
+                  min="0.01"
+                  max="100000"
+                  step="any"
+                  value="5"
+                  aria-label="Default powder checkout amount"
+                />
+                <select id="powderCheckoutUnitInput" aria-label="Default powder checkout unit">
+                  <option value="g">g</option>
+                  <option value="oz">oz</option>
+                  <option value="kg">kg</option>
+                  <option value="ml">ml</option>
+                  <option value="L">L</option>
+                  <option value="cup">cup</option>
+                  <option value="tbsp">tbsp</option>
+                  <option value="tsp">tsp</option>
+                  <option value="shot">shot</option>
+                  <option value="pump">pump</option>
+                </select>
+              </div>
+            </div>
+            <div class="powder-serving-overrides" id="powderServingOverridesWrap" hidden>
+              <p class="powder-overrides-heading"><strong>Per-product powder serving overrides</strong><small>Customize how much each powdered product deducts per checkout.</small></p>
+              <div class="powder-serving-list" id="powderServingList"></div>
+            </div>
           </section>
           <section class="settings-card" aria-labelledby="dataSettingsHeading">
             <div class="settings-card-heading">
@@ -690,6 +724,14 @@
             maxlength="40"
             required
         /></label>
+        <label class="form-field" for="businessTypeInput"
+          >Business type<select id="businessTypeInput" name="businessType">
+            <option value="Store">Store (Retail / Grocery)</option>
+            <option value="Coffee Shop">Coffee Shop (Menu &amp; Recipes)</option>
+            <option value="Foods">Foods (Restaurant / Food Shop)</option>
+          </select>
+          <small class="field-hint">Store uses On Display stock; Coffee Shop and Foods use Products with ingredient recipes and cup/portion sizes.</small>
+        </label>
         <div class="business-profile-editor">
           <img id="businessPhotoPreview" alt="Business profile preview" hidden />
           <span id="businessPhotoPlaceholder" aria-hidden="true">🏬</span>
