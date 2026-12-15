@@ -5548,11 +5548,21 @@
 
   function sortDashboardProducts(list, savedThreshold) {
     const fallbackThreshold = Number.isFinite(Number(savedThreshold)) ? Number(savedThreshold) : 5;
+    const preferLowQtyFirst = isMenuBusiness();
     const scored = list.map(function (item) {
       const qty = Math.max(0, Number(item.quantity || 0));
       const isOut = qty < 1;
       const limit = Number(item.lowStockThreshold ?? fallbackThreshold);
       const isLow = !isOut && qty <= limit;
+      let fillRatio = 1;
+      if (!isOut && item.isPowderProduct && Number(item.unitAmount || 0) > 0) {
+        const p = getPowderStats(item, false);
+        fillRatio = p.unitAmount > 0 ? p.openRemaining / p.unitAmount : 1;
+      } else if (!isOut && item.isEggProduct) {
+        const e = getEggCounts(item);
+        const maxEggs = qty * e.perTray;
+        fillRatio = maxEggs > 0 ? e.totalEggs / maxEggs : 1;
+      }
       let minExpiryDays = Infinity;
       if (!isOut) {
         const batches = currentStockBatches(item);
@@ -5577,6 +5587,7 @@
         item: item,
         tier: tier,
         qty: qty,
+        fillRatio: fillRatio,
         minExpiryDays: minExpiryDays,
         name: String(item.name || ""),
       };
@@ -5586,6 +5597,7 @@
       if (a.tier === 0 || a.tier === 1 || a.tier === 3 || a.tier === 5) {
         if (a.minExpiryDays !== b.minExpiryDays) return a.minExpiryDays - b.minExpiryDays;
         if (a.qty !== b.qty) return a.qty - b.qty;
+        if (a.fillRatio !== b.fillRatio) return a.fillRatio - b.fillRatio;
         return a.name.localeCompare(b.name);
       }
       if (a.tier === 2) {
@@ -5593,6 +5605,12 @@
       }
       if (a.tier === 4) {
         if (a.qty !== b.qty) return a.qty - b.qty;
+        if (a.fillRatio !== b.fillRatio) return a.fillRatio - b.fillRatio;
+        return a.name.localeCompare(b.name);
+      }
+      if (preferLowQtyFirst) {
+        if (a.qty !== b.qty) return a.qty - b.qty;
+        if (a.fillRatio !== b.fillRatio) return a.fillRatio - b.fillRatio;
         return a.name.localeCompare(b.name);
       }
       if (b.qty !== a.qty) return b.qty - a.qty;
@@ -8366,6 +8384,8 @@
       }
       const countBadge = document.getElementById("onDisplayCountBadge");
       if (search) search.placeholder = "Search products";
+      const outStatusOption = status?.querySelector('option[value="out"]');
+      if (outStatusOption) outStatusOption.textContent = "Needs Restock";
       const canManage = can(getCurrentUser()?.role, "product.edit") || can(getCurrentUser()?.role, "product.add") || ["Admin", "Owner", "Manager"].includes(getCurrentUser()?.role);
       if (addBtn) addBtn.hidden = !canManage;
 
@@ -8526,7 +8546,7 @@
           }
           if (chosen.isEggProduct) {
             const e = getEggCounts(chosen);
-            const eggsReq = selUnit === "trays" ? Math.ceil(reqQty) * e.eggsPerTray : Math.ceil(reqQty);
+            const eggsReq = selUnit === "trays" ? Math.ceil(reqQty) * e.perTray : Math.ceil(reqQty);
             const availServings = eggsReq > 0 ? Math.floor(e.totalEggs / eggsReq) : 0;
             calcHint.textContent = "Deducts " + eggsReq + (eggsReq === 1 ? " egg" : " eggs") + " per serving (" + availServings + " available)";
             calcHint.hidden = false;
@@ -8864,6 +8884,7 @@
             }
             const ingRows = Array.from(card.querySelectorAll(".menu-ingredient-row"));
             const ings = [];
+            const seenIngIds = new Set();
             for (let j = 0; j < ingRows.length; j++) {
               const r = ingRows[j];
               const itemId = String(r.querySelector(".menu-ing-item-select")?.value || "");
@@ -8875,6 +8896,11 @@
                 return;
               }
               const itemObj = byId.get(itemId);
+              if (seenIngIds.has(itemId)) {
+                formError.textContent = '"' + (itemObj ? itemObj.name : "This ingredient") + '" is listed more than once in "' + sName + '". Combine its quantity into one row.';
+                return;
+              }
+              seenIngIds.add(itemId);
               ings.push({
                 itemId: itemId,
                 itemName: itemObj ? itemObj.name : "Item",
@@ -9019,11 +9045,12 @@
         }
         const statusWrap = document.createElement("div");
         statusWrap.className = "menu-detail-status-wrap";
+        const isDetailLow = avail.available && avail.maxServings <= 3;
         const badge = document.createElement("span");
-        badge.className = "status-badge " + (avail.available ? "status-active" : "status-out");
-        badge.textContent = avail.available
-          ? ("Available · " + avail.maxServings + (avail.maxServings === 1 ? " serving available" : " servings available"))
-          : "Needs Restock";
+        badge.className = "report-status" + (!avail.available ? " out" : isDetailLow ? " low" : "");
+        badge.textContent = !avail.available
+          ? "Needs Restock"
+          : (isDetailLow ? "Low stock · " : "Available · ") + avail.maxServings + (avail.maxServings === 1 ? " serving available" : " servings available");
         statusWrap.appendChild(badge);
         if (!avail.available && avail.lackingIngredients.length) {
           const lack = document.createElement("p");
@@ -9195,7 +9222,7 @@
           const avail = entry.avail;
           const isOut = !avail.available;
           const isLow = avail.available && avail.maxServings <= 3;
-          if (q && !(mp.name + " " + mp.category).toLowerCase().includes(q)) return false;
+          if (q && !(mp.name + " " + (mp.category || "") + " " + (mp.coffeeServing || "") + " " + (mp.coffeeBase || "") + " " + (mp.linkedItemName || "")).toLowerCase().includes(q)) return false;
           if (selectedCategoryFilter && String(mp.category || "").toLowerCase() !== selectedCategoryFilter.toLowerCase()) return false;
           if (statusVal === "out" && !isOut) return false;
           if (statusVal === "low" && !isLow) return false;
@@ -9326,6 +9353,7 @@
       status?.addEventListener("change", function () { currentPage = 1; renderMenuGrid(); });
       window.addEventListener("townmart:inventory-updated", renderMenuGrid);
       window.addEventListener("townmart:products-updated", renderMenuGrid);
+      window.addEventListener("townmart:business-data-updated", renderMenuGrid);
 
       renderMenuGrid();
       if (typeof window.loadMenuProductsFromD1 === "function" && window.auth?.currentUser) {
@@ -10015,7 +10043,7 @@
         const q = String(search?.value || "").trim().toLowerCase();
         const matches = list
           .filter(function (mp) {
-            if (q && !(mp.name + " " + mp.category).toLowerCase().includes(q)) return false;
+            if (q && !(mp.name + " " + (mp.category || "") + " " + (mp.coffeeServing || "") + " " + (mp.coffeeBase || "") + " " + (mp.linkedItemName || "")).toLowerCase().includes(q)) return false;
             if (selectedCategoryFilter && String(mp.category || "").toLowerCase() !== selectedCategoryFilter.toLowerCase()) return false;
             return true;
           })
