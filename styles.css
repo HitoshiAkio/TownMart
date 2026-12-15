@@ -3885,9 +3885,9 @@ body {
   position: relative;
   min-width: 0;
   min-height: 320px;
-  border: 1px solid #dca46e;
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #e77c1f) 38%, var(--line));
   border-radius: 11px;
-  background: #fff8f7;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 4%, #ffffff);
 }
 .top-products-box {
   padding: 17px 12px 12px;
@@ -3902,16 +3902,16 @@ body {
   min-width: 155px;
   padding: 7px 11px;
   border-radius: 9px;
-  background: #d87513;
+  background: var(--brand-accent, #e77c1f);
   color: #fff;
   font-size: 11px;
   font-weight: 700;
-  box-shadow: 0 3px 8px #8c4c1e20;
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--brand-accent, #e77c1f) 24%, transparent);
 }
 .sales-box-ribbon small {
   font-size: 8px;
   font-weight: 400;
-  color: #ffead4;
+  color: rgb(255 255 255 / 86%);
 }
 .sales-table-wrap {
   margin-top: 9px;
@@ -3924,8 +3924,8 @@ body {
 }
 .sales-table th {
   padding: 10px 7px;
-  border-bottom: 1px solid #d7c9c1;
-  color: #b3662c;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand-accent, #e77c1f) 22%, var(--line));
+  color: var(--orange-dark);
   font-size: 9px;
   font-weight: 500;
   text-align: center;
@@ -3933,15 +3933,15 @@ body {
 }
 .sales-table td {
   padding: 10px 7px;
-  border-bottom: 1px solid #eee3df;
-  color: #514943;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
   font-size: 10px;
   text-align: center;
 }
 .sales-empty {
   margin: 0;
   padding: 48px 15px;
-  color: #89817c;
+  color: var(--muted);
   font-size: 10px;
   text-align: center;
 }
@@ -3958,7 +3958,7 @@ body {
 }
 .sales-graph-header h2 {
   margin: 0;
-  color: #4c4038;
+  color: var(--ink);
   font:
     600 15px Georgia,
     serif;
@@ -3968,24 +3968,24 @@ body {
   gap: 4px;
   padding: 3px;
   border-radius: 18px;
-  background: #f3e8dd;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 14%, #ffffff);
 }
 .sales-period-picker button {
   border: 0;
   border-radius: 15px;
   padding: 6px 10px;
   background: transparent;
-  color: #8e643d;
+  color: var(--orange-dark);
   font-size: 9px;
   font-weight: 700;
 }
 .sales-period-picker button.active {
-  background: #d87513;
+  background: var(--brand-accent, #e77c1f);
   color: #fff;
 }
 .sales-period-caption {
   margin: 10px 0 0;
-  color: #857b73;
+  color: var(--muted);
   font-size: 9px;
 }
 .sales-chart {
@@ -3995,11 +3995,11 @@ body {
   gap: 4px;
   margin-top: auto;
   padding: 12px 3px 0;
-  border-bottom: 1px solid #e1d7d0;
+  border-bottom: 1px solid var(--line);
   background: repeating-linear-gradient(
     to bottom,
     transparent 0 45px,
-    #eadfda 46px 47px
+    color-mix(in srgb, var(--brand-accent, #e77c1f) 10%, var(--line)) 46px 47px
   );
   overflow: hidden;
 }
@@ -4017,13 +4017,17 @@ body {
   width: min(21px, 68%);
   min-height: 0;
   border-radius: 4px 4px 0 0;
-  background: linear-gradient(#eda43b, #dc7718);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand-accent, #e77c1f) 60%, white),
+    var(--brand-accent, #e77c1f)
+  );
   transition: height 0.2s ease;
 }
 .sales-chart-column small {
   width: 100%;
   overflow: hidden;
-  color: #81756d;
+  color: var(--muted);
   font-size: 8px;
   text-align: center;
   text-overflow: ellipsis;
@@ -4071,13 +4075,13 @@ body {
 }
 .report-title h1 {
   margin: 0;
-  color: #d87513;
+  color: var(--brand-accent, #e77c1f);
   font-size: 25px;
   font-weight: 500;
 }
 .report-title p {
   margin: 3px 0 0;
-  color: #81786f;
+  color: var(--muted);
   font-size: 11px;
 }
 .report-period-tools {
@@ -4090,11 +4094,14 @@ body {
   height: 25px;
   border: 0;
   border-radius: 50%;
-  background: #dfa51c;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 80%, white);
   color: #fff;
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
+}
+.report-step:hover:not(:disabled) {
+  background: var(--brand-accent, #e77c1f);
 }
 .report-step:disabled {
   opacity: 0.45;
@@ -4105,12 +4112,12 @@ body {
 }
 .report-period-tools .sales-period-picker button {
   min-width: 48px;
-  background: #d87513;
+  background: var(--brand-accent, #e77c1f);
   color: #fff;
 }
 .report-period-tools .sales-period-picker button.active {
-  background: #a95310;
-  box-shadow: 0 0 0 2px #f1c47e;
+  background: var(--orange-dark);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent, #e77c1f) 42%, white);
 }
 .report-refresh {
   min-height: 29px;
@@ -4133,9 +4140,9 @@ body {
   justify-content: center;
   gap: 4px;
   padding: 11px 14px;
-  border: 1px solid #dda675;
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #e77c1f) 38%, var(--line));
   border-radius: 10px;
-  background: #fff8f7;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 4%, #ffffff);
 }
 .report-summary article > strong {
   font-family: Georgia, serif;
@@ -4143,7 +4150,7 @@ body {
   font-weight: 700;
 }
 .report-summary article > small {
-  color: #554e48;
+  color: var(--muted);
   font-size: 9px;
 }
 .report-summary .report-summary-wide {
@@ -4163,15 +4170,15 @@ body {
   font-weight: 600;
 }
 .report-summary-wide > div small {
-  color: #827970;
+  color: var(--muted);
   font-size: 9px;
 }
 .report-summary-wide > span {
   flex: none;
   padding: 5px 9px;
   border-radius: 16px;
-  background: #fff0dd;
-  color: #aa621f;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 14%, #ffffff);
+  color: var(--orange-dark);
   font-size: 9px;
 }
 .sales-report-layout {
@@ -9503,8 +9510,8 @@ body.staff-body {
   color: #9aa7bc;
 }
 :root[data-theme="dark"] .performance-open-chip {
-  background: color-mix(in srgb, var(--brand-accent) 22%, #273041) !important;
-  color: #ffd3a8 !important;
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 22%, #273041) !important;
+  color: color-mix(in srgb, var(--brand-accent, #e77c1f) 60%, white) !important;
 }
 :root[data-theme="dark"] .app-body[data-page="inventory"] .inventory-grid .product-card,
 :root[data-theme="dark"] .checkout-product-card,
@@ -11388,4 +11395,77 @@ html[data-theme="dark"] .product-display-summary {
 html[data-theme="dark"] .product-display-summary.is-zero-display {
   background: rgba(148, 163, 184, 0.16);
   color: #94a3b8;
+}
+
+/* Sales Overview dark mode & dynamic business theme contrast */
+:root[data-theme="dark"] .report-title h1 {
+  color: color-mix(in srgb, var(--brand-accent, #e77c1f) 76%, white);
+}
+:root[data-theme="dark"] .report-title .eyebrow,
+:root[data-theme="dark"] .daily-top-product-header .eyebrow,
+:root[data-theme="dark"] .business-summary-header .eyebrow {
+  color: color-mix(in srgb, var(--brand-accent, #e77c1f) 72%, white);
+}
+:root[data-theme="dark"] .report-title p,
+:root[data-theme="dark"] .sales-period-caption,
+:root[data-theme="dark"] .sales-empty,
+:root[data-theme="dark"] .sales-chart-column small,
+:root[data-theme="dark"] .business-summary-meta,
+:root[data-theme="dark"] .top-selling-filter,
+:root[data-theme="dark"] .executive-brief-range {
+  color: #9aa7bc;
+}
+:root[data-theme="dark"] .sales-graph-header h2,
+:root[data-theme="dark"] .daily-top-product-header h2,
+:root[data-theme="dark"] .business-summary-header h2 {
+  color: #f4f7fb;
+}
+:root[data-theme="dark"] .sales-box-ribbon {
+  background: var(--brand-accent, #e77c1f);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 32%);
+}
+:root[data-theme="dark"] .sales-table th {
+  color: color-mix(in srgb, var(--brand-accent, #e77c1f) 70%, white);
+  border-bottom-color: #364154;
+}
+:root[data-theme="dark"] .sales-table td {
+  color: #e6ecf5;
+  border-bottom-color: #2f3a4e;
+}
+:root[data-theme="dark"] .sales-chart {
+  border-bottom-color: #364154;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 45px,
+    rgb(148 163 184 / 16%) 46px 47px
+  );
+}
+:root[data-theme="dark"] .report-step {
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 78%, #1e2533);
+  color: #ffffff;
+}
+:root[data-theme="dark"] .report-step:hover:not(:disabled) {
+  background: var(--brand-accent, #e77c1f);
+}
+:root[data-theme="dark"] .report-period-tools .sales-period-picker button {
+  background: var(--brand-accent, #e77c1f);
+  color: #ffffff;
+}
+:root[data-theme="dark"] .report-period-tools .sales-period-picker button.active {
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 72%, #0f172a);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent, #e77c1f) 55%, white);
+}
+:root[data-theme="dark"] .daily-top-product-header,
+:root[data-theme="dark"] .business-summary-header {
+  border-bottom-color: #323c4e;
+}
+:root[data-theme="dark"] .daily-share-date {
+  background: color-mix(in srgb, var(--brand-accent, #e77c1f) 22%, #1f2633);
+}
+:root[data-theme="dark"] .daily-share-date strong,
+:root[data-theme="dark"] .daily-share-top-line span {
+  color: color-mix(in srgb, var(--brand-accent, #e77c1f) 68%, white);
+}
+:root[data-theme="dark"] .daily-share-date small {
+  color: #9aa7bc;
 }
