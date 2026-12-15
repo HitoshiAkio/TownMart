@@ -180,11 +180,15 @@
     return String(Math.round(n * 1000) / 1000);
   }
   function getEggCounts(item) {
-    const perTray = Math.max(1, Number(item.eggsPerTray || 30));
-    const trays = Math.max(0, Number(item.quantity || 0));
+    const perTray = Math.max(1, Math.floor(Number(item.eggsPerTray || 30)));
+    const trays = Math.max(0, Math.floor(Number(item.quantity || 0)));
     const displayTrays = checkoutAvailableQuantity(item);
-    const totalEggs = item.totalEggs != null ? Math.max(0, Number(item.totalEggs)) : trays * perTray;
-    const displayEggs = item.displayEggs != null ? Math.min(totalEggs, Math.max(0, Number(item.displayEggs))) : displayTrays * perTray;
+    const maxTotalEggs = trays * perTray;
+    const rawTotal = item.totalEggs != null ? Math.max(0, Math.floor(Number(item.totalEggs))) : maxTotalEggs;
+    const totalEggs = trays <= 0 ? 0 : (rawTotal > 0 ? Math.min(rawTotal, maxTotalEggs) : maxTotalEggs);
+    const maxDisplayEggs = Math.min(totalEggs, displayTrays * perTray);
+    const rawDisplay = item.displayEggs != null ? Math.max(0, Math.floor(Number(item.displayEggs))) : maxDisplayEggs;
+    const displayEggs = displayTrays <= 0 ? 0 : (rawDisplay > 0 ? Math.min(rawDisplay, maxDisplayEggs) : maxDisplayEggs);
     return { perTray, trays, displayTrays, totalEggs, displayEggs };
   }
   function getEggPriceCents(item) {
@@ -2060,11 +2064,22 @@
       item.checkoutQuantity = Number(sharedItem.checkoutQuantity ?? Math.min(item.quantity, checkoutAvailableQuantity(item)));
       item.batches = (sharedItem.batches || []).filter(function (b) { return Number(b.quantity || 0) > 0; });
       item.lastStockUpdateAt = sharedItem.lastStockUpdateAt || new Date().toISOString();
+      if (sharedItem.totalEggs !== undefined) item.totalEggs = Number(sharedItem.totalEggs);
+      if (sharedItem.displayEggs !== undefined) item.displayEggs = Number(sharedItem.displayEggs);
+      if (sharedItem.remainingInOpenUnit !== undefined) item.remainingInOpenUnit = Number(sharedItem.remainingInOpenUnit);
     } else {
       const targetIds = new Set(targets.map(function (b) { return String(b.id); }));
+      const prevEggs = item.isEggProduct ? getEggCounts(item) : null;
       item.batches = batches.filter(function (b) { return !targetIds.has(String(b.id)); });
       item.quantity = Math.max(0, Number(item.quantity || 0) - removedLocal);
       item.checkoutQuantity = Math.min(item.quantity, checkoutAvailableQuantity(item));
+      if (prevEggs) {
+        item.totalEggs = item.quantity <= 0 ? 0 : Math.min(item.quantity * prevEggs.perTray, Math.max(0, prevEggs.totalEggs - removedLocal * prevEggs.perTray));
+        item.displayEggs = item.checkoutQuantity <= 0 ? 0 : Math.min(item.totalEggs, item.checkoutQuantity * prevEggs.perTray, prevEggs.displayEggs);
+      }
+      if (item.isPowderProduct && item.quantity <= 0) {
+        item.remainingInOpenUnit = 0;
+      }
       item.lastStockUpdateAt = new Date().toISOString();
     }
     item.quantity = Math.max(0, Number(item.quantity || 0));
@@ -2212,6 +2227,11 @@
         return { ok: false, error: "Only " + available + " units are available in Products." };
       const remaining = available - quantity;
       updated = { ...item, checkoutQuantity: remaining, catalogListed: remaining > 0 };
+      if (item.isEggProduct) {
+        const e = getEggCounts(item);
+        updated.totalEggs = e.totalEggs;
+        updated.displayEggs = remaining <= 0 ? 0 : Math.min(e.totalEggs, remaining * e.perTray, Math.max(0, e.displayEggs - quantity * e.perTray));
+      }
     }
     Object.assign(item, updated);
     appendAction("MOVED_TO_INVENTORY", item.name + " · " + quantity + " units", user);
@@ -2242,7 +2262,13 @@
       const inInventory = total - inProducts;
       if (quantity > inInventory)
         return { ok: false, error: "Only " + inInventory + " units are available in Inventory." };
-      updated = { ...item, checkoutQuantity: inProducts + quantity, catalogListed: true };
+      const nextDisplay = inProducts + quantity;
+      updated = { ...item, checkoutQuantity: nextDisplay, catalogListed: true };
+      if (item.isEggProduct) {
+        const e = getEggCounts(item);
+        updated.totalEggs = e.totalEggs;
+        updated.displayEggs = Math.min(e.totalEggs, nextDisplay * e.perTray, e.displayEggs + quantity * e.perTray);
+      }
     }
     Object.assign(item, updated);
     appendAction("MOVED_TO_PRODUCTS", item.name + " · " + quantity + " units", user);
@@ -2371,6 +2397,43 @@
       const line = lines.find(function (entry) { return entry.item.id === item.id; });
       if (remote) return { ...item, ...remote };
       if (!line) return item;
+      if (item.isEggProduct) {
+        const itemLines = lines.filter(function (entry) { return entry.item.id === item.id; });
+        const e = getEggCounts(item);
+        let curTotal = e.totalEggs;
+        let curDisp = e.displayEggs;
+        let curTrays = e.trays;
+        let curDispTrays = e.displayTrays;
+        let totalTrayDeduct = 0;
+        itemLines.forEach(function (entry) {
+          if (entry.sellUnit === "egg") {
+            curTotal = Math.max(0, curTotal - entry.qty);
+            curDisp = Math.max(0, curDisp - entry.qty);
+            const nextTrays = curTotal > 0 ? Math.ceil(curTotal / e.perTray) : 0;
+            const nextDispTrays = curDisp > 0 ? Math.min(nextTrays, Math.ceil(curDisp / e.perTray)) : 0;
+            totalTrayDeduct += Math.max(0, curTrays - nextTrays);
+            curTrays = nextTrays;
+            curDispTrays = nextDispTrays;
+          } else {
+            const eggOut = entry.qty * e.perTray;
+            curTrays = Math.max(0, curTrays - entry.qty);
+            curDispTrays = Math.max(0, curDispTrays - entry.qty);
+            curTotal = curTrays <= 0 ? 0 : Math.min(curTrays * e.perTray, Math.max(0, curTotal - eggOut));
+            curDisp = curDispTrays <= 0 ? 0 : Math.min(curTotal, curDispTrays * e.perTray, Math.max(0, curDisp - eggOut));
+            totalTrayDeduct += entry.qty;
+          }
+        });
+        const updated = {
+          ...item,
+          quantity: curTrays,
+          checkoutQuantity: curDispTrays,
+          catalogListed: curDispTrays > 0,
+          totalEggs: curTotal,
+          displayEggs: curDisp,
+        };
+        if (totalTrayDeduct > 0) consumeStockBatches(updated, totalTrayDeduct);
+        return updated;
+      }
       const updated = { ...item, quantity: Number(item.quantity) - line.qty,
         checkoutQuantity: checkoutAvailableQuantity(item) - line.qty,
         catalogListed: checkoutAvailableQuantity(item) - line.qty > 0 };
@@ -9077,6 +9140,11 @@
         const evaluated = list.map(function (mp) {
           return { mp: mp, avail: evaluateMenuProductAvailability(mp, inv) };
         });
+        const getMenuPriority = function (entry) {
+          if (!entry.avail.available) return 0;
+          if (entry.avail.maxServings <= 3) return 1;
+          return 2;
+        };
         const matches = evaluated.filter(function (entry) {
           const mp = entry.mp;
           const avail = entry.avail;
@@ -9088,6 +9156,18 @@
           if (statusVal === "low" && !isLow) return false;
           if (statusVal === "active" && isOut) return false;
           return true;
+        }).sort(function (a, b) {
+          const rankA = getMenuPriority(a);
+          const rankB = getMenuPriority(b);
+          if (rankA !== rankB) return rankA - rankB;
+          const servA = Number(a.avail.maxServings || 0);
+          const servB = Number(b.avail.maxServings || 0);
+          if (rankA === 1) {
+            if (servA !== servB) return servA - servB;
+          } else if (rankA === 2) {
+            if (servB !== servA) return servB - servA;
+          }
+          return String(a.mp.name || "").localeCompare(String(b.mp.name || ""));
         });
 
         const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
@@ -9274,6 +9354,13 @@
       const savedLowStockThreshold = Number(
         read(keys.preferences, {}).lowStockThreshold ?? 5,
       );
+      const getDisplayStockPriority = function (product) {
+        const avail = checkoutAvailableQuantity(product);
+        if (avail <= 0) return 0;
+        const threshold = Number(product.lowStockThreshold ?? savedLowStockThreshold);
+        if (avail <= threshold) return 1;
+        return 2;
+      };
       const matches = products.filter(function (product) {
         const query = search.value.trim().toLowerCase();
         const avail = checkoutAvailableQuantity(product);
@@ -9289,8 +9376,16 @@
             (status.value === "out" ? isOut : status.value === "low" ? isLow : !isOut))
         );
       }).sort(function (a, b) {
-        const availDiff = checkoutAvailableQuantity(b) - checkoutAvailableQuantity(a);
-        if (availDiff !== 0) return availDiff;
+        const rankA = getDisplayStockPriority(a);
+        const rankB = getDisplayStockPriority(b);
+        if (rankA !== rankB) return rankA - rankB;
+        const availA = checkoutAvailableQuantity(a);
+        const availB = checkoutAvailableQuantity(b);
+        if (rankA === 1) {
+          if (availA !== availB) return availA - availB;
+        } else if (rankA === 2) {
+          if (availB !== availA) return availB - availA;
+        }
         const totalDiff = Number(b.quantity || 0) - Number(a.quantity || 0);
         if (totalDiff !== 0) return totalDiff;
         return String(a.name || "").localeCompare(String(b.name || ""));

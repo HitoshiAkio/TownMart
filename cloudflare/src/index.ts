@@ -456,6 +456,18 @@ async function productFromRow(db: D1Database, row: Row): Promise<Row> {
   product.catalogListed = product.catalogListed !== false;
   product.batches = batches;
   product.expiryDate = qty > 0 && batches.length ? String(batches[0].expiryDate ?? '') : '';
+  if (product.isEggProduct) {
+    const perTray = Math.max(1, Math.floor(Number(product.eggsPerTray || 30)));
+    const maxTotal = qty * perTray;
+    const rawTotal = product.totalEggs != null ? Math.max(0, Math.floor(Number(product.totalEggs))) : maxTotal;
+    const normTotal = qty <= 0 ? 0 : (rawTotal > 0 ? Math.min(rawTotal, maxTotal) : maxTotal);
+    const dispTrays = Math.min(qty, Math.max(0, Math.floor(Number(product.checkoutQuantity || 0))));
+    const maxDisp = Math.min(normTotal, dispTrays * perTray);
+    const rawDisp = product.displayEggs != null ? Math.max(0, Math.floor(Number(product.displayEggs))) : maxDisp;
+    const normDisp = dispTrays <= 0 ? 0 : (rawDisp > 0 ? Math.min(rawDisp, maxDisp) : maxDisp);
+    product.totalEggs = normTotal;
+    product.displayEggs = normDisp;
+  }
   return product;
 }
 async function ownerSession(request: Request, env: Env): Promise<{ token: string; expiresAt: string } | Response> {
@@ -1505,6 +1517,12 @@ async function editProduct(request: Request, env: Env, auth: Auth, productId: st
     if (!Number.isInteger(checkoutQuantity) || checkoutQuantity < 0 || checkoutQuantity > Number(row.quantity)) return error('Enter a valid Products quantity.');
     record.checkoutQuantity = checkoutQuantity;
     record.catalogListed = checkoutQuantity > 0;
+    if (record.isEggProduct) {
+      const perTray = Math.max(1, Math.floor(Number(record.eggsPerTray || 30)));
+      const totalEggs = Number(row.quantity) <= 0 ? 0 : Math.min(Number(row.quantity) * perTray, Math.max(0, Number(record.totalEggs ?? Number(row.quantity) * perTray)));
+      record.totalEggs = totalEggs;
+      record.displayEggs = checkoutQuantity <= 0 ? 0 : Math.min(totalEggs, checkoutQuantity * perTray);
+    }
   }
   record.name = name; record.price = price; record.priceCents = Math.round(price * 100); record.barcode = String(record.barcode ?? '').trim();
   try { await db.prepare('UPDATE products SET name = ?, name_key = ?, barcode_key = ?, checkout_quantity = ?, payload_json = ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(name, name.toLowerCase(), String(record.barcode).toLowerCase(), Number(record.checkoutQuantity ?? row.checkout_quantity), JSON.stringify(record), now(), productId, auth.businessId).run(); }
@@ -1520,6 +1538,13 @@ async function publishProduct(request: Request, env: Env, auth: Auth, productId:
   const db = env.DB; const row = await db.prepare('SELECT * FROM products WHERE id = ? AND business_id = ?').bind(productId, auth.businessId).first<Row>();
   if (!row) return error('Product could not be found.', 404);
   const record = json<Row>(row.payload_json, {}); record.checkoutQuantity = Number(row.quantity); record.catalogListed = true;
+  if (record.isEggProduct) {
+    const perTray = Math.max(1, Math.floor(Number(record.eggsPerTray || 30)));
+    const qty = Math.max(0, Number(row.quantity));
+    const totalEggs = qty <= 0 ? 0 : Math.min(qty * perTray, Math.max(0, Number(record.totalEggs ?? qty * perTray)));
+    record.totalEggs = totalEggs;
+    record.displayEggs = totalEggs;
+  }
   await db.prepare('UPDATE products SET checkout_quantity = quantity, payload_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(record), now(), productId).run();
   await addHistory(db, auth, 'PRODUCT_PUBLISHED', `${record.name} added to checkout`);
   return response({ product: record });
@@ -1549,12 +1574,12 @@ async function catalogMovement(request: Request, env: Env, auth: Auth, productId
   const next = direction === 'TO_PRODUCTS' ? listed + amount : listed - amount;
   const record = await productFromRow(db, row); record.checkoutQuantity = next; record.catalogListed = next > 0;
   if (record.isEggProduct) {
-    const perTray = Math.max(1, Number(record.eggsPerTray || 30));
-    const totalEggs = Number(record.totalEggs ?? current * perTray);
-    const curDisplayEggs = Number(record.displayEggs ?? listed * perTray);
+    const perTray = Math.max(1, Math.floor(Number(record.eggsPerTray || 30)));
+    const totalEggs = current <= 0 ? 0 : Math.min(current * perTray, Math.max(0, Number(record.totalEggs ?? current * perTray)));
+    const curDisplayEggs = listed <= 0 ? 0 : Math.min(totalEggs, listed * perTray, Math.max(0, Number(record.displayEggs ?? listed * perTray)));
     const nextDisplayEggs = direction === 'TO_PRODUCTS'
-      ? Math.min(totalEggs, curDisplayEggs + amount * perTray)
-      : Math.max(0, curDisplayEggs - amount * perTray);
+      ? Math.min(totalEggs, next * perTray, curDisplayEggs + amount * perTray)
+      : (next <= 0 ? 0 : Math.min(totalEggs, next * perTray, Math.max(0, curDisplayEggs - amount * perTray)));
     record.totalEggs = totalEggs;
     record.displayEggs = nextDisplayEggs;
   }
@@ -1666,9 +1691,8 @@ async function stockMovement(request: Request, env: Env, auth: Auth, productId: 
       const nextStock = Math.max(0, current - stockDelta);
       nextCheckoutQty = Math.min(listed, nextStock);
       if (isEgg) {
-        nextTotalEggs = Math.max(0, nextTotalEggs - stockDelta * perTray);
-        if (nextStock === 0) nextTotalEggs = 0;
-        nextDisplayEggs = Math.min(nextDisplayEggs, nextTotalEggs);
+        nextTotalEggs = nextStock <= 0 ? 0 : Math.min(nextStock * perTray, Math.max(0, nextTotalEggs - stockDelta * perTray));
+        nextDisplayEggs = nextCheckoutQty <= 0 ? 0 : Math.min(nextDisplayEggs, nextTotalEggs, nextCheckoutQty * perTray);
         historyUnitLabel = `${stockDelta} tray${stockDelta === 1 ? '' : 's'} (${stockDelta * perTray} eggs)`;
       } else if (isPowder) {
         if (nextStock === 0) nextOpenRemaining = 0;
@@ -1697,7 +1721,7 @@ async function stockMovement(request: Request, env: Env, auth: Auth, productId: 
     } else {
       if (current + stockDelta > 100000) return error('Stock cannot exceed 100,000 units.');
       if (isEgg) {
-        nextTotalEggs = nextTotalEggs + stockDelta * perTray;
+        nextTotalEggs = Math.min((current + stockDelta) * perTray, nextTotalEggs + stockDelta * perTray);
         historyUnitLabel = `${stockDelta} tray${stockDelta === 1 ? '' : 's'} (+${stockDelta * perTray} eggs)`;
       } else if (isPowder) {
         if (current === 0 || nextOpenRemaining <= 0) nextOpenRemaining = unitAmount;
@@ -1797,6 +1821,26 @@ async function removeExpiredStock(request: Request, env: Env, auth: Auth, produc
   ];
   await db.batch(statements);
   const updated = await refreshProductPayload(db, productId);
+  if (updated) {
+    let dirty = false;
+    const nextQty = Math.max(0, Number(updated.quantity ?? 0));
+    const nextCheckout = Math.min(nextQty, Math.max(0, Number(updated.checkoutQuantity ?? 0)));
+    if (product.isEggProduct) {
+      const perTray = Math.max(1, Math.floor(Number(product.eggsPerTray || 30)));
+      const prevTotalEggs = Number(product.totalEggs ?? Number(product.quantity ?? 0) * perTray);
+      const prevDisplayEggs = Number(product.displayEggs ?? Number(product.checkoutQuantity ?? 0) * perTray);
+      updated.totalEggs = nextQty <= 0 ? 0 : Math.min(nextQty * perTray, Math.max(0, prevTotalEggs - removedQty * perTray));
+      updated.displayEggs = nextCheckout <= 0 ? 0 : Math.min(Number(updated.totalEggs), nextCheckout * perTray, prevDisplayEggs);
+      dirty = true;
+    }
+    if (product.isPowderProduct && nextQty <= 0) {
+      updated.remainingInOpenUnit = 0;
+      dirty = true;
+    }
+    if (dirty) {
+      await db.prepare('UPDATE products SET payload_json = ? WHERE id = ?').bind(JSON.stringify(updated), productId).run();
+    }
+  }
   const dates = [...new Set(targetBatches.map((b) => String(b.expiryDate ?? '')).filter(Boolean))].join(', ');
   await addHistory(db, auth, 'EXPIRED_STOCK_REMOVED', `${product.name} · ${removedQty} expired/expiring unit(s) removed${dates ? ` (${dates})` : ''}`);
   return response({ product: updated, removedQuantity: removedQty });
@@ -2143,6 +2187,8 @@ async function createSale(request: Request, env: Env, auth: Auth): Promise<Respo
     nextMeta?: { totalEggs?: number; displayEggs?: number; remainingInOpenUnit?: number };
   }[] = [];
 
+  const eggRunning = new Map<string, { current: number; available: number; totalEggs: number; displayEggs: number }>();
+
   for (const raw of rawLines) {
     if (!raw || typeof raw !== 'object') return error('Review the checkout quantities.');
     const line = raw as Row;
@@ -2160,31 +2206,39 @@ async function createSale(request: Request, env: Env, auth: Auth): Promise<Respo
     const basePriceCents = Number(product.priceCents ?? Math.round(Number(product.price ?? 0) * 100));
 
     if (product.isEggProduct) {
-      const perTray = Math.max(1, Number(product.eggsPerTray || 30));
-      const totalEggs = Number(product.totalEggs ?? current * perTray);
-      const displayEggs = Number(product.displayEggs ?? available * perTray);
+      const perTray = Math.max(1, Math.floor(Number(product.eggsPerTray || 30)));
+      const prev = eggRunning.get(productId) ?? {
+        current,
+        available,
+        totalEggs: Number(product.totalEggs ?? current * perTray),
+        displayEggs: Number(product.displayEggs ?? available * perTray),
+      };
       if (sellUnit === 'egg') {
-        if (quantity > displayEggs) return error(`Only ${displayEggs} egg${displayEggs === 1 ? '' : 's'} left of ${product.name} On Display.`);
-        const nextTotalEggs = Math.max(0, totalEggs - quantity);
-        const nextDisplayEggs = Math.max(0, displayEggs - quantity);
+        if (quantity > prev.displayEggs) return error(`Only ${prev.displayEggs} egg${prev.displayEggs === 1 ? '' : 's'} left of ${product.name} On Display.`);
+        const nextTotalEggs = Math.max(0, prev.totalEggs - quantity);
+        const nextDisplayEggs = Math.max(0, prev.displayEggs - quantity);
         const nextStock = nextTotalEggs > 0 ? Math.ceil(nextTotalEggs / perTray) : 0;
         const nextDisplayStock = nextDisplayEggs > 0 ? Math.min(nextStock, Math.ceil(nextDisplayEggs / perTray)) : 0;
         const unitPriceCents = Number(product.eggPriceCents || 0) > 0
           ? Number(product.eggPriceCents)
           : Math.max(1, Math.round(basePriceCents / perTray));
+        eggRunning.set(productId, { current: nextStock, available: nextDisplayStock, totalEggs: nextTotalEggs, displayEggs: nextDisplayEggs });
         resolved.push({
           product, quantity, unitPriceCents, subtotalCents: unitPriceCents * quantity,
-          stockDeduct: Math.max(0, current - nextStock),
-          checkoutDeduct: Math.max(0, available - nextDisplayStock),
+          stockDeduct: Math.max(0, prev.current - nextStock),
+          checkoutDeduct: Math.max(0, prev.available - nextDisplayStock),
           sellUnit: 'egg',
           labelSuffix: ` (${quantity} egg${quantity === 1 ? '' : 's'})`,
           nextMeta: { totalEggs: nextTotalEggs, displayEggs: nextDisplayEggs },
         });
       } else {
-        if (quantity > available) return error(`Only ${available} tray${available === 1 ? '' : 's'} left of ${product.name} On Display.`);
+        if (quantity > prev.available) return error(`Only ${prev.available} tray${prev.available === 1 ? '' : 's'} left of ${product.name} On Display.`);
         const eggOut = quantity * perTray;
-        const nextTotalEggs = Math.max(0, totalEggs - eggOut);
-        const nextDisplayEggs = Math.max(0, displayEggs - eggOut);
+        const nextStock = Math.max(0, prev.current - quantity);
+        const nextDisplayStock = Math.max(0, prev.available - quantity);
+        const nextTotalEggs = nextStock <= 0 ? 0 : Math.min(nextStock * perTray, Math.max(0, prev.totalEggs - eggOut));
+        const nextDisplayEggs = nextDisplayStock <= 0 ? 0 : Math.min(nextTotalEggs, nextDisplayStock * perTray, Math.max(0, prev.displayEggs - eggOut));
+        eggRunning.set(productId, { current: nextStock, available: nextDisplayStock, totalEggs: nextTotalEggs, displayEggs: nextDisplayEggs });
         resolved.push({
           product, quantity, unitPriceCents: basePriceCents, subtotalCents: basePriceCents * quantity,
           stockDeduct: quantity, checkoutDeduct: quantity,
@@ -2246,14 +2300,27 @@ async function createSale(request: Request, env: Env, auth: Auth): Promise<Respo
     })), total: totalCents / 100, totalCents,
   };
   const statements: D1PreparedStatement[] = [];
+  const aggregatedByProduct = new Map<string, { product: Row; stockDeduct: number; checkoutDeduct: number }>();
+  for (const line of resolved) {
+    const pid = String(line.product.id);
+    const agg = aggregatedByProduct.get(pid);
+    if (agg) {
+      agg.stockDeduct += line.stockDeduct;
+      agg.checkoutDeduct += line.checkoutDeduct;
+    } else {
+      aggregatedByProduct.set(pid, { product: line.product, stockDeduct: line.stockDeduct, checkoutDeduct: line.checkoutDeduct });
+    }
+  }
   try {
-    for (const line of resolved) {
-      if (line.stockDeduct > 0 || line.checkoutDeduct > 0) {
-        statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = checkout_quantity - ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(line.stockDeduct, line.checkoutDeduct, timestamp, String(line.product.id), auth.businessId));
-        if (line.stockDeduct > 0) {
-          statements.push(...stockBatchUpdates(db, line.product.batches as Row[], String(line.product.id), line.stockDeduct));
+    for (const [pid, agg] of aggregatedByProduct.entries()) {
+      if (agg.stockDeduct > 0 || agg.checkoutDeduct > 0) {
+        statements.push(db.prepare('UPDATE products SET quantity = quantity - ?, checkout_quantity = checkout_quantity - ?, updated_at = ? WHERE id = ? AND business_id = ?').bind(agg.stockDeduct, agg.checkoutDeduct, timestamp, pid, auth.businessId));
+        if (agg.stockDeduct > 0) {
+          statements.push(...stockBatchUpdates(db, agg.product.batches as Row[], pid, agg.stockDeduct));
         }
       }
+    }
+    for (const line of resolved) {
       const movement = movementRecord(auth, String(line.product.id), 'OUT', line.stockDeduct > 0 ? line.stockDeduct : line.quantity, timestamp);
       if (line.labelSuffix) movement.note = line.labelSuffix.trim();
       statements.push(db.prepare('INSERT INTO stock_movements (id, business_id, item_id, timestamp, payload_json) VALUES (?, ?, ?, ?, ?)').bind(movement.id, auth.businessId, String(line.product.id), timestamp, JSON.stringify(movement)));
