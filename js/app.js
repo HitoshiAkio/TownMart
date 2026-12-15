@@ -5546,6 +5546,61 @@
     renderSales(); renderRequests(); renderExpiry();
   }
 
+  function sortDashboardProducts(list, savedThreshold) {
+    const fallbackThreshold = Number.isFinite(Number(savedThreshold)) ? Number(savedThreshold) : 5;
+    const scored = list.map(function (item) {
+      const qty = Math.max(0, Number(item.quantity || 0));
+      const isOut = qty < 1;
+      const limit = Number(item.lowStockThreshold ?? fallbackThreshold);
+      const isLow = !isOut && qty <= limit;
+      let minExpiryDays = Infinity;
+      if (!isOut) {
+        const batches = currentStockBatches(item);
+        for (let i = 0; i < batches.length; i += 1) {
+          const b = batches[i];
+          if (Number(b.quantity || 0) > 0 && b.expiryDate) {
+            const d = daysUntilDate(b.expiryDate);
+            if (Number.isFinite(d) && d < minExpiryDays) minExpiryDays = d;
+          }
+        }
+      }
+      const isExpired = !isOut && minExpiryDays < 0;
+      const isNearExpiry = !isOut && !isExpired && minExpiryDays <= 14;
+      let tier = 6;
+      if (isExpired && isLow) tier = 0;
+      else if (isExpired) tier = 1;
+      else if (isOut) tier = 2;
+      else if (isLow && isNearExpiry) tier = 3;
+      else if (isLow) tier = 4;
+      else if (isNearExpiry) tier = 5;
+      return {
+        item: item,
+        tier: tier,
+        qty: qty,
+        minExpiryDays: minExpiryDays,
+        name: String(item.name || ""),
+      };
+    });
+    scored.sort(function (a, b) {
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (a.tier === 0 || a.tier === 1 || a.tier === 3 || a.tier === 5) {
+        if (a.minExpiryDays !== b.minExpiryDays) return a.minExpiryDays - b.minExpiryDays;
+        if (a.qty !== b.qty) return a.qty - b.qty;
+        return a.name.localeCompare(b.name);
+      }
+      if (a.tier === 2) {
+        return a.name.localeCompare(b.name);
+      }
+      if (a.tier === 4) {
+        if (a.qty !== b.qty) return a.qty - b.qty;
+        return a.name.localeCompare(b.name);
+      }
+      if (b.qty !== a.qty) return b.qty - a.qty;
+      return a.name.localeCompare(b.name);
+    });
+    return scored.map(function (entry) { return entry.item; });
+  }
+
   function initInventory() {
     const grid = document.getElementById("inventoryGrid");
     if (!grid) return;
@@ -5593,7 +5648,8 @@
       }, products, { allowAddCategory: true });
       const query = (search.value || "").trim().toLowerCase();
       const selectedCategory = selectedCategoryFilter;
-      const visible = products.filter(function (item) {
+      const savedLowStockThreshold = Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
+      const visible = sortDashboardProducts(products.filter(function (item) {
         return (
           (!query ||
             (item.name + " " + item.category + " " + item.store)
@@ -5601,14 +5657,7 @@
               .includes(query)) &&
           (!selectedCategory || item.category === selectedCategory)
         );
-      }).sort(function (a, b) {
-        const outA = Number(a.quantity || 0) < 1 ? 0 : 1;
-        const outB = Number(b.quantity || 0) < 1 ? 0 : 1;
-        if (outA !== outB) return outA - outB;
-        const diff = Number(b.quantity || 0) - Number(a.quantity || 0);
-        if (diff !== 0) return diff;
-        return String(a.name || "").localeCompare(String(b.name || ""));
-      });
+      }), savedLowStockThreshold);
       const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
       if (currentPage > totalPages) currentPage = totalPages;
       const pagedVisible = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -6632,7 +6681,8 @@
         render();
       }, products, { allowAddCategory: true });
       const query = search.value.trim().toLowerCase();
-      const visible = products.filter(function (item) {
+      const savedLowStockThreshold = Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
+      const visible = sortDashboardProducts(products.filter(function (item) {
         return (
           (!query ||
             (item.name + " " + item.category + " " + (item.subCategory || ""))
@@ -6640,14 +6690,7 @@
               .includes(query)) &&
           (!selectedCategoryFilter || item.category === selectedCategoryFilter)
         );
-      }).sort(function (a, b) {
-        const outA = Number(a.quantity || 0) < 1 ? 0 : 1;
-        const outB = Number(b.quantity || 0) < 1 ? 0 : 1;
-        if (outA !== outB) return outA - outB;
-        const diff = Number(b.quantity || 0) - Number(a.quantity || 0);
-        if (diff !== 0) return diff;
-        return String(a.name || "").localeCompare(String(b.name || ""));
-      });
+      }), savedLowStockThreshold);
       const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
       if (currentPage > totalPages) currentPage = totalPages;
       const pagedVisible = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -8659,7 +8702,9 @@
 
         if (existing) {
           if (menuNameInput) menuNameInput.value = existing.name || "";
-          if (coffeeServingSelect && existing.coffeeServing) coffeeServingSelect.value = existing.coffeeServing;
+          if (coffeeServingSelect && existing.coffeeServing) {
+            coffeeServingSelect.value = existing.coffeeServing === "Hot" ? "Hot" : "Iced";
+          }
           if (coffeeBaseSelect && existing.coffeeBase) coffeeBaseSelect.value = existing.coffeeBase;
           if (existing.image) {
             menuPhotoData = existing.image;
