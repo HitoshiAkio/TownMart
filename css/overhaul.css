@@ -2001,9 +2001,34 @@ body[data-page="staff-dashboard"] .staff-product-grid {
   color: var(--ov-accent-strong);
 }
 
-/* 9. Staff Workspace Isolation — hide switcher for Staff/Manager */
+/* 9. Staff Workspace Isolation & Strict Granular Permission Hiding */
 body[data-user-role="Staff"] .workspace-switcher,
 body[data-user-role="Manager"] .workspace-switcher {
+  display: none !important;
+}
+
+body.perm-no-inventory a[href="StaffDashboard.html"],
+body.perm-no-inventory a[href="dashboard.html"],
+body.perm-no-inventory a[href="products.html"],
+body.perm-no-inventory a[href="StaffRequest.html"],
+body.perm-no-checkout a[href="checkout.html"],
+body.perm-no-checkout #ovCheckoutOpsBar,
+body.perm-no-checkout #ovHeldOrdersPanel,
+body.perm-no-history a[href="history.html"],
+body.perm-no-add #openDashboardAddProductButton,
+body.perm-no-add #emptyAddProductButton,
+body.perm-no-add #openStaffProductButton,
+body.perm-no-add #addMenuProductButton,
+body.perm-no-restock .staff-stock-action,
+body.perm-no-restock .inventory-add-stock-button,
+body.perm-no-restock .staff-publish-product,
+body.perm-no-restock .inventory-catalog-action,
+body.perm-no-restock #deductSelectedStock,
+body.perm-no-remove #removeSelectedProducts,
+body.perm-no-remove #removeProductButton,
+body.perm-no-remove #deleteMenuProductButton,
+body.perm-no-remove #ovOpenTrashButton,
+body.perm-no-edit #editMenuProductButton {
   display: none !important;
 }
 

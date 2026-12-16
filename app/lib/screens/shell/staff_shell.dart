@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import '../../models/models.dart';
 import '../../state/app_scope.dart';
 import '../../widgets/common.dart';
 import '../checkout_screen.dart';
@@ -21,42 +22,48 @@ class StaffShell extends StatefulWidget {
 }
 
 class _StaffShellState extends State<StaffShell> {
-  StaffPage _page = StaffPage.inventory;
+  StaffPage? _page;
+
+  List<StaffPage> _allowedPages(User? user) {
+    final pages = <StaffPage>[];
+    final hasInv = user?.hasInventoryAccess ?? true;
+    final hasCheckout = user?.hasPerm('canCheckout') ?? true;
+    if (hasInv) {
+      pages.add(StaffPage.inventory);
+      pages.add(StaffPage.request);
+    }
+    if (hasCheckout) {
+      pages.add(StaffPage.checkout);
+    }
+    if (hasInv) {
+      pages.add(StaffPage.products);
+    }
+    pages.add(StaffPage.settings);
+    return pages;
+  }
+
+  String _labelFor(StaffPage page) => switch (page) {
+        StaffPage.inventory => 'Dashboard',
+        StaffPage.request => 'Request',
+        StaffPage.checkout => 'Checkout',
+        StaffPage.products => 'On Display',
+        StaffPage.settings => 'Settings',
+      };
 
   void _go(StaffPage page) {
     if (_page == page) return;
     setState(() => _page = page);
   }
 
-  List<String> get _navItems => const [
-        'Dashboard',
-        'Request',
-        'Checkout',
-        'On Display',
-        'Settings',
-      ];
-
-  int get _selectedIndex => switch (_page) {
-        StaffPage.inventory => 0,
-        StaffPage.request => 1,
-        StaffPage.checkout => 2,
-        StaffPage.products => 3,
-        StaffPage.settings => 4,
-      };
-
-  void _onSelect(int index) {
-    _go(const [
-      StaffPage.inventory,
-      StaffPage.request,
-      StaffPage.checkout,
-      StaffPage.products,
-      StaffPage.settings,
-    ][index]);
-  }
-
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
+    final allowed = _allowedPages(controller.currentUser);
+    final activePage = (_page != null && allowed.contains(_page))
+        ? _page!
+        : allowed.first;
+    final navItems = allowed.map(_labelFor).toList(growable: false);
+    final selectedIndex = allowed.indexOf(activePage);
     return Scaffold(
       backgroundColor: AppColors.canvasDark,
       body: LayoutBuilder(
@@ -86,10 +93,10 @@ class _StaffShellState extends State<StaffShell> {
                       AppHeader(
                         brandName: controller.activeBusiness.name,
                         accent: controller.activeBusiness.accent,
-                        onBrandTap: () => _go(StaffPage.inventory),
-                        navItems: _navItems,
-                        selectedIndex: _selectedIndex,
-                        onSelect: _onSelect,
+                        onBrandTap: () => _go(allowed.first),
+                        navItems: navItems,
+                        selectedIndex: selectedIndex,
+                        onSelect: (index) => _go(allowed[index]),
                         // Staff workspace isolation: no in-app workspace switcher.
                         controls: null,
                         height: 78,
@@ -103,7 +110,7 @@ class _StaffShellState extends State<StaffShell> {
                       ),
                       Expanded(
                         child: SingleChildScrollView(
-                          child: switch (_page) {
+                          child: switch (activePage) {
                             StaffPage.inventory => StaffDashboardScreen(
                                 onNavigate: _go,
                               ),

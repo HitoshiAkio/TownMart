@@ -4559,9 +4559,10 @@
     }
     const sessionUser = getCurrentUser();
     if (sessionUser) {
-      location.replace(
-        ["Admin", "Owner"].includes(sessionUser.role) ? "dashboard.html" : "StaffDashboard.html",
-      );
+      const targetPage = window.TownMartOverhaul?.getLandingPageForUser
+        ? window.TownMartOverhaul.getLandingPageForUser(sessionUser)
+        : (["Admin", "Owner"].includes(sessionUser.role) ? "dashboard.html" : "StaffDashboard.html");
+      location.replace(targetPage);
       return;
     }
     form.addEventListener("submit", function (event) {
@@ -4803,9 +4804,10 @@
       }
       appendAction("LOGIN", "Signed in", user);
       persistState();
-      location.replace(
-        ["Admin", "Owner"].includes(user.role) ? "dashboard.html" : "StaffDashboard.html"
-      );
+      const targetPage = window.TownMartOverhaul?.getLandingPageForUser
+        ? window.TownMartOverhaul.getLandingPageForUser(user)
+        : (["Admin", "Owner"].includes(user.role) ? "dashboard.html" : "StaffDashboard.html");
+      location.replace(targetPage);
     }
 
   }
@@ -12996,6 +12998,9 @@
         document.querySelectorAll("input[name='staffPerm']").forEach(function (inp) {
           permissions[inp.value] = Boolean(inp.checked);
         });
+        // Everything inside Checkout is part of Checkout
+        permissions.canVoidHold = Boolean(permissions.canCheckout);
+        permissions.canRefund = Boolean(permissions.canCheckout);
         const result = isEditing
           ? await updateStaffAccount(editingAccountId, {
               username: username,
@@ -14717,9 +14722,10 @@
   }
   if (!currentUser) return;
   if (["", "index"].includes(pageName)) {
-    location.replace(
-      ["Admin", "Owner"].includes(currentUser.role) ? "dashboard.html" : "StaffDashboard.html",
-    );
+    const targetPage = window.TownMartOverhaul?.getLandingPageForUser
+      ? window.TownMartOverhaul.getLandingPageForUser(currentUser)
+      : (["Admin", "Owner"].includes(currentUser.role) ? "dashboard.html" : "StaffDashboard.html");
+    location.replace(targetPage);
     return;
   }
   window.addEventListener("storage", function (event) { if (event.key === stateKey) memoryState = null; });

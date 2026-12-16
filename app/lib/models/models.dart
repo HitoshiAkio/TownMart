@@ -649,6 +649,24 @@ class User {
 
   bool get isAdmin => role == 'Admin' || role == 'Owner';
 
+  bool hasPerm(String key) {
+    if (isAdmin) return true;
+    final resolvedKey = (key == 'canRefund' || key == 'canVoidHold')
+        ? 'canCheckout'
+        : key;
+    if (permissions.containsKey(resolvedKey)) {
+      return permissions[resolvedKey] == true;
+    }
+    if (role == 'Manager') return true;
+    return resolvedKey != 'canRemoveProduct';
+  }
+
+  bool get hasInventoryAccess =>
+      hasPerm('canAddProduct') ||
+      hasPerm('canEditProduct') ||
+      hasPerm('canRemoveProduct') ||
+      hasPerm('canRestock');
+
   factory User.fromJson(Map<String, dynamic> json) => User(
     id: json['id'] as String? ?? '',
     username: json['username'] as String? ?? '',

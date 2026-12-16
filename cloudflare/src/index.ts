@@ -686,9 +686,9 @@ function can(user: User, action: string): boolean {
     case 'stock.add':
     case 'stock.adjust': return perms.canRestock;
     case 'history.view': return perms.canViewHistory;
-    case 'sale.refund': return perms.canRefund;
+    case 'sale.refund':
     case 'sale.void':
-    case 'order.hold': return perms.canVoidHold;
+    case 'order.hold': return perms.canCheckout;
     case 'dashboard.view':
     case 'request.create': return true;
     default: return staffActions.has(action);

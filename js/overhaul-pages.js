@@ -797,10 +797,10 @@
     opsBar.id = "ovCheckoutOpsBar";
     opsBar.className = "checkout-ops-bar";
     opsBar.innerHTML =
-      '<button type="button" class="button button-soft" id="ovHoldOrderBtn" data-require-perm="canVoidHold">⏸ Hold Order</button>' +
-      '<button type="button" class="button button-soft" id="ovPendingOrderBtn" data-require-perm="canVoidHold">⏳ Mark Pending</button>' +
-      '<button type="button" class="button button-danger" id="ovVoidCartBtn" data-require-perm="canVoidHold">✕ Void</button>' +
-      '<button type="button" class="button button-soft" id="ovRefundSaleBtn" data-require-perm="canRefund">↩ Refund Sale</button>';
+      '<button type="button" class="button button-soft" id="ovHoldOrderBtn" data-require-perm="canCheckout">⏸ Hold Order</button>' +
+      '<button type="button" class="button button-soft" id="ovPendingOrderBtn" data-require-perm="canCheckout">⏳ Mark Pending</button>' +
+      '<button type="button" class="button button-danger" id="ovVoidCartBtn" data-require-perm="canCheckout">✕ Void</button>' +
+      '<button type="button" class="button button-soft" id="ovRefundSaleBtn" data-require-perm="canCheckout">↩ Refund Sale</button>';
 
     const completeBtn = document.getElementById("completeCheckout");
     if (completeBtn) completeBtn.after(opsBar);

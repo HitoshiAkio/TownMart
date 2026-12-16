@@ -390,19 +390,53 @@
       return { ...DEFAULT_MANAGER_PERMS };
     }
     const base = user.role === "Manager" ? DEFAULT_MANAGER_PERMS : DEFAULT_PERMS;
-    return { ...base, ...(user.permissions || {}) };
+    const merged = { ...base, ...(user.permissions || {}) };
+    // Everything inside Checkout (Hold, Pending, Void, Refund) is part of Checkout
+    merged.canVoidHold = Boolean(merged.canCheckout);
+    merged.canRefund = Boolean(merged.canCheckout);
+    return merged;
   }
 
   function hasStaffPermission(key) {
     const perms = getCurrentPermissions();
+    if (key === "canRefund" || key === "canVoidHold") return perms.canCheckout !== false;
     return perms[key] !== false;
+  }
+
+  function getLandingPageForUser(user) {
+    if (!user) return "index.html";
+    if (user.role === "Admin" || user.role === "Owner") return "dashboard.html";
+    const base = user.role === "Manager" ? DEFAULT_MANAGER_PERMS : DEFAULT_PERMS;
+    const perms = { ...base, ...(user.permissions || {}) };
+    const hasInventoryAccess = Boolean(
+      perms.canAddProduct || perms.canEditProduct || perms.canRemoveProduct || perms.canRestock
+    );
+    if (hasInventoryAccess) return "StaffDashboard.html";
+    if (perms.canCheckout) return "checkout.html";
+    if (perms.canViewHistory) return "history.html";
+    return "StaffSettings.html";
   }
 
   function enforceStaffPermissionsOnPage() {
     const user = window.auth?.currentUser;
     if (!user || user.role === "Admin" || user.role === "Owner") return;
     const perms = getCurrentPermissions();
+    const hasInventoryAccess = Boolean(
+      perms.canAddProduct || perms.canEditProduct || perms.canRemoveProduct || perms.canRestock
+    );
 
+    const b = document.body;
+    b.classList.toggle("perm-no-checkout", !perms.canCheckout);
+    b.classList.toggle("perm-no-add", !perms.canAddProduct);
+    b.classList.toggle("perm-no-edit", !perms.canEditProduct);
+    b.classList.toggle("perm-no-remove", !perms.canRemoveProduct);
+    b.classList.toggle("perm-no-restock", !perms.canRestock);
+    b.classList.toggle("perm-no-history", !perms.canViewHistory);
+    b.classList.toggle("perm-no-inventory", !hasInventoryAccess);
+
+    if (!hasInventoryAccess) {
+      document.querySelectorAll('a[href="StaffDashboard.html"], a[href="dashboard.html"], a[href="products.html"], a[href="StaffRequest.html"]').forEach((a) => (a.hidden = true));
+    }
     if (!perms.canAddProduct) {
       ["openDashboardAddProductButton", "emptyAddProductButton", "openStaffProductButton", "addMenuProductButton"].forEach(function (id) {
         const el = document.getElementById(id);
@@ -410,7 +444,7 @@
       });
     }
     if (!perms.canRemoveProduct) {
-      ["removeProductButton", "removeSelectedProducts", "deleteMenuProductButton"].forEach(function (id) {
+      ["removeProductButton", "removeSelectedProducts", "deleteMenuProductButton", "ovOpenTrashButton"].forEach(function (id) {
         const el = document.getElementById(id);
         if (el) el.hidden = true;
       });
@@ -428,8 +462,23 @@
     }
     document.querySelectorAll("[data-require-perm]").forEach(function (el) {
       const perm = el.getAttribute("data-require-perm");
-      if (perm && !perms[perm]) el.hidden = true;
+      if (perm && !hasStaffPermission(perm)) el.hidden = true;
     });
+
+    // Page-level guard: redirect staff away from pages they don't have permission for
+    const page = document.body.dataset.page || "";
+    const landing = getLandingPageForUser(user);
+    if ((page === "staff-dashboard" || page === "inventory" || page === "products" || page === "staff-request") && !hasInventoryAccess) {
+      if (!location.pathname.endsWith(landing)) location.replace(landing);
+      return;
+    }
+    if (page === "checkout" && !perms.canCheckout) {
+      if (!location.pathname.endsWith(landing)) location.replace(landing);
+      return;
+    }
+    if (page === "history" && !perms.canViewHistory) {
+      if (!location.pathname.endsWith(landing)) location.replace(landing);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -475,6 +524,7 @@
     readQueue,
     hasStaffPermission,
     getCurrentPermissions,
+    getLandingPageForUser,
     enforceStaffPermissionsOnPage,
     syncWorkspaceTheme,
     openRecentActionsDialog,
