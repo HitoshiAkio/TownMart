@@ -10,7 +10,8 @@ import 'pick_result.dart';
 ///
 /// Mirrors the validation in `initProducts()`: image files only, max 1.2 MB.
 Future<PickResult> pickImageFile() async {
-  final input = web.FileUploadInputElement()
+  final input = (web.document.createElement('input') as web.HTMLInputElement)
+    ..type = 'file'
     ..accept = 'image/*'
     ..style.display = 'none';
   web.document.body?.appendChild(input);

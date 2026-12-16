@@ -60,9 +60,16 @@ class AppController extends ChangeNotifier {
   Future<String?> login({
     required String username,
     required String password,
-    required String role,
-  }) =>
-      run(() => _repo.login(username: username, password: password, role: role));
+    String role = '',
+    String workspace = '',
+  }) => run(
+    () => _repo.login(
+      username: username,
+      password: password,
+      role: role,
+      workspace: workspace,
+    ),
+  );
 
   Future<void> logout() async {
     await _repo.logout();

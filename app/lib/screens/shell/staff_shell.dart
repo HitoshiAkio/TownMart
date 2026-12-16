@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
-import '../../state/app_controller.dart';
 import '../../state/app_scope.dart';
 import '../../widgets/common.dart';
 import '../checkout_screen.dart';
@@ -91,7 +90,8 @@ class _StaffShellState extends State<StaffShell> {
                         navItems: _navItems,
                         selectedIndex: _selectedIndex,
                         onSelect: _onSelect,
-                        controls: _controls(controller),
+                        // Staff workspace isolation: no in-app workspace switcher.
+                        controls: null,
                         height: 78,
                         margin: EdgeInsets.symmetric(
                           horizontal: narrow ? 10 : 30,
@@ -125,51 +125,5 @@ class _StaffShellState extends State<StaffShell> {
         },
       ),
     );
-  }
-
-  Widget _controls(AppController controller) {
-    final businesses = [
-      for (final business in controller.visibleBusinesses)
-        BusinessOption(id: business.id, name: business.name),
-    ];
-    return ContextControls(
-      businesses: businesses,
-      activeBusinessId: controller.activeBusinessId,
-      onSwitch: (businessId) async {
-        final error = await controller.switchBusiness(businessId);
-        if (!mounted) return;
-        if (error != null) {
-          showAppToast(context, error);
-          return;
-        }
-        checkoutCart.clear();
-        showAppToast(context, 'Switched to ${controller.activeBusiness.name}');
-      },
-      onConfirmSwitch: (_) => _confirmSwitch(),
-    );
-  }
-
-  Future<bool> _confirmSwitch() async {
-    if (checkoutCart.count == 0) return true;
-    final proceed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Switch business?'),
-        content: const Text(
-          'Switching businesses clears the current checkout. Continue?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-    return proceed ?? false;
   }
 }

@@ -512,6 +512,10 @@ class Business {
     required this.name,
     required this.createdAt,
     this.accent = '',
+    this.baseName = '',
+    this.branchNumber = 0,
+    this.location = '',
+    this.businessType = 'Store',
     List<Category>? categories,
     List<Product>? items,
     List<Sale>? sales,
@@ -531,6 +535,10 @@ class Business {
   String name;
   final String createdAt;
   final String accent;
+  String baseName;
+  int branchNumber;
+  String location;
+  String businessType;
   List<Category> categories;
   List<Product> items;
   List<Sale> sales;
@@ -539,49 +547,70 @@ class Business {
   List<StockRequest> requests;
   BusinessPreferences preferences;
 
-  factory Business.fromJson(Map<String, dynamic> json) => Business(
-    id: json['id'] as String? ?? '',
-    name: json['name'] as String? ?? '',
-    createdAt: json['createdAt'] as String? ?? '',
-    accent: json['accent'] as String? ?? '',
-    categories:
-        (json['categories'] as List<dynamic>?)
-            ?.map((e) => Category.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        <Category>[],
-    items:
-        (json['items'] as List<dynamic>?)
-            ?.map((e) => Product.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        <Product>[],
-    sales:
-        (json['sales'] as List<dynamic>?)
-            ?.map((e) => Sale.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        <Sale>[],
-    stockMovements:
-        (json['stockMovements'] as List<dynamic>?)
-            ?.map((e) => StockMovement.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        <StockMovement>[],
-    history:
-        (json['history'] as List<dynamic>?)
-            ?.map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        <HistoryEntry>[],
-    requests:
-        (json['requests'] as List<dynamic>?)
-            ?.map((e) => StockRequest.fromJson(e as Map<String, dynamic>))
-            .toList() ??
-        <StockRequest>[],
-    preferences: BusinessPreferences.fromJson(
-      (json['preferences'] as Map<String, dynamic>?) ?? const {},
-    ),
-  );
+  bool get isTagpuan =>
+      name.toLowerCase().contains('tagpuan') ||
+      businessType.toLowerCase() == 'coffee shop';
+
+  factory Business.fromJson(Map<String, dynamic> json) {
+    final prefsMap = (json['preferences'] as Map<String, dynamic>?) ?? const {};
+    return Business(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      createdAt: json['createdAt'] as String? ?? '',
+      accent: json['accent'] as String? ?? '',
+      baseName: (json['baseName'] ?? prefsMap['baseName'] ?? json['name'] ?? '')
+          .toString(),
+      branchNumber:
+          ((json['branchNumber'] ?? prefsMap['branchNumber']) as num?)
+              ?.toInt() ??
+          0,
+      location: (json['location'] ?? prefsMap['location'] ?? '').toString(),
+      businessType:
+          (json['businessType'] ?? prefsMap['businessType'] ?? 'Store')
+              .toString(),
+      categories:
+          (json['categories'] as List<dynamic>?)
+              ?.map((e) => e is String
+                  ? Category(id: e.toLowerCase(), businessId: json['id'] as String? ?? '', name: e)
+                  : Category.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          <Category>[],
+      items:
+          (json['items'] as List<dynamic>?)
+              ?.map((e) => Product.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          <Product>[],
+      sales:
+          (json['sales'] as List<dynamic>?)
+              ?.map((e) => Sale.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          <Sale>[],
+      stockMovements:
+          (json['stockMovements'] as List<dynamic>?)
+              ?.map((e) => StockMovement.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          <StockMovement>[],
+      history:
+          (json['history'] as List<dynamic>?)
+              ?.map((e) => HistoryEntry.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          <HistoryEntry>[],
+      requests:
+          (json['requests'] as List<dynamic>?)
+              ?.map((e) => StockRequest.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          <StockRequest>[],
+      preferences: BusinessPreferences.fromJson(prefsMap),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    'baseName': baseName.isEmpty ? name : baseName,
+    'branchNumber': branchNumber,
+    'location': location,
+    'businessType': businessType,
     'createdAt': createdAt,
     'accent': accent,
     'categories': categories.map((e) => e.toJson()).toList(),
@@ -604,7 +633,9 @@ class User {
     required this.role,
     this.active = true,
     List<String>? businessIds,
-  }) : businessIds = businessIds ?? <String>[];
+    Map<String, bool>? permissions,
+  }) : businessIds = businessIds ?? <String>[],
+       permissions = permissions ?? <String, bool>{};
 
   final String id;
   final String username;
@@ -614,8 +645,9 @@ class User {
   final String role;
   bool active;
   List<String> businessIds;
+  Map<String, bool> permissions;
 
-  bool get isAdmin => role == 'Admin';
+  bool get isAdmin => role == 'Admin' || role == 'Owner';
 
   factory User.fromJson(Map<String, dynamic> json) => User(
     id: json['id'] as String? ?? '',
@@ -630,6 +662,10 @@ class User {
             ?.map((e) => e.toString())
             .toList() ??
         <String>[],
+    permissions:
+        ((json['permissions'] as Map<String, dynamic>?) ?? const {}).map(
+          (k, v) => MapEntry(k, v == true),
+        ),
   );
 
   Map<String, dynamic> toJson() => {
@@ -641,7 +677,62 @@ class User {
     'role': role,
     'active': active,
     'businessIds': businessIds,
+    if (permissions.isNotEmpty) 'permissions': permissions,
   };
+}
+
+class HeldOrder {
+  HeldOrder({
+    required this.id,
+    required this.label,
+    required this.status,
+    required this.items,
+    required this.totalCents,
+  });
+
+  final String id;
+  final String label;
+  final String status;
+  final List<Map<String, dynamic>> items;
+  final int totalCents;
+
+  factory HeldOrder.fromJson(Map<String, dynamic> json) => HeldOrder(
+    id: json['id'] as String? ?? '',
+    label: json['label'] as String? ?? 'Held Order',
+    status: (json['status'] as String? ?? 'HELD').toUpperCase(),
+    items: ((json['items'] as List<dynamic>?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList(),
+    totalCents: (json['totalCents'] as num?)?.toInt() ?? 0,
+  );
+}
+
+class StaffSalesSummary {
+  const StaffSalesSummary({
+    required this.userId,
+    required this.userName,
+    required this.role,
+    required this.orderCount,
+    required this.unitsSold,
+    required this.totalCents,
+  });
+
+  final String userId;
+  final String userName;
+  final String role;
+  final int orderCount;
+  final int unitsSold;
+  final int totalCents;
+
+  factory StaffSalesSummary.fromJson(Map<String, dynamic> json) =>
+      StaffSalesSummary(
+        userId: json['userId'] as String? ?? '',
+        userName: json['userName'] as String? ?? 'Staff',
+        role: json['role'] as String? ?? 'Staff',
+        orderCount: (json['orderCount'] as num?)?.toInt() ?? 0,
+        unitsSold: (json['unitsSold'] as num?)?.toInt() ?? 0,
+        totalCents: (json['totalCents'] as num?)?.toInt() ?? 0,
+      );
 }
 
 class Profile {

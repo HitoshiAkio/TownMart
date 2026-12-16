@@ -50,8 +50,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final query = _query.trim().toLowerCase();
     final filtered = history.where((entry) {
       final date = dayInManila(entry.timestamp);
-      return (_from.isEmpty || date >= _from) &&
-          (_to.isEmpty || date <= _to) &&
+      return (_from.isEmpty || date.compareTo(_from) >= 0) &&
+          (_to.isEmpty || date.compareTo(_to) <= 0) &&
           (_action.isEmpty || entry.resolvedAction == _action) &&
           (_user.isEmpty || entry.actor == _user) &&
           (query.isEmpty ||

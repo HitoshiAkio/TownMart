@@ -101,12 +101,14 @@ class LocalRepository implements InventoryRepository {
   Future<User> login({
     required String username,
     required String password,
-    required String role,
+    String role = '',
+    String workspace = '',
   }) async {
     final normalized = username.trim().toLowerCase();
     User? match;
     for (final user in _data.users) {
-      if (user.username.toLowerCase() == normalized) {
+      if (user.username.toLowerCase() == normalized ||
+          user.email.toLowerCase() == normalized) {
         match = user;
         break;
       }
@@ -121,18 +123,25 @@ class LocalRepository implements InventoryRepository {
       throw InventoryException('Incorrect username or password');
     }
 
-    final wantsAdmin = role == 'Admin';
-    if ((wantsAdmin && match.role != 'Admin') ||
-        (!wantsAdmin && match.role == 'Admin')) {
-      throw InventoryException(
-        wantsAdmin
-            ? 'This account is not an admin account. Choose Staff login instead.'
-            : 'This account is not a staff account. Choose Admin login instead.',
-      );
-    }
-
     if (!match.active) {
       throw InventoryException('This account is disabled. Contact the admin.');
+    }
+
+    if (workspace.trim().isNotEmpty) {
+      final wsLower = workspace.trim().toLowerCase();
+      final allowed = _data.businesses.values.where(
+        (b) => match!.isAdmin || match.businessIds.contains(b.id),
+      );
+      final picked = allowed.where((b) {
+        if (wsLower == 'tagpuan') {
+          return b.name.toLowerCase().contains('tagpuan') ||
+              b.businessType.toLowerCase() == 'coffee shop';
+        }
+        return !b.name.toLowerCase().contains('tagpuan');
+      });
+      if (picked.isNotEmpty) {
+        _activeBusinessId = picked.first.id;
+      }
     }
 
     _session = Session(
@@ -768,24 +777,42 @@ class LocalRepository implements InventoryRepository {
 
   // ------------------------------------------------------------- businesses
 
+  final List<HeldOrder> _localHeldOrders = <HeldOrder>[];
+
   @override
-  Future<Business> createBusiness(String name, String accent) async {
+  Future<Business> createBusiness(
+    String name,
+    String accent, {
+    String location = '',
+    String businessType = 'Store',
+  }) async {
     final user = currentUser;
     if (user == null || !Permissions.can(user.role, 'business.add')) {
       throw InventoryException("You don't have access to add businesses.");
     }
-    final cleanName = name.trim();
-    if (cleanName.length < 2 || cleanName.length > 40) {
+    final cleanBase = name.trim();
+    final cleanLoc = location.trim();
+    if (cleanBase.length < 2 || cleanBase.length > 40) {
       throw InventoryException('Business names must be 2 to 40 characters.');
     }
-    final duplicate = _data.businesses.values.any(
-      (business) => business.name.toLowerCase() == cleanName.toLowerCase(),
-    );
-    if (duplicate) {
-      throw InventoryException('That business name is already in use.');
+    final baseKey = cleanBase.toLowerCase();
+    final matching = _data.businesses.values.where((b) {
+      final bBase = (b.baseName.isNotEmpty ? b.baseName : b.name).toLowerCase();
+      return bBase == baseKey || b.name.toLowerCase() == baseKey;
+    }).toList();
+    var branchNum = 0;
+    if (matching.isNotEmpty) {
+      final maxB = matching.fold<int>(
+        0,
+        (m, b) => b.branchNumber > m ? b.branchNumber : m,
+      );
+      branchNum = matching.length > maxB ? matching.length : maxB + 1;
     }
+    final displayName = cleanLoc.isNotEmpty
+        ? '$cleanBase ($cleanLoc)'
+        : (branchNum > 0 ? '$cleanBase - Branch $branchNum' : cleanBase);
 
-    var slug = cleanName
+    var slug = cleanBase
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
         .replaceAll(RegExp(r'^-+|-+$'), '');
@@ -794,7 +821,11 @@ class LocalRepository implements InventoryRepository {
 
     final business = Business(
       id: id,
-      name: cleanName,
+      name: displayName,
+      baseName: cleanBase,
+      branchNumber: branchNum,
+      location: cleanLoc,
+      businessType: businessType,
       createdAt: DateTime.now().toIso8601String(),
       accent: accent,
       preferences: const BusinessPreferences(),
@@ -803,7 +834,7 @@ class LocalRepository implements InventoryRepository {
 
     User? admin;
     for (final entry in _data.users) {
-      if (entry.role == 'Admin') {
+      if (entry.role == 'Admin' || entry.role == 'Owner') {
         admin = entry;
         break;
       }
@@ -812,9 +843,76 @@ class LocalRepository implements InventoryRepository {
       admin.businessIds.add(id);
     }
 
-    _appendAction('BUSINESS_ADDED', cleanName, user, id);
+    _appendAction('BUSINESS_ADDED', displayName, user, id);
     await _persist();
     return business;
+  }
+
+  @override
+  Future<List<HeldOrder>> listHeldOrders() async {
+    return _localHeldOrders
+        .where((o) => o.status == 'HELD' || o.status == 'PENDING')
+        .toList(growable: false);
+  }
+
+  @override
+  Future<HeldOrder> saveHeldOrder({
+    required String label,
+    required String status,
+    required List<Map<String, dynamic>> items,
+    required int totalCents,
+  }) async {
+    final order = HeldOrder(
+      id: makeId(),
+      label: label,
+      status: status.toUpperCase(),
+      items: items,
+      totalCents: totalCents,
+    );
+    _localHeldOrders.insert(0, order);
+    return order;
+  }
+
+  @override
+  Future<void> updateHeldOrder(
+    String orderId, {
+    required String status,
+    String? voidReason,
+  }) async {
+    final idx = _localHeldOrders.indexWhere((o) => o.id == orderId);
+    if (idx >= 0) {
+      final prev = _localHeldOrders[idx];
+      _localHeldOrders[idx] = HeldOrder(
+        id: prev.id,
+        label: prev.label,
+        status: status.toUpperCase(),
+        items: prev.items,
+        totalCents: prev.totalCents,
+      );
+    }
+  }
+
+  @override
+  Future<List<StaffSalesSummary>> staffSalesReport({String range = '30'}) async {
+    final bizSales = sales(_activeBusinessId);
+    final byUser = <String, StaffSalesSummary>{};
+    for (final s in bizSales) {
+      final r = s.role.trim().toLowerCase();
+      if (r != 'staff' && r != 'manager') continue;
+      final units = s.items.fold<int>(0, (sum, it) => sum + it.qty);
+      final prev = byUser[s.userId];
+      byUser[s.userId] = StaffSalesSummary(
+        userId: s.userId,
+        userName: s.userName,
+        role: r == 'manager' ? 'Manager' : 'Staff',
+        orderCount: (prev?.orderCount ?? 0) + 1,
+        unitsSold: (prev?.unitsSold ?? 0) + units,
+        totalCents: (prev?.totalCents ?? 0) + s.totalCents,
+      );
+    }
+    final list = byUser.values.toList()
+      ..sort((a, b) => b.unitsSold.compareTo(a.unitsSold));
+    return list;
   }
 
   @override

@@ -6,9 +6,12 @@ import 'data/local_repository.dart';
 import 'data/repository.dart';
 import 'state/app_controller.dart';
 
-/// Set at build time with `--dart-define=API_BASE=https://<worker>.workers.dev`.
-/// An empty value keeps the local prototype mode available for development.
-const String kApiBaseUrl = String.fromEnvironment('API_BASE');
+/// Defaults to the live TownMart Cloudflare Worker API.
+/// Override with `--dart-define=API_BASE=...` or `--dart-define=API_BASE=` for local prototype mode.
+const String kApiBaseUrl = String.fromEnvironment(
+  'API_BASE',
+  defaultValue: 'https://townmart-api.townmart-tism-api.workers.dev',
+);
 
 InventoryRepository buildRepository() {
   if (kApiBaseUrl.isNotEmpty) {

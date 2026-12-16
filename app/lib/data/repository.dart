@@ -23,10 +23,10 @@ class Permissions {
     'request.create',
   };
 
-  /// Admins hold `*`; Staff and Manager share the same limited set.
+  /// Admins and Owners hold full business access; Staff and Manager share limited defaults.
   static bool can(String? role, String action) {
     if (role == null || role.isEmpty) return false;
-    if (role == 'Admin') return true;
+    if (role == 'Admin' || role == 'Owner') return true;
     return staffActions.contains(action);
   }
 }
@@ -109,7 +109,8 @@ abstract class InventoryRepository {
   Future<User> login({
     required String username,
     required String password,
-    required String role,
+    String role = '',
+    String workspace = '',
   });
   Future<void> logout();
   Future<void> forgotPassword({
@@ -152,8 +153,28 @@ abstract class InventoryRepository {
   Future<Sale> createSale(List<CartLine> lines);
 
   // -------------------------------------------------------------- businesses
-  Future<Business> createBusiness(String name, String accent);
+  Future<Business> createBusiness(
+    String name,
+    String accent, {
+    String location = '',
+    String businessType = 'Store',
+  });
   Future<void> renameBusiness(String businessId, String name);
+
+  // ---------------------------------------------------- held orders & reports
+  Future<List<HeldOrder>> listHeldOrders();
+  Future<HeldOrder> saveHeldOrder({
+    required String label,
+    required String status,
+    required List<Map<String, dynamic>> items,
+    required int totalCents,
+  });
+  Future<void> updateHeldOrder(
+    String orderId, {
+    required String status,
+    String? voidReason,
+  });
+  Future<List<StaffSalesSummary>> staffSalesReport({String range = '30'});
 
   // ---------------------------------------------------------------- accounts
   Future<User> createStaffAccount(AccountInput input);

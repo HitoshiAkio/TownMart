@@ -48,6 +48,116 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String _query = '';
   String _category = '';
   bool _submitting = false;
+  List<HeldOrder> _heldOrders = const <HeldOrder>[];
+  bool _loadedHeld = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loadedHeld) {
+      _loadedHeld = true;
+      _refreshHeldOrders();
+    }
+  }
+
+  Future<void> _refreshHeldOrders() async {
+    try {
+      final controller = AppScope.of(context);
+      final list = await controller.repo.listHeldOrders();
+      if (!mounted) return;
+      setState(() => _heldOrders = list);
+    } catch (_) {}
+  }
+
+  Future<void> _saveHeld(String status, List<Product> products) async {
+    if (checkoutCart.isEmpty) {
+      showAppToast(context, 'Add at least one item to the cart first.');
+      return;
+    }
+    final labelCtrl = TextEditingController(
+      text: status == 'PENDING' ? 'Pending Order' : 'Held Order',
+    );
+    final label = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(status == 'PENDING' ? 'Mark Pending Checkout' : 'Hold Current Order'),
+        content: TextField(
+          controller: labelCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Order label / customer'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(labelCtrl.text.trim()),
+            child: Text(status == 'PENDING' ? 'Save Pending' : 'Hold Order'),
+          ),
+        ],
+      ),
+    );
+    if (label == null || !mounted) return;
+    final items = <Map<String, dynamic>>[];
+    var totalCents = 0;
+    for (final entry in checkoutCart.quantities.entries) {
+      final p = products.where((it) => it.id == entry.key).firstOrNull;
+      if (p == null) continue;
+      totalCents += p.priceCents * entry.value;
+      items.add({
+        'productId': p.id,
+        'name': p.name,
+        'qty': entry.value,
+        'priceCents': p.priceCents,
+      });
+    }
+    try {
+      final controller = AppScope.of(context);
+      await controller.repo.saveHeldOrder(
+        label: label.isEmpty ? 'Order' : label,
+        status: status,
+        items: items,
+        totalCents: totalCents,
+      );
+      checkoutCart.clear();
+      await _refreshHeldOrders();
+      if (mounted) showAppToast(context, 'Order saved as $status.');
+    } catch (e) {
+      if (mounted) showAppToast(context, e.toString());
+    }
+  }
+
+  Future<void> _resumeHeldOrder(HeldOrder order, List<Product> products) async {
+    var restored = 0;
+    for (final it in order.items) {
+      final pid = it['productId']?.toString() ?? '';
+      final name = (it['name'] ?? it['nameSnapshot'] ?? '').toString().trim().toLowerCase();
+      final qty = (it['qty'] as num?)?.toInt() ?? 1;
+      final p = products.where((prod) {
+        if (pid.isNotEmpty && prod.id == pid) return true;
+        return name.isNotEmpty && prod.name.trim().toLowerCase() == name;
+      }).firstOrNull;
+      if (p == null || p.checkoutAvailableQuantity <= 0) continue;
+      final next = ((checkoutCart.quantities[p.id] ?? 0) + qty)
+          .clamp(1, p.checkoutAvailableQuantity);
+      checkoutCart.quantities[p.id] = next;
+      restored += qty;
+    }
+    checkoutCart.changed();
+    if (restored == 0) {
+      if (mounted) showAppToast(context, 'No available items left to restore.');
+      return;
+    }
+    try {
+      final controller = AppScope.of(context);
+      await controller.repo.updateHeldOrder(order.id, status: 'COMPLETED');
+      await _refreshHeldOrders();
+    } catch (_) {}
+    if (mounted) {
+      showAppToast(
+        context,
+        'Loaded "${order.label}" into checkout — add more items or complete checkout.',
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -525,6 +635,110 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               onPressed: units == 0 || _submitting ? null : _complete,
             ),
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Hold',
+                  variant: AppButtonVariant.soft,
+                  height: 32,
+                  fontSize: 10,
+                  onPressed: units == 0 ? null : () => _saveHeld('HELD', products),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: AppButton(
+                  label: 'Pending',
+                  variant: AppButtonVariant.soft,
+                  height: 32,
+                  fontSize: 10,
+                  onPressed: units == 0 ? null : () => _saveHeld('PENDING', products),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: AppButton(
+                  label: 'Void',
+                  variant: AppButtonVariant.remove,
+                  height: 32,
+                  fontSize: 10,
+                  onPressed: units == 0
+                      ? null
+                      : () {
+                          checkoutCart.clear();
+                          showAppToast(context, 'Checkout cart voided.');
+                        },
+                ),
+              ),
+            ],
+          ),
+          if (_heldOrders.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text(
+              'Held & Pending Orders (tap to resume)',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final order in _heldOrders)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: InkWell(
+                  onTap: () => _resumeHeldOrder(order, products),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFAF6EF),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE5DACB)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${order.label} · ${order.status}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '${order.items.length} item(s) · ${moneyCents(order.totalCents)} · Tap to resume',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Void order',
+                          icon: const Icon(Icons.close, size: 16, color: Color(0xFFB52D28)),
+                          onPressed: () async {
+                            final ctrl = AppScope.of(context);
+                            await ctrl.repo.updateHeldOrder(order.id, status: 'VOIDED');
+                            await _refreshHeldOrders();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
           const SizedBox(height: 10),
           const Text(
             'Completing checkout records the sale and deducts the purchased '

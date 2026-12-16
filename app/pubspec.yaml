@@ -63,6 +63,8 @@ flutter:
   assets:
     - assets/cafe-inventory-illustration.jpeg
     - assets/sleepydevs-coding-cat-logo.png
+    - assets/tagpuan-logo.jpg
+    - assets/townmart-app-icon-512.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

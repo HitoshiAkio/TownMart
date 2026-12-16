@@ -180,20 +180,22 @@ class ApiRepository implements InventoryRepository {
   Future<User> login({
     required String username,
     required String password,
-    required String role,
+    String role = '',
+    String workspace = '',
   }) async {
-    final body = await _post('/api/auth/login', {
-      'username': username,
+    final payload = <String, dynamic>{
+      'username': username.trim(),
       'password': password,
-      'role': role,
-    });
+    };
+    if (workspace.trim().isNotEmpty) payload['workspace'] = workspace.trim();
+    final body = await _post('/api/auth/login', payload);
     _token = body['token'] as String?;
     if (_token != null) await _sessionStore.write('townmart_api_token', _token!);
     final user = User.fromJson(body['user'] as Map<String, dynamic>);
     _currentUser = user;
-    _activeBusinessId = user.businessIds.isNotEmpty
-        ? user.businessIds.first
-        : 'townmart';
+    _activeBusinessId =
+        (body['activeBusinessId'] as String?) ??
+        (user.businessIds.isNotEmpty ? user.businessIds.first : 'townmart');
     await _refreshAll();
     return user;
   }
@@ -399,9 +401,17 @@ class ApiRepository implements InventoryRepository {
   // ------------------------------------------------------------- businesses
 
   @override
-  Future<Business> createBusiness(String name, String accent) async {
+  Future<Business> createBusiness(
+    String name,
+    String accent, {
+    String location = '',
+    String businessType = 'Store',
+  }) async {
     final body = await _post('/api/businesses', {
       'name': name,
+      'baseName': name,
+      'location': location.trim(),
+      'businessType': businessType,
       'accent': accent,
     });
     await _refreshBusinesses();
@@ -412,6 +422,62 @@ class ApiRepository implements InventoryRepository {
   Future<void> renameBusiness(String businessId, String name) async {
     await _patch('/api/businesses/$businessId', {'name': name});
     await _refreshBusinesses();
+  }
+
+  @override
+  Future<List<HeldOrder>> listHeldOrders() async {
+    final body = await _get('/api/held-orders');
+    final list = (body['orders'] as List<dynamic>?) ?? const [];
+    return list
+        .map((e) => HeldOrder.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  @override
+  Future<HeldOrder> saveHeldOrder({
+    required String label,
+    required String status,
+    required List<Map<String, dynamic>> items,
+    required int totalCents,
+  }) async {
+    final body = await _post('/api/held-orders', {
+      'label': label,
+      'status': status,
+      'items': items,
+      'totalCents': totalCents,
+    });
+    return HeldOrder.fromJson(
+      Map<String, dynamic>.from(body['order'] as Map),
+    );
+  }
+
+  @override
+  Future<void> updateHeldOrder(
+    String orderId, {
+    required String status,
+    String? voidReason,
+  }) async {
+    await _patch('/api/held-orders/$orderId', {
+      'status': status,
+      if (voidReason != null) 'voidReason': voidReason,
+    });
+  }
+
+  @override
+  Future<List<StaffSalesSummary>> staffSalesReport({String range = '30'}) async {
+    final body = await _get('/api/reports/staff-sales?range=$range');
+    final list = (body['staffSales'] as List<dynamic>?) ?? const [];
+    return list
+        .map(
+          (e) => StaffSalesSummary.fromJson(
+            Map<String, dynamic>.from(e as Map),
+          ),
+        )
+        .where((s) {
+          final r = s.role.trim().toLowerCase();
+          return r == 'staff' || r == 'manager';
+        })
+        .toList();
   }
 
   // --------------------------------------------------------------- accounts

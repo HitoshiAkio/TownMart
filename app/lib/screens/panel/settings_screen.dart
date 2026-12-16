@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import '../../core/utils.dart';
 import '../../models/models.dart';
+import '../../state/app_controller.dart';
 import '../../state/app_scope.dart';
 import '../../widgets/common.dart';
 import '../../widgets/photo_field.dart';
@@ -681,7 +682,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
 
 /// Alias so the private helpers above can name the controller type without
 /// importing the state layer into every signature.
-typedef AppControllerRef = AppScope;
+typedef AppControllerRef = AppController;
 
 // ------------------------------------------------------------ add business
 
@@ -705,6 +706,8 @@ class _BusinessDialogState extends State<BusinessDialog> {
   ];
 
   final _nameController = TextEditingController();
+  final _locationController = TextEditingController();
+  String _businessType = 'Store';
   String _accent = '#e77c1f';
   String? _message;
   bool _saving = false;
@@ -712,12 +715,14 @@ class _BusinessDialogState extends State<BusinessDialog> {
   @override
   void dispose() {
     _nameController.dispose();
+    _locationController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (_saving) return;
     final name = _nameController.text.trim();
+    final location = _locationController.text.trim();
     if (name.length < 2 || name.length > 40) {
       setState(() => _message = 'Business names must be 2 to 40 characters.');
       return;
@@ -725,7 +730,12 @@ class _BusinessDialogState extends State<BusinessDialog> {
     setState(() => _saving = true);
     final controller = AppScope.of(context);
     final error = await controller.run(
-      () => controller.repo.createBusiness(name, _accent),
+      () => controller.repo.createBusiness(
+        name,
+        _accent,
+        location: location,
+        businessType: _businessType,
+      ),
     );
     if (!mounted) return;
     if (error != null) {
@@ -793,6 +803,48 @@ class _BusinessDialogState extends State<BusinessDialog> {
                   autofocus: true,
                   decoration: const InputDecoration(counterText: ''),
                   onSubmitted: (_) => _submit(),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Location / Place (optional)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF43382f),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _locationController,
+                  maxLength: 40,
+                  decoration: const InputDecoration(
+                    counterText: '',
+                    hintText: 'e.g. Downtown, Cebu, SM North',
+                    helperText:
+                        'Same name creates a separate Branch. Location formats as "(Business Name) (Place)".',
+                    helperMaxLines: 2,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Business type',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF43382f),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: _businessType,
+                  items: const [
+                    DropdownMenuItem(value: 'Store', child: Text('Store (Retail / Grocery)')),
+                    DropdownMenuItem(value: 'Coffee Shop', child: Text('Coffee Shop (Tagpuan / Recipes)')),
+                    DropdownMenuItem(value: 'Foods', child: Text('Foods (Restaurant)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _businessType = v);
+                  },
                 ),
                 const SizedBox(height: 12),
                 const Text(

@@ -18,10 +18,19 @@ class _LoginScreenState extends State<LoginScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  bool _staffMode = false;
+  String _selectedWorkspace = ''; // '' = picker, 'townmart' | 'tagpuan'
   bool _showPassword = false;
   bool _submitting = false;
   String? _error;
+
+  bool get _isTagpuan => _selectedWorkspace == 'tagpuan';
+  String get _wsTitle => _isTagpuan ? 'Tagpuan' : 'Town Mart';
+  String get _wsSub => _isTagpuan
+      ? 'Coffee Shop & Cafe Recipe Workspace'
+      : 'Retail & Grocery Inventory Workspace';
+  String get _wsLogo => _isTagpuan
+      ? 'assets/tagpuan-logo.jpg'
+      : 'assets/townmart-app-icon-512.png';
 
   @override
   void dispose() {
@@ -40,7 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final error = await widget.controller.login(
       username: _usernameController.text,
       password: _passwordController.text,
-      role: _staffMode ? 'Staff' : 'Admin',
+      workspace: _selectedWorkspace,
     );
 
     if (!mounted) return;
@@ -53,9 +62,9 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  void _setMode(bool staff) {
+  void _selectWorkspace(String ws) {
     setState(() {
-      _staffMode = staff;
+      _selectedWorkspace = ws;
       _error = null;
     });
   }
@@ -105,6 +114,73 @@ class _LoginScreenState extends State<LoginScreen> {
                 height: panelHeight,
                 child: _buildPanel(wide),
               ),
+              // Dynamic workspace hero branding on right side (wide screens).
+              if (wide)
+                Positioned(
+                  left: panelWidth + 32,
+                  right: 32,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(18),
+                            child: Image.asset(
+                              _wsLogo,
+                              width: 72,
+                              height: 72,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Flexible(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _isTagpuan ? 'TAGPUAN' : 'TOWN MART',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.5,
+                                    color: _isTagpuan
+                                        ? const Color(0xFF8B5228)
+                                        : AppColors.orangeDark,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Inventory Management System',
+                                  style: TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                    height: 1.12,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _isTagpuan
+                                      ? 'Coffee shop inventory & recipes, all in one place.'
+                                      : 'Everything your store needs, all in one place.',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: Color(0xFF5A524B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // Hand-written caption.
               Positioned(
                 right: 22,
@@ -146,160 +222,250 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 340),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Eyebrow('Portal'),
-                const SizedBox(height: 7),
-                Text(
-                  _staffMode ? 'Staff sign in' : 'Welcome back!',
-                  style: const TextStyle(
-                    fontSize: 23,
-                    letterSpacing: 0.4,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  _staffMode
-                      ? 'Sign in with the staff username and password assigned by your administrator.'
-                      : 'Sign in to manage your store inventory.',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF77716b)),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _ModeButton(
-                        label: 'Admin login',
-                        active: !_staffMode,
-                        onTap: () => _setMode(false),
-                      ),
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Eyebrow('WORKSPACE PORTAL'),
+                  const SizedBox(height: 7),
+                  Text(
+                    _selectedWorkspace.isEmpty
+                        ? 'Choose Workspace'
+                        : 'Log in to $_wsTitle',
+                    style: const TextStyle(
+                      fontSize: 23,
+                      letterSpacing: 0.2,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _ModeButton(
-                        label: 'Staff login',
-                        active: _staffMode,
-                        onTap: () => _setMode(true),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 23),
-                Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 23, vertical: 22),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x0c59371a),
-                        blurRadius: 18,
-                        offset: Offset(0, 6),
-                      ),
-                    ],
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _fieldLabel('Username'),
-                      _textField(
-                        controller: _usernameController,
-                        hint: 'Enter your username',
-                        autofill: const [AutofillHints.username],
-                        onSubmitted: (_) => _submit(),
-                      ),
-                      const SizedBox(height: 12),
-                      _fieldLabel('Password'),
-                      _textField(
-                        controller: _passwordController,
-                        hint: 'Enter your password',
-                        obscure: !_showPassword,
-                        autofill: const [AutofillHints.password],
-                        onSubmitted: (_) => _submit(),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: Checkbox(
-                              value: _showPassword,
-                              onChanged: (value) => setState(
-                                () => _showPassword = value ?? false,
-                              ),
-                              activeColor: AppColors.orange,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
-                              visualDensity: VisualDensity.compact,
-                            ),
+                  const SizedBox(height: 5),
+                  Text(
+                    _selectedWorkspace.isEmpty
+                        ? 'Select which workspace you want to access.'
+                        : 'Enter your account email and password to continue.',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF77716b)),
+                  ),
+                  const SizedBox(height: 18),
+                  if (_selectedWorkspace.isEmpty) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _WorkspaceCardButton(
+                            logoAsset: 'assets/townmart-app-icon-512.png',
+                            title: 'Town Mart',
+                            subtitle: 'Retail & Grocery',
+                            accent: AppColors.orange,
+                            onTap: () => _selectWorkspace('townmart'),
                           ),
-                          const SizedBox(width: 5),
-                          const Text(
-                            'Show password',
-                            style:
-                                TextStyle(fontSize: 10, color: Color(0xFF716c67)),
-                          ),
-                        ],
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          _error!,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFFb52d28),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _WorkspaceCardButton(
+                            logoAsset: 'assets/tagpuan-logo.jpg',
+                            title: 'Tagpuan',
+                            subtitle: 'Coffee Shop & Recipes',
+                            accent: const Color(0xFF8B5228),
+                            onTap: () => _selectWorkspace('tagpuan'),
                           ),
                         ),
                       ],
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 34,
-                        child: AppButton(
-                          label: _submitting
-                              ? 'SIGNING IN...'
-                              : (_staffMode ? 'STAFF LOGIN' : 'ADMIN LOGIN'),
-                          variant: AppButtonVariant.primary,
-                          onPressed: _submitting ? null : _submit,
-                          expanded: true,
-                          height: 34,
+                    ),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _isTagpuan
+                            ? const Color(0xFFFDF3EA)
+                            : const Color(0xFFF3F8F5),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _isTagpuan
+                              ? const Color(0xFFE6C2A3)
+                              : const Color(0xFFC5DFCE),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Center(
-                        child: TextButton(
-                          onPressed: _openForgotPasswordDialog,
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: const Text(
-                            'Forgot Password?',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.orangeDark,
-                              fontWeight: FontWeight.w600,
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.asset(
+                              _wsLogo,
+                              width: 34,
+                              height: 34,
+                              fit: BoxFit.cover,
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '$_wsTitle Workspace',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                Text(
+                                  _wsSub,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: Color(0xFF6B655F),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _selectWorkspace(''),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              backgroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            child: const Text(
+                              '← Switch',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 20,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x0c59371a),
+                            blurRadius: 18,
+                            offset: Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _fieldLabel('Email or username'),
+                          _textField(
+                            controller: _usernameController,
+                            hint: 'Enter your account email or username',
+                            autofill: const [AutofillHints.username],
+                            onSubmitted: (_) => _submit(),
+                          ),
+                          const SizedBox(height: 12),
+                          _fieldLabel('Password'),
+                          _textField(
+                            controller: _passwordController,
+                            hint: 'Enter your password',
+                            obscure: !_showPassword,
+                            autofill: const [AutofillHints.password],
+                            onSubmitted: (_) => _submit(),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: Checkbox(
+                                  value: _showPassword,
+                                  onChanged: (value) => setState(
+                                    () => _showPassword = value ?? false,
+                                  ),
+                                  activeColor: AppColors.orange,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              const Text(
+                                'Show password',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: Color(0xFF716c67),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_error != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              _error!,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFFb52d28),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 36,
+                            child: AppButton(
+                              label: _submitting
+                                  ? 'SIGNING IN...'
+                                  : 'SIGN IN TO ${_wsTitle.toUpperCase()}',
+                              variant: AppButtonVariant.primary,
+                              onPressed: _submitting ? null : _submit,
+                              expanded: true,
+                              height: 36,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Center(
+                            child: TextButton(
+                              onPressed: _openForgotPasswordDialog,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Text(
+                                'Forgot Password?',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.orangeDark,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -488,41 +654,77 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class _ModeButton extends StatelessWidget {
-  const _ModeButton({
-    required this.label,
-    required this.active,
+class _WorkspaceCardButton extends StatelessWidget {
+  const _WorkspaceCardButton({
+    required this.logoAsset,
+    required this.title,
+    required this.subtitle,
+    required this.accent,
     required this.onTap,
   });
 
-  final String label;
-  final bool active;
+  final String logoAsset;
+  final String title;
+  final String subtitle;
+  final Color accent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: active ? AppColors.orange : const Color(0xFFdededc),
-      borderRadius: BorderRadius.circular(18),
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      elevation: 2,
+      shadowColor: const Color(0x14000000),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
-          height: 34,
-          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: active ? AppColors.orange : const Color(0xFFd6cec3),
-            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE5DED5)),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: active ? Colors.white : const Color(0xFF64594d),
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.asset(
+                  logoAsset,
+                  width: 56,
+                  height: 56,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF77716B),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Enter Workspace →',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
           ),
         ),
       ),
