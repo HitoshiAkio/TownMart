@@ -1,16 +1,20 @@
-const CACHE_NAME = "townmart-shell-v116";
+const CACHE_NAME = "townmart-shell-v126";
 const SHELL_FILES = [
   "./",
   "./index.html",
   "./team-login.html",
   "./styles.css",
+  "./css/overhaul.css",
   "./manifest.webmanifest",
   "./assets/townmart-app-icon.svg",
   "./assets/townmart-favicon.png",
   "./assets/townmart-app-icon-192.png",
   "./assets/townmart-app-icon-512.png",
+  "./assets/tagpuan-logo.jpg",
   "./assets/sleepydevs-coding-cat-logo.png",
   "./js/app.js",
+  "./js/overhaul-core.js",
+  "./js/overhaul-pages.js",
   "./js/header-sync.js",
   "./js/xlsx-export.js",
   "./js/cloudflare-client.js",

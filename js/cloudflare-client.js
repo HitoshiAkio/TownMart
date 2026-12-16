@@ -60,14 +60,16 @@ window.townMartD1Ready = true;
 window.townMartFirebaseReady = true;
 window.dispatchEvent(new Event("townmart-firebase-ready"));
 
-window.signInWithEmailAndPassword = async function (_auth, username, password, role = "Owner") {
-  const result = await api("/api/auth/login", "POST", { username, password, loginRole: role });
+window.apiRequest = api;
+
+window.signInWithEmailAndPassword = async function (_auth, username, password, role = "auto", workspace = "") {
+  const result = await api("/api/auth/login", "POST", { username, password, loginRole: role, workspace });
   token = result.token;
   localStorage.setItem(TOKEN_KEY, token);
   const me = await api("/api/auth/me");
   authFacade.currentUser = { ...(me.profile || {}), ...userFrom(me.user) };
   authFacade.businesses = (me.businesses || []).map(businessFrom);
-  authFacade.activeBusinessId = me.activeBusinessId || "";
+  authFacade.activeBusinessId = me.activeBusinessId || result.activeBusinessId || "";
   return authFacade.currentUser;
 };
 window.onAuthStateChanged = function (_auth, callback) {
@@ -168,7 +170,18 @@ window.listBusinessesFromFirestore = async function () {
 };
 window.saveBusinessToFirestore = async function (business) {
   if (business.id) {
-    try { await api("/api/businesses/" + encodeURIComponent(business.id)); await api("/api/businesses/" + encodeURIComponent(business.id), "PATCH", { name: business.name, accent: business.accent || "", photo: business.photo || "", businessType: business.businessType || business.preferences?.businessType || "Store" }); }
+    try {
+      await api("/api/businesses/" + encodeURIComponent(business.id));
+      await api("/api/businesses/" + encodeURIComponent(business.id), "PATCH", {
+        name: business.name,
+        baseName: business.baseName || business.name,
+        branchNumber: Number(business.branchNumber || 0) || 0,
+        location: business.location || "",
+        accent: business.accent || "",
+        photo: business.photo || "",
+        businessType: business.businessType || business.preferences?.businessType || "Store",
+      });
+    }
     catch (error) { if (error.status !== 404) throw error; await api("/api/businesses", "POST", business); }
   } else await api("/api/businesses", "POST", business);
   return true;
@@ -290,6 +303,13 @@ window.changeProductStockInFirestore = async function (_businessId, productId, d
   if (details.defectDescription) {
     payload.defectDescription = String(details.defectDescription).trim().slice(0, 200);
   }
+  if (details.supplierName) payload.supplierName = String(details.supplierName).trim().slice(0, 120);
+  if (details.purchaseUnitType) payload.purchaseUnitType = String(details.purchaseUnitType).trim();
+  if (details.itemsPerPack != null) payload.itemsPerPack = Number(details.itemsPerPack);
+  if (details.unitCostCents != null) payload.unitCostCents = Number(details.unitCostCents);
+  if (details.packCostCents != null) payload.packCostCents = Number(details.packCostCents);
+  if (details.dozenCostCents != null) payload.dozenCostCents = Number(details.dozenCostCents);
+  if (details.costPerUnitCents != null) payload.costPerUnitCents = Number(details.costPerUnitCents);
   const result = await api("/api/products/" + encodeURIComponent(productId) + "/stock-movements", "POST", payload);
   return result.product;
 };
@@ -366,6 +386,100 @@ window.clearBusinessDataFromFirestore = async function (businessId, kind, passwo
   const collection = ({ inventory: "products", products: "products", sales: "sales", reports: "sales", history: "history", requests: "requests", all: "all" })[kind];
   if (!collection) throw new Error("Choose a supported collection to clear.");
   return api("/api/businesses/" + encodeURIComponent(businessId) + "/data/" + collection, "DELETE", password ? { password } : undefined);
+};
+
+// ============================================================================
+// Overhaul API Helpers (Trash, Undo, Held/Packing/Void/Refund, Suppliers, Sync, DB, Backups)
+// ============================================================================
+window.listTrashProducts = async function (businessId) {
+  if (businessId) await useBusiness(businessId);
+  const res = await api("/api/products/trash");
+  return res.products || [];
+};
+window.restoreTrashProduct = async function (productId, businessId) {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/products/" + encodeURIComponent(productId) + "/restore", "POST", {});
+};
+window.permanentDeleteProduct = async function (productId, businessId) {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/products/" + encodeURIComponent(productId) + "/permanent", "DELETE");
+};
+window.listRecentActions = async function (businessId) {
+  if (businessId) await useBusiness(businessId);
+  const res = await api("/api/recent-actions");
+  return res.actions || [];
+};
+window.undoRecentAction = async function (actionId, businessId) {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/recent-actions/" + encodeURIComponent(actionId) + "/undo", "POST", {});
+};
+window.listHeldOrders = async function (status = "", businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  const qs = status ? "?status=" + encodeURIComponent(status) : "";
+  const res = await api("/api/held-orders" + qs);
+  return res.orders || [];
+};
+window.saveHeldOrder = async function (order, businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  const res = await api("/api/held-orders", "POST", order);
+  return res.order;
+};
+window.updateHeldOrder = async function (orderId, updates, businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  const res = await api("/api/held-orders/" + encodeURIComponent(orderId), "PATCH", updates);
+  return res.order;
+};
+window.deleteHeldOrder = async function (orderId, businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/held-orders/" + encodeURIComponent(orderId), "DELETE");
+};
+window.voidSale = async function (saleId, reason = "", restock = true, businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/sales/" + encodeURIComponent(saleId) + "/void", "POST", { reason, restock });
+};
+window.refundSale = async function (saleId, payload = {}, businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/sales/" + encodeURIComponent(saleId) + "/refund", "POST", payload);
+};
+window.updateSalePacking = async function (saleId, packingStatus, businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/sales/" + encodeURIComponent(saleId) + "/packing", "PATCH", { packingStatus });
+};
+window.getProductPurchases = async function (productId, businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/products/" + encodeURIComponent(productId) + "/purchases");
+};
+window.listPurchases = async function (businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/purchases");
+};
+window.getStaffSalesReport = async function (range = "30", businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/reports/staff-sales?range=" + encodeURIComponent(range));
+};
+window.syncOfflineOperations = async function (operations = [], businessId = "") {
+  if (businessId) await useBusiness(businessId);
+  return api("/api/sync", "POST", { operations });
+};
+window.listDbTables = async function () {
+  const res = await api("/api/admin/db/tables");
+  return res.tables || [];
+};
+window.queryDbTable = async function (tableName, { limit = 50, offset = 0, search = "" } = {}) {
+  const qs = `?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}&search=${encodeURIComponent(search)}`;
+  return api("/api/admin/db/table/" + encodeURIComponent(tableName) + qs);
+};
+window.listCloudBackups = async function () {
+  const res = await api("/api/admin/backups");
+  return res.backups || [];
+};
+window.triggerCloudBackup = async function () {
+  const res = await api("/api/admin/backups/trigger", "POST", {});
+  return res.backup;
+};
+window.downloadCloudBackup = async function (backupId) {
+  const res = await api("/api/admin/backups/" + encodeURIComponent(backupId) + "/download");
+  return res.backup;
 };
 
 window.getProducts = window.loadProductsFromFirestore;

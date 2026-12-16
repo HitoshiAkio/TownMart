@@ -112,7 +112,7 @@
     });
 
     var slot = document.getElementById("workspaceSwitcherSlot");
-    if (slot && (isAdminOrOwner || userBizIds.length > 1) && activeBiz) {
+    if (slot && isAdminOrOwner && activeBiz) {
       var wrapper = document.createElement("div");
       wrapper.className = "workspace-switcher";
       var trigger = document.createElement("button");

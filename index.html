@@ -13,9 +13,12 @@
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Login</title>
     <link rel="stylesheet" href="styles.css?v=instant-nav-20261210" />
-    <script type="module" src="js/cloudflare-client.js?v=staff-edit-sync-20261210"></script>
+    <link rel="stylesheet" href="css/overhaul.css?v=20261216" />
+    <script type="module" src="js/cloudflare-client.js?v=overhaul-20261216"></script>
     <script src="js/mock-data.js" defer></script>
-    <script src="js/app.js?v=instant-nav-20261210" defer></script>
+    <script src="js/overhaul-core.js?v=20261216" defer></script>
+    <script src="js/overhaul-pages.js?v=20261216" defer></script>
+    <script src="js/app.js?v=overhaul-20261216" defer></script>
     <script src="js/install-app.js?v=townmart-mobile-20261209" defer></script>
   </head>
   <body class="login-body">
@@ -44,76 +47,91 @@
         </div>
         <p class="login-art-subcopy">Everything your store needs, all in one place.</p>
       </div>
-      <section class="login-panel" aria-labelledby="loginHeading">
+      <section class="login-panel workspace-login-shell" aria-labelledby="loginHeading">
         <div class="brand brand-login">
-          <span class="brand-seal">TM</span><span>Town Mart</span>
+          <span class="brand-seal">TM</span><span>Town Mart &amp; Tagpuan</span>
         </div>
-        <p class="eyebrow">PORTAL</p>
-        <h1 id="loginHeading">Welcome back!</h1>
-        <p class="login-intro">Sign in to manage your store inventory.</p>
-        <div
-          class="login-mode-switch"
-          role="group"
-          aria-label="Choose login portal"
-        >
-          <button
-            class="button button-soft"
-            id="staffLoginModeButton"
-            type="button"
-            aria-pressed="false"
-          >
-            Staff login
+        <p class="eyebrow">WORKSPACE PORTAL</p>
+        <h1 id="loginHeading">Choose Workspace</h1>
+        <p class="login-intro">Select which workspace you want to access.</p>
+
+        <div id="workspacePickerView" class="workspace-picker-grid" role="group" aria-label="Select workspace">
+          <button type="button" class="workspace-widget-btn" id="selectTownMartWorkspace" data-workspace="townmart">
+            <img class="workspace-widget-logo" src="assets/townmart-app-icon-512.png?v=townmart-logo-20261209" alt="Town Mart logo" />
+            <span class="workspace-widget-title">Town Mart</span>
+            <span class="workspace-widget-sub">Retail &amp; Grocery Inventory</span>
+            <span class="workspace-widget-arrow">Enter Workspace →</span>
           </button>
-          <button class="button button-soft active" id="ownerLoginModeButton" type="button" aria-pressed="true">Business owner</button>
+          <button type="button" class="workspace-widget-btn" id="selectTagpuanWorkspace" data-workspace="tagpuan">
+            <img class="workspace-widget-logo" src="assets/tagpuan-logo.jpg" alt="Tagpuan logo" />
+            <span class="workspace-widget-title">Tagpuan</span>
+            <span class="workspace-widget-sub">Coffee Shop &amp; Recipes</span>
+            <span class="workspace-widget-arrow">Enter Workspace →</span>
+          </button>
         </div>
-        <form class="login-form" id="loginForm">
-          <label for="loginEmail">Email address</label>
-          <input
-            id="loginEmail"
-            name="email"
-            type="text"
-            dir="ltr"
-            inputmode="email"
-            placeholder="Enter your account email"
-            autocomplete="username"
-            required
-          />
-          <label for="loginPassword">Password</label>
-          <div class="password-input-wrap">
+
+        <div id="workspaceLoginFormWrap" class="workspace-login-form-wrap" hidden>
+          <div id="activeWorkspaceBanner" class="workspace-active-banner is-townmart">
+            <div class="workspace-active-meta">
+              <img id="activeWorkspaceLogo" src="assets/townmart-app-icon-512.png?v=townmart-logo-20261209" alt="Workspace logo" />
+              <div>
+                <strong id="activeWorkspaceTitle">Town Mart Workspace</strong>
+                <small id="activeWorkspaceSub">Retail &amp; Grocery Inventory Workspace</small>
+              </div>
+            </div>
+            <button type="button" class="workspace-switch-back" id="switchWorkspaceButton">← Switch</button>
+          </div>
+          <p class="login-workspace-heading-note" id="loginWorkspaceNote">Log in to Town Mart</p>
+          <form class="login-form" id="loginForm">
+            <input type="hidden" id="selectedWorkspaceInput" name="workspace" value="" />
+            <label for="loginEmail">Email or username</label>
             <input
-              id="loginPassword"
-              name="password"
-              type="password"
+              id="loginEmail"
+              name="email"
+              type="text"
               dir="ltr"
-              placeholder="Enter your password"
-              autocomplete="current-password"
+              inputmode="email"
+              placeholder="Enter your account email or username"
+              autocomplete="username"
               required
             />
-            <button class="password-eye" id="loginShowPassword" type="button" aria-label="Show password" aria-pressed="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-                <circle cx="12" cy="12" r="3" />
-                <path class="password-eye-slash" d="m4 4 16 16" />
-              </svg>
+            <label for="loginPassword">Password</label>
+            <div class="password-input-wrap">
+              <input
+                id="loginPassword"
+                name="password"
+                type="password"
+                dir="ltr"
+                placeholder="Enter your password"
+                autocomplete="current-password"
+                required
+              />
+              <button class="password-eye" id="loginShowPassword" type="button" aria-label="Show password" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                  <path class="password-eye-slash" d="m4 4 16 16" />
+                </svg>
+              </button>
+            </div>
+            <p
+              class="form-message login-error"
+              id="loginError"
+              role="alert"
+              hidden
+            ></p>
+            <button
+              class="button button-primary login-submit"
+              id="loginSubmitButton"
+              type="submit"
+            >
+              <span id="loginSubmitLabel">SIGN IN</span>
             </button>
-          </div>
-          <p
-            class="form-message login-error"
-            id="loginError"
-            role="alert"
-            hidden
-          ></p>
-          <button
-            class="button button-primary login-submit"
-            id="loginSubmitButton"
-            type="submit"
-          >
-            <span id="loginSubmitLabel">ADMIN LOGIN</span>
-          </button>
-          <a class="forgot-link" id="forgotPasswordLink" href="#forgotPasswordHeading"
-            >Forgot Password?</a
-          >
-        </form>
+            <a class="forgot-link" id="forgotPasswordLink" href="#forgotPasswordHeading"
+              >Forgot Password?</a
+            >
+          </form>
+        </div>
       </section>
       <footer class="login-credit">
         <img src="assets/sleepydevs-coding-cat-logo.png" alt="SleepyDevs Coding Cat logo" />

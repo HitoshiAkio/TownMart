@@ -8,9 +8,12 @@
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Owner Panel</title>
     <link rel="stylesheet" href="styles.css?v=sales-theme-20261216" />
+    <link rel="stylesheet" href="css/overhaul.css?v=20261216" />
     <script src="js/mock-data.js" defer></script>
-    <script type="module" src="js/cloudflare-client.js?v=perf-20261211"></script>
-    <script src="js/app.js?v=perf-20261211" defer></script>
+    <script type="module" src="js/cloudflare-client.js?v=overhaul-20261216"></script>
+    <script src="js/overhaul-core.js?v=20261216" defer></script>
+    <script src="js/overhaul-pages.js?v=20261216" defer></script>
+    <script src="js/app.js?v=overhaul-20261216" defer></script>
   </head>
   <body class="app-body panel-body" data-page="panel">
     <div class="admin-shell">
@@ -670,6 +673,19 @@
               class="business-check-options"
             ></div>
           </fieldset>
+          <fieldset class="business-assignment business-assignment-fieldset" id="staffPermissionsFieldset">
+            <legend>Staff feature permissions</legend>
+            <div class="staff-permissions-grid">
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canCheckout" checked /> Checkout / POS</label>
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canAddProduct" checked /> Add Products</label>
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canEditProduct" checked /> Edit Products</label>
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canRestock" checked /> Restock / Update Stock</label>
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canRemoveProduct" /> Remove Products</label>
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canViewHistory" checked /> View History</label>
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canVoidHold" checked /> Void / Hold / Pack</label>
+              <label class="staff-perm-check"><input type="checkbox" name="staffPerm" value="canRefund" /> Process Refunds</label>
+            </div>
+          </fieldset>
           <p
             class="form-message"
             id="accountFormError"
@@ -724,6 +740,16 @@
             maxlength="40"
             required
         /></label>
+        <label class="form-field" for="businessLocationInput"
+          >Location / Place (optional)<input
+            id="businessLocationInput"
+            name="location"
+            type="text"
+            maxlength="40"
+            placeholder="e.g. Downtown, Cebu, SM North"
+          />
+          <small class="field-hint" id="businessBranchPreview">Using an existing business name creates a separate branch (e.g. Branch 1). Adding a location formats it as "(Business Name) (Place)".</small>
+        </label>
         <label class="form-field" for="businessTypeInput"
           >Business type<select id="businessTypeInput" name="businessType">
             <option value="Store">Store (Retail / Grocery)</option>

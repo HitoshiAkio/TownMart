@@ -510,6 +510,7 @@
       cancelBtn.addEventListener("click", function () { finish(false); });
       confirmBtn.addEventListener("click", function () { finish(true); });
       dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(false); });
+      dialog.addEventListener("close", function () { finish(false); });
 
       actions.append(cancelBtn, confirmBtn);
       content.appendChild(actions);
@@ -598,6 +599,7 @@
 
       cancelBtn.addEventListener("click", function () { finish(null); });
       dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(null); });
+      dialog.addEventListener("close", function () { finish(null); });
       form.addEventListener("submit", async function (e) {
         e.preventDefault();
         if (confirmBtn.disabled) return;
@@ -733,6 +735,7 @@
       backBtn.addEventListener("click", function () { finish(false); });
       confirmBtn.addEventListener("click", function () { finish(true); });
       dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(false); });
+      dialog.addEventListener("close", function () { finish(false); });
 
       actions.append(backBtn, confirmBtn);
       wrap.append(heading, preview, note, actions);
@@ -817,6 +820,7 @@
       cancelBtn.addEventListener("click", function () { finish(false); });
       confirmBtn.addEventListener("click", function () { finish(true); });
       dialog.addEventListener("cancel", function (e) { e.preventDefault(); finish(false); });
+      dialog.addEventListener("close", function () { finish(false); });
 
       actions.append(cancelBtn, confirmBtn);
       wrap.append(heading, list, totalBar, note, actions);
@@ -1534,6 +1538,27 @@
   };
 
   function can(role, action) {
+    if (role === "Admin" || role === "Owner") {
+      const rules = permissions[role] || [];
+      return rules.includes("*") || rules.includes(action);
+    }
+    const permMap = {
+      "checkout.create": "canCheckout",
+      "product.add": "canAddProduct",
+      "product.publish": "canAddProduct",
+      "product.edit": "canEditProduct",
+      "product.delete": "canRemoveProduct",
+      "stock.add": "canRestock",
+      "stock.adjust": "canRestock",
+      "history.view": "canViewHistory",
+      "sale.refund": "canRefund",
+      "sale.void": "canVoidHold",
+      "order.hold": "canVoidHold",
+    };
+    const permKey = permMap[action];
+    if (permKey && window.TownMartOverhaul && typeof window.TownMartOverhaul.hasStaffPermission === "function") {
+      return window.TownMartOverhaul.hasStaffPermission(permKey);
+    }
     const rules = permissions[role] || [];
     return rules.includes("*") || rules.includes(action);
   }
@@ -1918,7 +1943,21 @@
     const hasThreshold = lowStockThreshold !== undefined && lowStockThreshold !== "" && Number.isInteger(Number(lowStockThreshold)) && Number(lowStockThreshold) >= 0;
     const nextThreshold = hasThreshold ? Number(lowStockThreshold) : undefined;
     let sharedItem = null;
-    if (typeof window.changeProductStockInFirestore === "function") {
+    if (!navigator.onLine && window.TownMartOverhaul && typeof window.TownMartOverhaul.enqueueOfflineOp === "function") {
+      window.TownMartOverhaul.enqueueOfflineOp("stockMovement", {
+        productId: itemId,
+        direction: movement,
+        quantity: quantity,
+        expiryDate: safeExpiry,
+        unitType: unitType,
+        ...(nextThreshold !== undefined ? { lowStockThreshold: nextThreshold } : {}),
+        ...(cleanReason ? { reason: cleanReason } : {}),
+        ...(opts.supplierName ? { supplierName: opts.supplierName } : {}),
+        ...(opts.purchaseUnitType ? { purchaseUnitType: opts.purchaseUnitType } : {}),
+        ...(opts.itemsPerPack != null ? { itemsPerPack: opts.itemsPerPack } : {}),
+        ...(opts.unitCostCents != null ? { unitCostCents: opts.unitCostCents } : {}),
+      });
+    } else if (typeof window.changeProductStockInFirestore === "function") {
       try {
         sharedItem = await window.changeProductStockInFirestore(business.id, itemId, quantity, {
           direction: "IN",
@@ -1969,7 +2008,21 @@
     const nextThreshold = hasThreshold ? Number(lowStockThreshold) : undefined;
     const delta = movement === "OUT" ? -quantity : quantity;
     let sharedItem = null;
-    if (typeof window.changeProductStockInFirestore === "function") {
+    if (!navigator.onLine && window.TownMartOverhaul && typeof window.TownMartOverhaul.enqueueOfflineOp === "function") {
+      window.TownMartOverhaul.enqueueOfflineOp("stockMovement", {
+        productId: itemId,
+        direction: movement,
+        quantity: quantity,
+        expiryDate: safeExpiry,
+        unitType: unitType,
+        ...(nextThreshold !== undefined ? { lowStockThreshold: nextThreshold } : {}),
+        ...(cleanReason ? { reason: cleanReason } : {}),
+        ...(opts.supplierName ? { supplierName: opts.supplierName } : {}),
+        ...(opts.purchaseUnitType ? { purchaseUnitType: opts.purchaseUnitType } : {}),
+        ...(opts.itemsPerPack != null ? { itemsPerPack: opts.itemsPerPack } : {}),
+        ...(opts.unitCostCents != null ? { unitCostCents: opts.unitCostCents } : {}),
+      });
+    } else if (typeof window.changeProductStockInFirestore === "function") {
       try {
         sharedItem = await window.changeProductStockInFirestore(business.id, itemId, delta, {
           direction: movement,
@@ -1982,6 +2035,13 @@
           ...(opts.defectAction ? { defectAction: opts.defectAction } : {}),
           ...(opts.defectRecommendedAction ? { defectRecommendedAction: opts.defectRecommendedAction } : {}),
           ...(opts.defectDescription ? { defectDescription: opts.defectDescription } : {}),
+          ...(opts.supplierName ? { supplierName: opts.supplierName } : {}),
+          ...(opts.purchaseUnitType ? { purchaseUnitType: opts.purchaseUnitType } : {}),
+          ...(opts.itemsPerPack != null ? { itemsPerPack: opts.itemsPerPack } : {}),
+          ...(opts.unitCostCents != null ? { unitCostCents: opts.unitCostCents } : {}),
+          ...(opts.packCostCents != null ? { packCostCents: opts.packCostCents } : {}),
+          ...(opts.dozenCostCents != null ? { dozenCostCents: opts.dozenCostCents } : {}),
+          ...(opts.costPerUnitCents != null ? { costPerUnitCents: opts.costPerUnitCents } : {}),
         });
       } catch (error) {
         return { ok: false, error: error.message || "Stock update failed. Refresh and try again." };
@@ -2379,7 +2439,19 @@
       }, 0),
     };
     let sharedCommit = null;
-    if (typeof window.commitSaleToFirestore === "function") {
+    if (!navigator.onLine && window.TownMartOverhaul && typeof window.TownMartOverhaul.enqueueOfflineOp === "function") {
+      window.TownMartOverhaul.enqueueOfflineOp("sale", {
+        id: sale.id,
+        items: cartLines.map(function (line) {
+          return {
+            itemId: line.id,
+            qty: line.quantity,
+            ...(line.sellUnit ? { sellUnit: line.sellUnit } : {}),
+            ...(line.isMenuProduct ? { isMenuProduct: true, menuProductId: line.menuProductId || line.id, sizeId: line.sizeId || "" } : {}),
+          };
+        }),
+      });
+    } else if (typeof window.commitSaleToFirestore === "function") {
       try {
         sharedCommit = await window.commitSaleToFirestore(business.id, cartLines, sale);
         if (typeof window.loadProductsFromFirestore === "function") {
@@ -2479,21 +2551,32 @@
     return { ok: true, sale: committedSale };
   }
 
-  async function createBusiness(name, accent, ownerUid, ownerAccount, photo, businessType) {
+  async function createBusiness(name, accent, ownerUid, ownerAccount, photo, businessType, location) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.add"))
       return { ok: false, error: "You don't have access to add businesses." };
-    const cleanName = String(name || "").trim();
-    if (cleanName.length < 2 || cleanName.length > 40)
+    const cleanBaseName = String(name || "").trim();
+    const cleanLocation = String(location || "").trim().slice(0, 40);
+    if (cleanBaseName.length < 2 || cleanBaseName.length > 40)
       return { ok: false, error: "Business names must be 2 to 40 characters." };
-    if (
-      Object.values(getState().businesses).some(function (business) {
-        return business.name.toLowerCase() === cleanName.toLowerCase();
-      })
-    )
-      return { ok: false, error: "That business name is already in use." };
+    const baseKey = cleanBaseName.toLowerCase();
+    const matching = Object.values(getState().businesses || {}).filter(function (b) {
+      const bBase = String(b.baseName || b.preferences?.baseName || b.name || "").trim().toLowerCase();
+      const bName = String(b.name || "").trim().toLowerCase();
+      return bBase === baseKey || bName === baseKey || bName.startsWith(baseKey + " (") || bName.startsWith(baseKey + " - branch ");
+    });
+    let branchNumber = 0;
+    if (matching.length > 0) {
+      const maxBranch = matching.reduce(function (m, b) {
+        return Math.max(m, Number(b.branchNumber || b.preferences?.branchNumber || 0) || 0);
+      }, 0);
+      branchNumber = Math.max(matching.length, maxBranch + 1);
+    }
+    const cleanName = cleanLocation
+      ? cleanBaseName + " (" + cleanLocation + ")"
+      : (branchNumber > 0 ? cleanBaseName + " - Branch " + branchNumber : cleanBaseName);
     const id =
-      cleanName
+      cleanBaseName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "") +
@@ -2503,6 +2586,9 @@
     const business = {
       id: id,
       name: cleanName,
+      baseName: cleanBaseName,
+      branchNumber: branchNumber,
+      location: cleanLocation,
       businessType: cleanType,
       createdAt: new Date().toISOString(),
       accent: accent || "",
@@ -2514,7 +2600,7 @@
       stockMovements: [],
       history: [],
       requests: [],
-      preferences: { compactCards: false, lowStockThreshold: 5, businessType: cleanType },
+      preferences: { compactCards: false, lowStockThreshold: 5, businessType: cleanType, baseName: cleanBaseName, branchNumber: branchNumber, location: cleanLocation },
       ownerUid: ownerUid || (user.role === "Owner" ? (user.uid || "") : ""),
     };
     let savedRemotely = false;
@@ -2553,7 +2639,7 @@
     return { ok: true, business: business };
   }
 
-  async function renameBusiness(businessId, name, photo, accent, businessType) {
+  async function renameBusiness(businessId, name, photo, accent, businessType, location) {
     const user = getCurrentUser();
     if (!user || !can(user.role, "business.rename"))
       return {
@@ -2561,24 +2647,23 @@
         error: "You don't have access to rename businesses.",
       };
     const business = getState().businesses[businessId];
-    const cleanName = String(name || "").trim();
-    if (!business || cleanName.length < 2 || cleanName.length > 40)
+    const cleanBaseName = String(name || "").trim();
+    const cleanLocation = location !== undefined ? String(location || "").trim().slice(0, 40) : String(business?.location || business?.preferences?.location || "").trim();
+    if (!business || cleanBaseName.length < 2 || cleanBaseName.length > 40)
       return { ok: false, error: "Business names must be 2 to 40 characters." };
-    if (
-      Object.values(getState().businesses).some(function (entry) {
-        return (
-          entry.id !== businessId &&
-          entry.name.toLowerCase() === cleanName.toLowerCase()
-        );
-      })
-    )
-      return { ok: false, error: "That business name is already in use." };
+    const branchNumber = Number(business.branchNumber || business.preferences?.branchNumber || 0) || 0;
+    const cleanName = cleanLocation
+      ? cleanBaseName + " (" + cleanLocation + ")"
+      : (branchNumber > 0 && !/branch\s+\d+/i.test(cleanBaseName) ? cleanBaseName + " - Branch " + branchNumber : cleanBaseName);
     const cleanType = businessType ? normalizeBusinessType(businessType) : getBusinessType(business);
     const updated = {
       ...business,
       name: cleanName,
+      baseName: cleanBaseName,
+      branchNumber: branchNumber,
+      location: cleanLocation,
       businessType: cleanType,
-      preferences: { ...(business.preferences || {}), businessType: cleanType },
+      preferences: { ...(business.preferences || {}), businessType: cleanType, baseName: cleanBaseName, branchNumber: branchNumber, location: cleanLocation },
       photo: photo == null ? (business.photo || "") : photo,
       accent: accent || business.accent || "",
     };
@@ -2654,7 +2739,8 @@
    * and profiles are persisted centrally, never as browser-only accounts.
    */
   async function provisionAuthAccount(profile) {
-    if (window.townMartD1Ready && localStorage.getItem("townMartD1Session") && !sessionStorage.getItem("inventoryOwnerApiToken")) {
+    const isStaffOrManager = ["Staff", "Manager"].includes(profile.role);
+    if (window.townMartD1Ready && localStorage.getItem("townMartD1Session") && (isStaffOrManager || !sessionStorage.getItem("inventoryOwnerApiToken"))) {
       try {
         const created = await window.createAuthAccount(profile);
         return { ok: true, uid: created.uid || created.id || "" };
@@ -2926,6 +3012,7 @@
       email: email,
       role: role,
       businessIds: businessIds,
+      ...(updates.permissions ? { permissions: updates.permissions } : {}),
     };
     if (remoteId && typeof window.updateManagedAccount === "function") {
       try {
@@ -2937,6 +3024,7 @@
             email: remoteUpdated.email || payload.email,
             role: remoteUpdated.role || payload.role,
             businessIds: Array.isArray(remoteUpdated.businessIds) ? remoteUpdated.businessIds : payload.businessIds,
+            ...(remoteUpdated.permissions ? { permissions: remoteUpdated.permissions } : {}),
           });
         }
       } catch (error) {
@@ -2955,6 +3043,7 @@
     account.email = payload.email;
     account.role = payload.role;
     account.businessIds = payload.businessIds;
+    if (payload.permissions) account.permissions = payload.permissions;
     account.ownerUids = Array.from(
       new Set(
         payload.businessIds
@@ -4252,9 +4341,14 @@
     const adminMode = document.getElementById("adminLoginModeButton");
     const staffMode = document.getElementById("staffLoginModeButton");
     const teamPortal = document.body.dataset.loginPortal === "team";
-    let loginRole = teamPortal ? "Admin" : "Owner";
+    const unifiedWorkspaceLogin = Boolean(document.getElementById("workspacePickerView"));
+    let loginRole = teamPortal ? "Admin" : unifiedWorkspaceLogin ? "auto" : "Owner";
     function setLoginRole(role) {
       loginRole = role;
+      if (unifiedWorkspaceLogin) {
+        error.hidden = true;
+        return;
+      }
       const isStaff = role === "Staff";
       const isOwner = role === "Owner";
       const ownerMode = document.getElementById("ownerLoginModeButton");
@@ -4499,11 +4593,16 @@
         window.auth &&
         typeof window.signInWithEmailAndPassword === "function"
       ) {
+        const selectedWorkspace =
+          document.getElementById("selectedWorkspaceInput")?.value ||
+          window.__selectedLoginWorkspace ||
+          "";
         window.signInWithEmailAndPassword(
           window.auth,
           username.value.trim(),
           password.value,
-          loginRole
+          loginRole,
+          selectedWorkspace
         )
           .then(function (firebaseUser) {
             return loadRemoteAccount(firebaseUser).then(openSession);
@@ -4529,6 +4628,8 @@
               showLoginError("Could not reach Cloudflare sign-in. Check your connection and try again.");
             } else if (code === "auth/operation-not-allowed") {
               showLoginError("Sign-in is not available right now. Contact a Town Mart Team Admin.");
+            } else if ((signInError && (signInError.status === 403 || signInError.status === 429)) && signInError.message) {
+              showLoginError(signInError.message);
             } else {
               showLoginError("Email/username or password is incorrect, or this account has not been created in Town Mart. Check the spelling and try again.");
             }
@@ -4623,6 +4724,7 @@
                   : "Staff",
             active: profile.active !== false,
             businessIds: businessIds,
+            ...(profile.permissions ? { permissions: profile.permissions } : {}),
           };
           if (existing) {
             Object.assign(existing, remoteProfile);
@@ -4651,7 +4753,12 @@
       error.textContent = message;
       error.hidden = false;
       submit.disabled = false;
-      submitLabel.textContent = loginRole.toUpperCase() + " LOGIN";
+      if (unifiedWorkspaceLogin) {
+        const ws = document.getElementById("selectedWorkspaceInput")?.value || window.__selectedLoginWorkspace || "";
+        submitLabel.textContent = ws === "tagpuan" ? "SIGN IN TO TAGPUAN" : "SIGN IN TO TOWN MART";
+      } else {
+        submitLabel.textContent = loginRole.toUpperCase() + " LOGIN";
+      }
       password.value = "";
     }
 
@@ -4672,7 +4779,7 @@
         showLoginError("This account is disabled. Contact a Town Mart administrator.");
         return;
       }
-      if (user.role !== loginRole) {
+      if (loginRole !== "auto" && user.role !== loginRole) {
         showLoginError("Choose the " + (user.role === "Owner" ? "Business owner" : user.role) + " sign-in option for this account.");
         return;
       }
@@ -4683,7 +4790,7 @@
         });
       }
       memorySession = { userId: user.id, createdAt: new Date().toISOString() };
-      memoryBusinessId = user.businessIds[0] || "townmart";
+      memoryBusinessId = window.auth?.activeBusinessId || user.businessIds[0] || "townmart";
       try {
         localStorage.setItem(sessionKey, JSON.stringify(memorySession));
       } catch (storageError) {
@@ -4798,6 +4905,11 @@
   }
 
   function buildWorkspaceSwitcher(user) {
+    if (!user || (user.role !== "Admin" && user.role !== "Owner")) {
+      const emptyWrap = document.createElement("div");
+      emptyWrap.hidden = true;
+      return emptyWrap;
+    }
     const businessIds = user.businessIds || ["townmart"];
     const businesses = Object.values(getState().businesses || {}).filter(function (business) {
       return user.role === "Admin" || businessIds.includes(business.id);
@@ -5667,15 +5779,31 @@
       const query = (search.value || "").trim().toLowerCase();
       const selectedCategory = selectedCategoryFilter;
       const savedLowStockThreshold = Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
+      const matchesProductQuery = function (item, q) {
+        if (!q) return true;
+        const name = String(item.name || "").toLowerCase();
+        const cat = String(item.category || "").toLowerCase();
+        const code = String(item.code || "").toLowerCase();
+        if (q.length === 1) {
+          return name.includes(q);
+        }
+        return name.includes(q) || cat.includes(q) || code.includes(q);
+      };
       const visible = sortDashboardProducts(products.filter(function (item) {
         return (
-          (!query ||
-            (item.name + " " + item.category + " " + item.store)
-              .toLowerCase()
-              .includes(query)) &&
+          matchesProductQuery(item, query) &&
           (!selectedCategory || item.category === selectedCategory)
         );
       }), savedLowStockThreshold);
+      if (query) {
+        visible.sort(function (a, b) {
+          const an = String(a.name || "").toLowerCase();
+          const bn = String(b.name || "").toLowerCase();
+          const aStart = an.startsWith(query) ? 0 : an.split(/\s+/).some(function (w) { return w.startsWith(query); }) ? 1 : 2;
+          const bStart = bn.startsWith(query) ? 0 : bn.split(/\s+/).some(function (w) { return w.startsWith(query); }) ? 1 : 2;
+          return aStart - bStart || an.localeCompare(bn);
+        });
+      }
       const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
       if (currentPage > totalPages) currentPage = totalPages;
       const pagedVisible = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -5809,30 +5937,25 @@
           stockBadges.appendChild(displaySummary);
         }
         card.classList.toggle("out-of-stock", noStock);
-        if (noStock) {
-          const overlay = document.createElement("span");
-          overlay.className = "card-out-of-stock-overlay";
-          overlay.textContent = "OUT OF STOCK";
-          card.appendChild(overlay);
-        }
-        if (isMenuBusiness()) {
-          card.append(top, imageFrame, name, stockBadges);
-        } else {
-          card.append(top, imageFrame, name, price, stockBadges);
-        }
-        const specialBadgeText = buildSpecialStockBadgeText(product, false);
-        if (specialBadgeText) {
-          const specialBadge = document.createElement("span");
-          specialBadge.className = "product-special-badge";
-          specialBadge.textContent = specialBadgeText;
-          card.appendChild(specialBadge);
-        }
+        const colCode = document.createElement("div");
+        colCode.className = "inv-col-code";
+        colCode.appendChild(top);
+
+        const colProduct = document.createElement("div");
+        colProduct.className = "inv-col-product";
+        colProduct.appendChild(name);
+        const catSub = document.createElement("span");
+        catSub.className = "inv-col-cat";
+        catSub.textContent = product.category + (product.subCategory ? " · " + product.subCategory : "");
+        colProduct.appendChild(catSub);
+        const metaBadges = document.createElement("div");
+        metaBadges.className = "inv-col-badges";
         const setAsideText = buildSetAsideBadgeText(product);
         if (setAsideText) {
           const asideBadge = document.createElement("span");
           asideBadge.className = "product-set-aside-badge";
           asideBadge.textContent = "📦 " + setAsideText;
-          card.appendChild(asideBadge);
+          metaBadges.appendChild(asideBadge);
         }
         if (product.hasDefect) {
           const cardDefect = document.createElement("span");
@@ -5842,9 +5965,43 @@
             ? "⚠ " + defectHeader + ": " + product.defectDescription
             : "⚠ " + defectHeader;
           cardDefect.title = product.defectDescription || defectHeader;
-          card.appendChild(cardDefect);
+          metaBadges.appendChild(cardDefect);
         }
-        card.appendChild(detail);
+        if (metaBadges.childElementCount > 0) colProduct.appendChild(metaBadges);
+
+        const colStock = document.createElement("div");
+        colStock.className = "inv-col-stock";
+        if (noStock) {
+          const outPill = document.createElement("span");
+          outPill.className = "inv-out-pill";
+          outPill.textContent = "OUT OF STOCK";
+          colStock.appendChild(outPill);
+        } else {
+          colStock.appendChild(stockBadges);
+        }
+        const cleanExpiryText = String(expiryLabel(product) || "").replace(/\s*\(no stock\)/i, "").trim();
+        if (cleanExpiryText) {
+          const expSpan = document.createElement("span");
+          expSpan.className = "inv-expiry-meta";
+          expSpan.textContent = cleanExpiryText;
+          colStock.appendChild(expSpan);
+        }
+
+        const colPrice = document.createElement("div");
+        colPrice.className = "inv-col-price";
+        const numericPriceCents = Number.isInteger(product.priceCents)
+          ? product.priceCents
+          : Math.round(Number(product.price || 0) * 100);
+        if (isMenuBusiness() && numericPriceCents <= 0) {
+          price.textContent = "—";
+          price.classList.add("is-muted-price");
+        }
+        colPrice.appendChild(price);
+
+        const colActions = document.createElement("div");
+        colActions.className = "inv-col-actions";
+
+        card.append(colCode, colProduct, colStock, colPrice, colActions);
         card.setAttribute("tabindex", "0");
         card.setAttribute("role", "button");
         card.setAttribute("aria-label", selectMode
@@ -6173,12 +6330,14 @@
             );
             document.getElementById("inventoryAddStockError").textContent = "";
             document.getElementById("saveInventoryAddStockButton").disabled = maximum < 1;
+            inventoryAddStockDialog.dataset.productId = product.id;
+            window.dispatchEvent(new CustomEvent("townmart:open-restock", { detail: { product: product } }));
             inventoryAddStockDialog.showModal();
           });
           const catalogButton = document.createElement("button");
           catalogButton.type = "button";
           catalogButton.className = "button button-soft button-sm with-icon card-action-btn inventory-catalog-action";
-          catalogButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg><span>Add to Display</span>';
+          catalogButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg><span>Display</span>';
           catalogButton.title = "Choose how many units to add to On Display";
           catalogButton.setAttribute("aria-label", "Add stock to Display for " + product.name);
           catalogButton.disabled = inventoryQuantity < 1;
@@ -6197,7 +6356,7 @@
           } else {
             transferControls.append(addStockButton, catalogButton);
           }
-          card.appendChild(transferControls);
+          colActions.appendChild(transferControls);
         }
         grid.appendChild(card);
       });
@@ -6600,40 +6759,68 @@
       const customAddedBase = useCustomScale
         ? Math.round(quantity * convertMeasurementUnit(customPackAmt, customPackUnit, powderStats.unit) * 1000) / 1000
         : 0;
-      const submitQty = useCustomScale ? customAddedBase : quantity;
+      const ovRestockMode = (!isEgg && !isPowder && document.getElementById("ovRestockUnitMode")?.value) || "piece";
+      const ovRestockPackSize = Math.max(1, Math.floor(Number(document.getElementById("ovRestockPackSize")?.value || 12) || 12));
+      const ovRestockSupplier = String(document.getElementById("ovRestockSupplier")?.value || "").trim().slice(0, 80);
+      const ovRestockCost = Math.max(0, Number(document.getElementById("ovRestockCost")?.value || 0) || 0);
+      const packMultiplier = ovRestockMode === "dozen" ? 12 : ovRestockMode === "pack" ? ovRestockPackSize : 1;
+      const convertedPieces = (!isEgg && !isPowder) ? quantity * packMultiplier : quantity;
+      if (!isEgg && !isPowder && convertedPieces > maximum) {
+        error.textContent = "Converted total (" + convertedPieces + " pcs) exceeds max capacity (" + maximum + ").";
+        return;
+      }
+      const restockExtra = { unitType: addUnitType };
+      if (ovRestockSupplier) restockExtra.supplierName = ovRestockSupplier;
+      if (!isEgg && !isPowder && ovRestockMode !== "piece") {
+        restockExtra.purchaseUnitType = ovRestockMode;
+        restockExtra.itemsPerPack = packMultiplier;
+      }
+      if (ovRestockCost > 0) {
+        const pieceCostCents = Math.round((ovRestockCost / packMultiplier) * 100);
+        restockExtra.costPerUnitCents = pieceCostCents;
+        restockExtra.unitCostCents = pieceCostCents;
+        if (ovRestockMode === "pack") restockExtra.packCostCents = Math.round(ovRestockCost * 100);
+        else if (ovRestockMode === "dozen") restockExtra.dozenCostCents = Math.round(ovRestockCost * 100);
+      }
+      const submitQty = useCustomScale ? customAddedBase : convertedPieces;
       const addLabel = isEgg
         ? (addUnitType === "eggs" ? ("+" + quantity + " eggs") : ("+" + quantity + " trays (+" + (quantity * eggCounts.perTray) + " eggs)"))
         : useCustomScale
           ? ("+" + quantity + " × " + formatDecimal(customPackAmt) + " " + customPackUnit + " (+" + formatDecimal(customAddedBase) + " " + powderStats.unit + ")")
           : isPowder
             ? ("+" + quantity + " stock (+" + formatDecimal(quantity * powderStats.unitAmount) + " " + powderStats.unit + ")")
-            : ("+" + quantity + " units");
+            : packMultiplier > 1
+              ? ("+" + quantity + " " + ovRestockMode + (quantity === 1 ? "" : "s") + " (+" + convertedPieces + " pcs)")
+              : ("+" + quantity + " units");
       const newTotalLabel = isEgg
         ? (addUnitType === "eggs"
           ? (Math.ceil((eggCounts.totalEggs + quantity) / eggCounts.perTray) + " trays (" + (eggCounts.totalEggs + quantity) + " eggs)")
           : ((eggCounts.trays + quantity) + " trays (" + (eggCounts.totalEggs + quantity * eggCounts.perTray) + " eggs)"))
         : isPowder
           ? (formatDecimal(Math.round((powderStats.totalRemaining + (useCustomScale ? customAddedBase : quantity * powderStats.unitAmount)) * 1000) / 1000) + " " + powderStats.unit + " total")
-          : ((Number(product.quantity || 0) + quantity) + " units");
+          : ((Number(product.quantity || 0) + convertedPieces) + " units");
+      const confirmDetails = [
+        { label: isMenuBusiness() ? "Item" : "Product", value: product.name },
+        { label: "Quantity to add", value: addLabel },
+        { label: "New total stock", value: newTotalLabel },
+        { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (product.lowStockThreshold ?? 5)) + " units" },
+        { label: "Expiry date", value: isOtherCategory(product.category) ? "No expiry (Other category)" : (expiryDate || "No expiry date set") },
+      ];
+      if (ovRestockSupplier) confirmDetails.push({ label: "Supplier", value: ovRestockSupplier });
+      if (ovRestockCost > 0) confirmDetails.push({ label: "Purchase cost", value: "₱" + ovRestockCost.toFixed(2) + " / " + ovRestockMode });
       const ok = await showConfirmModal({
         eyebrow: "REVIEW STOCK DELIVERY",
         title: "Confirm stock addition",
         message: "Review the details below before adding this batch to inventory.",
         confirmLabel: "Confirm & Add Stock",
-        details: [
-          { label: isMenuBusiness() ? "Item" : "Product", value: product.name },
-          { label: "Quantity to add", value: addLabel },
-          { label: "New total stock", value: newTotalLabel },
-          { label: "Low stock reminder", value: "≤ " + (lowStockVal !== undefined && lowStockVal !== "" ? lowStockVal : (product.lowStockThreshold ?? 5)) + " units" },
-          { label: "Expiry date", value: isOtherCategory(product.category) ? "No expiry (Other category)" : (expiryDate || "No expiry date set") },
-        ],
+        details: confirmDetails,
       });
       if (!ok) return;
       addingStock = true;
       const submit = document.getElementById("saveInventoryAddStockButton");
       submit.disabled = true;
       try {
-        const result = await adjustStock(stockProductId, submitQty, "IN", expiryDate, lowStockVal, "", { unitType: addUnitType });
+        const result = await adjustStock(stockProductId, submitQty, "IN", expiryDate, lowStockVal, "", restockExtra);
         if (!result.ok) {
           error.textContent = result.error;
           return;
@@ -6701,14 +6888,24 @@
       const query = search.value.trim().toLowerCase();
       const savedLowStockThreshold = Number(read(keys.preferences, {}).lowStockThreshold ?? 5);
       const visible = sortDashboardProducts(products.filter(function (item) {
+        const name = String(item.name || "").toLowerCase();
+        const cat = String(item.category || "").toLowerCase();
+        const sub = String(item.subCategory || "").toLowerCase();
+        const matchQ = !query || (query.length === 1 ? name.includes(query) : (name + " " + cat + " " + sub).includes(query));
         return (
-          (!query ||
-            (item.name + " " + item.category + " " + (item.subCategory || ""))
-              .toLowerCase()
-              .includes(query)) &&
+          matchQ &&
           (!selectedCategoryFilter || item.category === selectedCategoryFilter)
         );
       }), savedLowStockThreshold);
+      if (query) {
+        visible.sort(function (a, b) {
+          const an = String(a.name || "").toLowerCase();
+          const bn = String(b.name || "").toLowerCase();
+          const aStart = an.startsWith(query) ? 0 : an.split(/\s+/).some(function (w) { return w.startsWith(query); }) ? 1 : 2;
+          const bStart = bn.startsWith(query) ? 0 : bn.split(/\s+/).some(function (w) { return w.startsWith(query); }) ? 1 : 2;
+          return aStart - bStart || an.localeCompare(bn);
+        });
+      }
       const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
       if (currentPage > totalPages) currentPage = totalPages;
       const pagedVisible = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -6788,12 +6985,6 @@
           displaySummary.title = productsQuantity + " on display · " + inventoryQuantity + " in inventory";
           stockBadges.appendChild(displaySummary);
         }
-        if (noStock) {
-          const overlay = document.createElement("span");
-          overlay.className = "card-out-of-stock-overlay";
-          overlay.textContent = "OUT OF STOCK";
-          card.appendChild(overlay);
-        }
         const actions = document.createElement("div");
         actions.className = "inventory-transfer-controls stacked-card-actions staff-product-actions";
         const addStockBtn = document.createElement("button");
@@ -6866,7 +7057,7 @@
         const moveBtn = document.createElement("button");
         moveBtn.type = "button";
         moveBtn.className = "button button-soft button-sm with-icon card-action-btn staff-publish-product";
-        moveBtn.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg><span>Add to Display</span>';
+        moveBtn.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg><span>Display</span>';
         moveBtn.disabled = inventoryQuantity < 1;
         moveBtn.addEventListener("click", function () {
           const moveDialog = document.getElementById("moveToProductsDialog");
@@ -6885,24 +7076,25 @@
         } else {
           actions.append(addStockBtn, moveBtn);
         }
-        if (isMenuBusiness()) {
-          card.append(top, photoFrame, name, stockBadges);
-        } else {
-          card.append(top, photoFrame, name, price, stockBadges);
-        }
-        const specialBadgeText = buildSpecialStockBadgeText(item, false);
-        if (specialBadgeText) {
-          const specialBadge = document.createElement("span");
-          specialBadge.className = "product-special-badge";
-          specialBadge.textContent = specialBadgeText;
-          card.appendChild(specialBadge);
-        }
+        const colCode = document.createElement("div");
+        colCode.className = "inv-col-code";
+        colCode.appendChild(top);
+
+        const colProduct = document.createElement("div");
+        colProduct.className = "inv-col-product";
+        colProduct.appendChild(name);
+        const catSub = document.createElement("span");
+        catSub.className = "inv-col-cat";
+        catSub.textContent = item.category + (item.subCategory ? " · " + item.subCategory : "");
+        colProduct.appendChild(catSub);
+        const metaBadges = document.createElement("div");
+        metaBadges.className = "inv-col-badges";
         const setAsideText = buildSetAsideBadgeText(item);
         if (setAsideText) {
           const asideBadge = document.createElement("span");
           asideBadge.className = "product-set-aside-badge";
           asideBadge.textContent = "📦 " + setAsideText;
-          card.appendChild(asideBadge);
+          metaBadges.appendChild(asideBadge);
         }
         if (item.hasDefect) {
           const cardDefect = document.createElement("span");
@@ -6912,9 +7104,42 @@
             ? "⚠ " + defectHeader + ": " + item.defectDescription
             : "⚠ " + defectHeader;
           cardDefect.title = item.defectDescription || defectHeader;
-          card.appendChild(cardDefect);
+          metaBadges.appendChild(cardDefect);
         }
-        card.append(detail, actions);
+        if (metaBadges.childElementCount > 0) colProduct.appendChild(metaBadges);
+
+        const colStock = document.createElement("div");
+        colStock.className = "inv-col-stock";
+        if (noStock) {
+          const outPill = document.createElement("span");
+          outPill.className = "inv-out-pill";
+          outPill.textContent = "OUT OF STOCK";
+          colStock.appendChild(outPill);
+        } else {
+          colStock.appendChild(stockBadges);
+        }
+        const cleanStaffExpiry = String(expiryLabel(item) || "").replace(/\s*\(no stock\)/i, "").trim();
+        if (cleanStaffExpiry) {
+          const expSpan = document.createElement("span");
+          expSpan.className = "inv-expiry-meta";
+          expSpan.textContent = cleanStaffExpiry;
+          colStock.appendChild(expSpan);
+        }
+
+        const colPrice = document.createElement("div");
+        colPrice.className = "inv-col-price";
+        const itemPriceCents = Number.isInteger(item.priceCents) ? item.priceCents : Math.round(Number(item.price || 0) * 100);
+        if (isMenuBusiness() && itemPriceCents <= 0) {
+          price.textContent = "—";
+          price.classList.add("is-muted-price");
+        }
+        colPrice.appendChild(price);
+
+        const colActions = document.createElement("div");
+        colActions.className = "inv-col-actions";
+        colActions.appendChild(actions);
+
+        card.append(colCode, colProduct, colStock, colPrice, colActions);
         card.setAttribute("tabindex", "0");
         card.setAttribute("role", "button");
         card.setAttribute("aria-label", item.name + ", " + stockSummary.textContent + (!isMenuBusiness() && !noStock ? ", " + productsQuantity + " on display" : "") + ". Open product details.");
@@ -7805,7 +8030,11 @@
       if (eggDetailsWrap) eggDetailsWrap.hidden = !isEgg;
       const trays = Math.max(0, Number(qtyInputEl?.value || 0));
       const perTray = Math.max(1, Math.floor(Number(eggsPerTrayInput?.value || 30)));
-      if (priceLabelEl) priceLabelEl.textContent = isEgg ? "Price per tray (PHP)" : "Price (PHP)";
+      if (priceLabelEl) {
+        priceLabelEl.textContent = isEgg
+          ? "Price per tray (PHP)"
+          : (isMenuBusiness() ? "Item / Ingredient price (PHP)" : "Selling price (PHP)");
+      }
       if (eggPriceInput && isEgg) {
         const trayPrice = Number(priceInputEl?.value || 0);
         eggPriceInput.placeholder = trayPrice > 0
@@ -7972,10 +8201,14 @@
       const defectLabelSpan = productForm.querySelector('label[for="productDefectCheck"] span');
       if (defectLabelSpan) defectLabelSpan.textContent = menuMode ? "Broken / Defective item" : "Broken / Defective product";
       const priceField = priceInputEl ? priceInputEl.closest(".form-field") : null;
-      if (priceField) priceField.hidden = menuMode;
+      if (priceField) priceField.hidden = false;
+      if (priceLabelEl) {
+        priceLabelEl.textContent = menuMode ? "Item / Ingredient price (PHP)" : "Selling price (PHP)";
+      }
       if (priceInputEl) {
         priceInputEl.required = !menuMode;
-        if (menuMode && !isEdit && !priceInputEl.value) priceInputEl.value = "0";
+        priceInputEl.placeholder = menuMode ? "Cost per pack / bottle / unit (for recipe costing)" : "0.00";
+        if (menuMode && !isEdit && !priceInputEl.value) priceInputEl.value = "";
       }
       const eggPriceField = eggPriceInput ? eggPriceInput.closest(".form-field") : null;
       if (eggPriceField) eggPriceField.hidden = menuMode;
@@ -8051,7 +8284,8 @@
         selectedSub,
       );
       syncExpiryForCategory(cat, expiryField, expiryInput, noExpiryNote);
-      const showEgg = isDairyOrEggCategory(cat);
+      const isEggName = /\beggs?\b/i.test(String(nameInput?.value || "").trim());
+      const showEgg = isEggName;
       const isCatPowder = !showEgg && isPowderCategory(cat);
       const forcePowder = isCatPowder && isMenuBusiness();
       if (scaleToggleWrap) scaleToggleWrap.hidden = showEgg || forcePowder;
@@ -8066,16 +8300,16 @@
       const showPowder = !showEgg && (forcePowder || Boolean(isMeasuredCheck && isMeasuredCheck.checked));
       if (eggOptionsWrap) eggOptionsWrap.hidden = !showEgg;
       if (isEggCheck) {
-        if (!showEgg) isEggCheck.checked = false;
-        else if (String(subCategoryInput?.value || selectedSub || "").toLowerCase().includes("egg")) {
-          isEggCheck.checked = true;
-        }
+        isEggCheck.checked = showEgg;
       }
       if (powderOptionsWrap) powderOptionsWrap.hidden = !showPowder;
       if (unitAmountInput) unitAmountInput.required = showPowder;
       syncSpecialPreviews();
     }
 
+    nameInput?.addEventListener("input", function () {
+      refreshCategoryHelpers(subCategoryInput ? subCategoryInput.value : "");
+    });
     categoryInput?.addEventListener("change", function () {
       refreshCategoryHelpers("");
     });
@@ -8104,6 +8338,12 @@
         expiryInput.required = false;
       }
       if (isMeasuredCheck) isMeasuredCheck.checked = false;
+      const ovPackCheck = document.getElementById("ovIsPackProductCheck");
+      const ovPackWrap = document.getElementById("ovPackDetailsWrap");
+      const ovDairyCheck = document.getElementById("ovIsDairyCheck");
+      if (ovPackCheck) ovPackCheck.checked = false;
+      if (ovPackWrap) ovPackWrap.hidden = true;
+      if (ovDairyCheck) ovDairyCheck.checked = false;
       refreshCategoryHelpers("");
       if (productFormMessage) productFormMessage.textContent = "";
       const heading = document.getElementById("productDialogHeading");
@@ -8162,6 +8402,27 @@
       if (unitAmountInput) unitAmountInput.value = product.unitAmount ? String(product.unitAmount) : "";
       if (checkoutDeductionInput) checkoutDeductionInput.value = product.checkoutDeduction ? String(product.checkoutDeduction) : "";
       if (deductionUnitInput) deductionUnitInput.value = "";
+      const ovPackCheck = document.getElementById("ovIsPackProductCheck");
+      const ovPackWrap = document.getElementById("ovPackDetailsWrap");
+      const ovUnitType = document.getElementById("ovPurchaseUnitType");
+      const ovItemsPerPack = document.getElementById("ovItemsPerPackInput");
+      const ovPackCost = document.getElementById("ovPackCostInput");
+      const ovSupplier = document.getElementById("ovSupplierNameInput");
+      const ovDairyCheck = document.getElementById("ovIsDairyCheck");
+      if (ovPackCheck) {
+        const hasPack = Boolean(product.isPackProduct || (product.purchaseUnitType && product.purchaseUnitType !== "piece") || Number(product.itemsPerPack || 0) > 1);
+        ovPackCheck.checked = hasPack;
+        if (ovPackWrap) ovPackWrap.hidden = !hasPack;
+      }
+      if (ovUnitType) ovUnitType.value = product.purchaseUnitType || "pack";
+      if (ovItemsPerPack) ovItemsPerPack.value = String(product.itemsPerPack || 12);
+      if (ovPackCost) {
+        const costCents = product.packCostCents || product.dozenCostCents || product.unitCostCents || 0;
+        ovPackCost.value = costCents > 0 ? (Number(costCents) / 100).toFixed(2) : "";
+        ovPackCost.dispatchEvent(new Event("input"));
+      }
+      if (ovSupplier) ovSupplier.value = product.supplierName || "";
+      if (ovDairyCheck) ovDairyCheck.checked = Boolean(product.isDairy);
       syncSpecialPreviews();
       syncDefectUi();
       photoData = product.photo || "";
@@ -8210,6 +8471,12 @@
       if (lowStockInput) {
         lowStockInput.value = String(Number(read(keys.preferences, {}).lowStockThreshold ?? 5));
       }
+      const ovPackCheck = document.getElementById("ovIsPackProductCheck");
+      const ovPackWrap = document.getElementById("ovPackDetailsWrap");
+      const ovDairyCheck = document.getElementById("ovIsDairyCheck");
+      if (ovPackCheck) ovPackCheck.checked = false;
+      if (ovPackWrap) ovPackWrap.hidden = true;
+      if (ovDairyCheck) ovDairyCheck.checked = false;
       refreshCategoryHelpers("");
       if (productFormMessage) productFormMessage.textContent = "";
     });
@@ -8275,6 +8542,16 @@
         if (submitButton) submitButton.disabled = false;
         return;
       }
+      const ovIsPack = Boolean(document.getElementById("ovIsPackProductCheck")?.checked);
+      const ovPurchaseUnit = ovIsPack ? (document.getElementById("ovPurchaseUnitType")?.value || "pack") : "piece";
+      const ovItemsPerPack = ovIsPack ? Math.max(1, Math.floor(Number(document.getElementById("ovItemsPerPackInput")?.value || 12) || 12)) : 1;
+      const ovPackCostVal = ovIsPack ? Math.max(0, Number(document.getElementById("ovPackCostInput")?.value || 0) || 0) : 0;
+      const ovSupplierVal = String(document.getElementById("ovSupplierNameInput")?.value || "").trim().slice(0, 80);
+      const ovIsDairy = Boolean(document.getElementById("ovIsDairyCheck")?.checked);
+      const ovDivisor = ovPurchaseUnit === "dozen" ? 12 : ovPurchaseUnit === "pack" ? ovItemsPerPack : 1;
+      const ovUnitCostCents = ovPackCostVal > 0 ? Math.round((ovPackCostVal / ovDivisor) * 100) : 0;
+      const ovPackCostCents = ovPackCostVal > 0 ? Math.round((ovUnitCostCents * ovItemsPerPack)) : 0;
+      const ovDozenCostCents = ovPackCostVal > 0 ? Math.round(ovUnitCostCents * 12) : 0;
       const product = {
         name: nameInput ? nameInput.value.trim() : "",
         category: categoryVal,
@@ -8292,6 +8569,14 @@
         measurementUnit: isPowderProduct && measurementUnitInput ? measurementUnitInput.value : "",
         unitAmount: unitAmountVal,
         checkoutDeduction: checkoutDedVal,
+        isPackProduct: ovIsPack,
+        purchaseUnitType: ovPurchaseUnit,
+        itemsPerPack: ovItemsPerPack,
+        unitCostCents: ovUnitCostCents,
+        packCostCents: ovPackCostCents,
+        dozenCostCents: ovDozenCostCents,
+        supplierName: ovSupplierVal,
+        isDairy: ovIsDairy,
         hasDefect: hasDefectVal,
         defectType: defectTypeVal,
         defectAction: defectActionVal,
@@ -9061,13 +9346,37 @@
         hero.appendChild(statusWrap);
         detailBody.appendChild(hero);
 
+        const computeIngCost = function (itemObj, qtyUsed, unitUsed) {
+          if (!itemObj) return 0;
+          const itemPrice = Number(itemObj.price != null ? itemObj.price : Number(itemObj.priceCents || 0) / 100) || 0;
+          if (itemPrice <= 0) return 0;
+          const q = Number(qtyUsed || 0);
+          if (q <= 0) return 0;
+          if (itemObj.isPowderProduct && Number(itemObj.unitAmount || 0) > 0) {
+            const baseUnit = String(itemObj.measurementUnit || "").toLowerCase();
+            const reqUnit = String(unitUsed || baseUnit).toLowerCase();
+            const converted = reqUnit && baseUnit && reqUnit !== baseUnit
+              ? convertMeasurementUnit(q, reqUnit, baseUnit)
+              : q;
+            return (converted / Number(itemObj.unitAmount)) * itemPrice;
+          }
+          if (itemObj.isPackProduct && Number(itemObj.itemsPerPack || 1) > 1) {
+            return (q / Number(itemObj.itemsPerPack)) * itemPrice;
+          }
+          return q * itemPrice;
+        };
+
         if (mp.needsIngredients === false) {
           const linked = inv.find(function (it) { return String(it.id) === String(mp.linkedItemId); });
+          const linkedCost = computeIngCost(linked, mp.linkedQty || 1, linked?.measurementUnit || "");
+          const sellPrice = Number(mp.price || 0);
+          const profit = sellPrice - linkedCost;
           const box = document.createElement("div");
           box.className = "menu-review-block";
           box.innerHTML =
-            "<div><span>Price</span><strong>" + money(mp.price || 0) + "</strong></div>" +
+            "<div><span>Selling Price</span><strong>" + money(sellPrice) + "</strong></div>" +
             "<div><span>Linked Inventory Item</span><strong>" + escapeText(linked ? linked.name : mp.linkedItemName) + "</strong></div>" +
+            "<div><span>Ingredient / Item Cost</span><strong>" + money(linkedCost) + (linkedCost > 0 ? " (Est. profit: " + money(profit) + ")" : " (Set price on item in Dashboard)") + "</strong></div>" +
             "<div><span>Inventory Stock</span><strong>" + (linked ? Number(linked.quantity || 0) : 0) + " in stock (deducts " + (mp.linkedQty || 1) + "/checkout)</strong></div>";
           detailBody.appendChild(box);
         } else {
@@ -9083,13 +9392,33 @@
             head.append(left, right);
             const ul = document.createElement("ul");
             ul.className = "menu-review-ing-list";
-            (entry.details || []).forEach(function (d) {
+            let sizeIngredientCost = 0;
+            const rawIngs = Array.isArray(entry.size.ingredients) ? entry.size.ingredients : [];
+            (entry.details || []).forEach(function (d, idx) {
+              const rawIng = rawIngs[idx] || rawIngs.find(function (ri) { return String(ri.itemName || "").toLowerCase() === String(d.name || "").toLowerCase(); });
+              const invItem = rawIng
+                ? inv.find(function (it) { return String(it.id) === String(rawIng.itemId) || String(it.name || "").toLowerCase() === String(d.name || "").toLowerCase(); })
+                : inv.find(function (it) { return String(it.name || "").toLowerCase() === String(d.name || "").toLowerCase(); });
+              const ingCost = rawIng ? computeIngCost(invItem, rawIng.qty || rawIng.quantity || 0, rawIng.unit || "") : 0;
+              sizeIngredientCost += ingCost;
               const li = document.createElement("li");
               li.className = d.ok ? "is-ok" : "is-missing";
-              li.textContent = (d.ok ? "✓ " : "⚠ ") + d.name + " — " + d.req + " (Inventory: " + d.avail + ")";
+              const costTag = ingCost > 0 ? " · Cost: " + money(ingCost) : " · Cost: ₱0.00";
+              li.textContent = (d.ok ? "✓ " : "⚠ ") + d.name + " — " + d.req + costTag + " (Inventory: " + d.avail + ")";
               ul.appendChild(li);
             });
-            box.append(head, ul);
+            const sellPrice = Number(entry.size.price || 0);
+            const profit = sellPrice - sizeIngredientCost;
+            const suggested = sizeIngredientCost > 0 ? Math.ceil((sizeIngredientCost / 0.45) / 5) * 5 : 0;
+            const costFooter = document.createElement("div");
+            costFooter.className = "costing-summary-card";
+            costFooter.style.marginTop = "0.6rem";
+            costFooter.style.padding = "0.6rem 0.75rem";
+            costFooter.innerHTML =
+              '<div class="costing-summary-row"><span>Total Ingredient Cost</span><strong>' + money(sizeIngredientCost) + "</strong></div>" +
+              '<div class="costing-summary-row"><span>Est. Profit (Sell − Cost)</span><strong>' + money(profit) + "</strong></div>" +
+              (suggested > 0 ? '<div class="costing-suggested-price"><span>Suggested Price (55% margin)</span><span>' + money(suggested) + "</span></div>" : "");
+            box.append(head, ul, costFooter);
             detailBody.appendChild(box);
           });
         }
@@ -9439,11 +9768,12 @@
         const avail = checkoutAvailableQuantity(product);
         const isOut = avail === 0;
         const isLow = !isOut && avail <= Number(product.lowStockThreshold ?? savedLowStockThreshold);
+        const name = String(product.name || "").toLowerCase();
+        const cat = String(product.category || "").toLowerCase();
+        const sub = String(product.subCategory || "").toLowerCase();
+        const matchQ = !query || (query.length === 1 ? name.includes(query) : (name + " " + cat + " " + sub).includes(query));
         return (
-          (!query ||
-            (product.name + " " + product.category + " " + (product.subCategory || ""))
-              .toLowerCase()
-              .includes(query)) &&
+          matchQ &&
           (!selectedCategoryFilter || product.category === selectedCategoryFilter) &&
           (!status.value ||
             (status.value === "out" ? isOut : status.value === "low" ? isLow : !isOut))
@@ -10454,14 +10784,21 @@
       });
       const query = search.value.trim().toLowerCase();
       const visible = products.filter(function (product) {
+        const name = String(product.name || "").toLowerCase();
+        const cat = String(product.category || "").toLowerCase();
+        const matchQ = !query || (query.length === 1 ? name.includes(query) : (name + " " + cat).includes(query));
         return (
-          (!query ||
-            (product.name + " " + product.category)
-              .toLowerCase()
-              .includes(query)) &&
+          matchQ &&
           (!selectedCategoryFilter || product.category === selectedCategoryFilter)
         );
       }).sort(function (a, b) {
+        if (query) {
+          const an = String(a.name || "").toLowerCase();
+          const bn = String(b.name || "").toLowerCase();
+          const aStart = an.startsWith(query) ? 0 : an.split(/\s+/).some(function (w) { return w.startsWith(query); }) ? 1 : 2;
+          const bStart = bn.startsWith(query) ? 0 : bn.split(/\s+/).some(function (w) { return w.startsWith(query); }) ? 1 : 2;
+          if (aStart !== bStart) return aStart - bStart;
+        }
         const diff = checkoutAvailableQuantity(b) - checkoutAvailableQuantity(a);
         if (diff !== 0) return diff;
         return String(a.name || "").localeCompare(String(b.name || ""));
@@ -12131,6 +12468,13 @@
         typeBadge.className = "business-type-badge";
         typeBadge.textContent = getBusinessType(business);
         nameRow.appendChild(typeBadge);
+        const branchNum = Number(business.branchNumber || business.preferences?.branchNumber || 0) || 0;
+        if (branchNum > 0) {
+          const branchBadge = document.createElement("span");
+          branchBadge.className = "business-branch-badge";
+          branchBadge.textContent = "Branch " + branchNum;
+          nameRow.appendChild(branchBadge);
+        }
         if (isActive) {
           const badge = document.createElement("span");
           badge.className = "business-active-badge";
@@ -12138,7 +12482,8 @@
           nameRow.appendChild(badge);
         }
         const date = document.createElement("small");
-        date.textContent = "Created " + new Intl.DateTimeFormat("en-US", {
+        const bizLoc = String(business.location || business.preferences?.location || "").trim();
+        date.textContent = (bizLoc ? "📍 " + bizLoc + " · " : "") + "Created " + new Intl.DateTimeFormat("en-US", {
           timeZone: "Asia/Manila",
           month: "short",
           day: "numeric",
@@ -12209,7 +12554,9 @@
           editingBusinessId = business.id;
           businessPhotoData = business.photo || "";
           document.getElementById("businessDialogHeading").textContent = "Edit business profile";
-          document.getElementById("businessNameInput").value = business.name || "";
+          document.getElementById("businessNameInput").value = business.baseName || business.preferences?.baseName || business.name || "";
+          const locInput = document.getElementById("businessLocationInput");
+          if (locInput) locInput.value = business.location || business.preferences?.location || "";
           const typeSelect = document.getElementById("businessTypeInput");
           if (typeSelect) typeSelect.value = getBusinessType(business);
           document.getElementById("businessAccentInput").value = accentColor;
@@ -12406,7 +12753,8 @@
 
         const text = document.createElement("span");
         text.className = "business-option-name";
-        text.textContent = business.name;
+        const bNum = Number(business.branchNumber || business.preferences?.branchNumber || 0) || 0;
+        text.textContent = business.name + (bNum > 0 ? " · Branch " + bNum : "");
 
         label.append(checkbox, checkBadge, logoWrap, text);
         container.appendChild(label);
@@ -12429,14 +12777,40 @@
       confirmInput.required = !isEditing;
       if (heading) heading.textContent = isEditing ? "Edit staff account" : "Create staff account";
       if (saveBtn) saveBtn.textContent = isEditing ? "Save changes" : "Create account";
+      const permInputs = Array.from(document.querySelectorAll("input[name='staffPerm']"));
+      const defaultStaffPerms = (window.TownMartOverhaul && window.TownMartOverhaul.DEFAULT_PERMS) || {
+        canCheckout: true, canAddProduct: true, canEditProduct: true, canRemoveProduct: false,
+        canRestock: true, canViewHistory: true, canRefund: false, canVoidHold: true,
+      };
+      const defaultManagerPerms = (window.TownMartOverhaul && window.TownMartOverhaul.DEFAULT_MANAGER_PERMS) || {
+        canCheckout: true, canAddProduct: true, canEditProduct: true, canRemoveProduct: true,
+        canRestock: true, canViewHistory: true, canRefund: true, canVoidHold: true,
+      };
+      const roleSelect = document.getElementById("accountRoleSelect");
+      if (roleSelect && !roleSelect.dataset.permSyncBound) {
+        roleSelect.dataset.permSyncBound = "1";
+        roleSelect.addEventListener("change", function () {
+          if (editingAccountId) return;
+          const preset = roleSelect.value === "Manager" ? defaultManagerPerms : defaultStaffPerms;
+          document.querySelectorAll("input[name='staffPerm']").forEach(function (inp) {
+            inp.checked = Boolean(preset[inp.value]);
+          });
+        });
+      }
       if (isEditing) {
         document.getElementById("accountNameInput").value = accountToEdit.name || "";
         document.getElementById("accountUsernameInput").value = accountToEdit.username || "";
         document.getElementById("accountEmailInput").value = accountToEdit.email || "";
-        document.getElementById("accountRoleSelect").value = accountToEdit.role === "Manager" ? "Manager" : "Staff";
+        const editRole = accountToEdit.role === "Manager" ? "Manager" : "Staff";
+        if (roleSelect) roleSelect.value = editRole;
         renderAccountBusinessOptions(accountToEdit.businessIds || []);
+        const baseDefaults = editRole === "Manager" ? defaultManagerPerms : defaultStaffPerms;
+        const perms = { ...baseDefaults, ...(accountToEdit.permissions || {}) };
+        permInputs.forEach(function (inp) { inp.checked = Boolean(perms[inp.value]); });
       } else {
         renderAccountBusinessOptions();
+        const preset = roleSelect?.value === "Manager" ? defaultManagerPerms : defaultStaffPerms;
+        permInputs.forEach(function (inp) { inp.checked = Boolean(preset[inp.value]); });
       }
       accountDialog.showModal();
     }
@@ -12515,6 +12889,10 @@
           button.disabled = false;
           return;
         }
+        const permissions = {};
+        document.querySelectorAll("input[name='staffPerm']").forEach(function (inp) {
+          permissions[inp.value] = Boolean(inp.checked);
+        });
         const result = isEditing
           ? await updateStaffAccount(editingAccountId, {
               username: username,
@@ -12522,6 +12900,7 @@
               email: email,
               role: document.getElementById("accountRoleSelect").value || "Staff",
               businessIds: businesses,
+              permissions: permissions,
             })
           : await createStaffAccount({
               username: username,
@@ -12530,6 +12909,7 @@
               password: password,
               role: document.getElementById("accountRoleSelect").value || "Staff",
               businessIds: businesses,
+              permissions: permissions,
             });
         if (!result.ok) {
           error.textContent = result.error;
@@ -12691,29 +13071,37 @@
         if (button.disabled) return;
         button.disabled = true;
         const name = document.getElementById("businessNameInput").value.trim();
+        const location = (document.getElementById("businessLocationInput")?.value || "").trim().slice(0, 40);
         const error = document.getElementById("businessFormError");
         error.textContent = "";
         if (name.length < 2 || name.length > 40)
           error.textContent = "Business names must be 2 to 40 characters.";
-        else if (
-          Object.values(getState().businesses).some(function (business) {
-            return business.id !== editingBusinessId && business.name.toLowerCase() === name.toLowerCase();
-          })
-        )
-          error.textContent = "That business name is already in use.";
         if (error.textContent) {
           button.disabled = false;
           return;
         }
         const wasEditing = Boolean(editingBusinessId);
         const existingBiz = wasEditing ? getState().businesses[editingBusinessId] : null;
+        const baseKey = name.toLowerCase();
+        const matchingCount = !wasEditing
+          ? Object.values(getState().businesses || {}).filter(function (b) {
+              const bBase = String(b.baseName || b.preferences?.baseName || b.name || "").trim().toLowerCase();
+              const bName = String(b.name || "").trim().toLowerCase();
+              return bBase === baseKey || bName === baseKey || bName.startsWith(baseKey + " (") || bName.startsWith(baseKey + " - branch ");
+            }).length
+          : 0;
+        const previewLabel = location
+          ? name + " (" + location + ")"
+          : (matchingCount > 0 ? name + " - Branch " + matchingCount : name);
         const confirmed = await showConfirmModal({
-          eyebrow: wasEditing ? "UPDATE BUSINESS" : "ADD BUSINESS",
-          title: wasEditing ? "Save changes to “" + (existingBiz?.name || name) + "”?" : "Add new business “" + name + "”?",
+          eyebrow: wasEditing ? "UPDATE BUSINESS" : (matchingCount > 0 ? "ADD BUSINESS BRANCH" : "ADD BUSINESS"),
+          title: wasEditing ? "Save changes to “" + (existingBiz?.name || previewLabel) + "”?" : "Add “" + previewLabel + "”?",
           message: wasEditing
-            ? "Any business name or accent changes will be applied across the entire system."
-            : "A new separate store workspace will be created for this business.",
-          confirmLabel: wasEditing ? "Save changes" : "Add business",
+            ? "Any business name, location, or accent changes will be applied across the entire system."
+            : (matchingCount > 0
+                ? "Duplicate business name detected — this will be created as a separate branch (Branch " + matchingCount + ") with its own inventory, sales, and staff assignment."
+                : "A new separate store workspace will be created for this business."),
+          confirmLabel: wasEditing ? "Save changes" : (matchingCount > 0 ? "Add branch" : "Add business"),
         });
         if (!confirmed) {
           button.disabled = false;
@@ -12721,8 +13109,8 @@
         }
         const bizType = document.getElementById("businessTypeInput")?.value || "Store";
         const result = editingBusinessId
-          ? await renameBusiness(editingBusinessId, name, businessPhotoData, document.getElementById("businessAccentInput").value, bizType)
-          : await createBusiness(name, document.getElementById("businessAccentInput").value, "", null, businessPhotoData, bizType);
+          ? await renameBusiness(editingBusinessId, name, businessPhotoData, document.getElementById("businessAccentInput").value, bizType, location)
+          : await createBusiness(name, document.getElementById("businessAccentInput").value, "", null, businessPhotoData, bizType, location);
         if (!result.ok) {
           error.textContent = result.error;
           button.disabled = false;
@@ -14181,6 +14569,7 @@
         role: remoteUser.role || localUser?.role || "Staff",
         active: remoteUser.active !== false,
         businessIds: syncedBusinessIds,
+        ...(remoteUser.permissions ? { permissions: remoteUser.permissions } : (localUser?.permissions ? { permissions: localUser.permissions } : {})),
       };
       if (localUser) {
         Object.assign(localUser, syncedFields);
