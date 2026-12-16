@@ -1062,6 +1062,17 @@ body[data-page="staff-dashboard"] .staff-product-grid .shopee-card {
   background: var(--ov-surface);
   border: 1px solid var(--ov-border);
   margin-top: 0.5rem;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.held-order-card.is-clickable {
+  cursor: pointer;
+}
+
+.held-order-card.is-clickable:hover {
+  border-color: var(--ov-accent);
+  background: var(--ov-accent-soft);
+  transform: translateY(-1px);
 }
 
 .held-order-actions {

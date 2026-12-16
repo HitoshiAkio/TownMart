@@ -43,11 +43,16 @@
     const heading = document.getElementById("loginHeading");
     const intro = document.querySelector(".login-intro");
     const emailInput = document.getElementById("loginEmail");
+    const artLogo = document.querySelector(".login-art-copy .townmart-login-logo");
+    const artEyebrow = document.querySelector(".login-art-copy .eyebrow");
+    const artSubcopy = document.querySelector(".login-art-copy .login-art-subcopy");
 
     const WORKSPACES = {
       townmart: {
         id: "townmart",
         title: "Town Mart",
+        eyebrow: "TOWN MART",
+        artSub: "Everything your store needs, all in one place.",
         sub: "Retail & Grocery Inventory Workspace",
         logo: "assets/townmart-app-icon-512.png?v=townmart-logo-20261209",
         cta: "SIGN IN TO TOWN MART",
@@ -56,6 +61,8 @@
       tagpuan: {
         id: "tagpuan",
         title: "Tagpuan",
+        eyebrow: "TAGPUAN",
+        artSub: "Coffee shop inventory & recipes, all in one place.",
         sub: "Coffee Shop & Cafe Recipe Workspace",
         logo: "assets/tagpuan-logo.jpg",
         cta: "SIGN IN TO TAGPUAN",
@@ -63,11 +70,22 @@
       },
     };
 
+    function syncArtBranding(ws) {
+      if (artLogo) {
+        artLogo.src = ws.logo;
+        artLogo.alt = ws.title + " logo";
+      }
+      if (artEyebrow) artEyebrow.textContent = ws.eyebrow;
+      if (artSubcopy) artSubcopy.textContent = ws.artSub;
+      document.title = ws.title + " | Login";
+    }
+
     function selectWorkspace(key) {
       const ws = WORKSPACES[key] || WORKSPACES.townmart;
       if (hiddenWorkspace) hiddenWorkspace.value = ws.id;
       window.__selectedLoginWorkspace = ws.id;
       document.body.dataset.workspaceTheme = ws.theme;
+      syncArtBranding(ws);
 
       if (banner) {
         banner.classList.remove("is-townmart", "is-tagpuan");
@@ -96,6 +114,7 @@
       window.__selectedLoginWorkspace = "";
       if (hiddenWorkspace) hiddenWorkspace.value = "";
       document.body.dataset.workspaceTheme = "townmart";
+      syncArtBranding(WORKSPACES.townmart);
       if (heading) heading.textContent = "Choose Workspace";
       if (intro) intro.textContent = "Select which workspace you want to access.";
       const err = document.getElementById("loginError");
@@ -801,6 +820,10 @@
     cartPanel.appendChild(heldPanel);
 
     function scrapeCurrentCart() {
+      if (window.TownMartCheckoutBridge && typeof window.TownMartCheckoutBridge.getCartSnapshot === "function") {
+        const snap = window.TownMartCheckoutBridge.getCartSnapshot();
+        if (snap && Array.isArray(snap.items)) return snap;
+      }
       const totalText = document.getElementById("checkoutTotal")?.textContent || "0";
       const totalNum = parseFloat(totalText.replace(/[^0-9.]/g, "")) || 0;
       const rows = Array.from(document.querySelectorAll("#checkoutCartItems > *")).filter(
@@ -831,10 +854,11 @@
             const badgeClass = displayStatus === "COMPLETED" ? "is-green" : displayStatus === "PENDING" ? "is-blue" : "is-amber";
             const itemsSummary = (o.items || []).map((i) => esc(i.name || i.nameSnapshot || "Item") + " ×" + (i.qty || 1)).join(", ");
             return (
-              '<div class="held-order-card">' +
-              "  <div>" +
+              '<div class="held-order-card is-clickable" role="button" tabindex="0" data-resume-order-id="' + esc(o.id) + '" title="Click to load back into checkout">' +
+              "  <div class=\"held-order-info\">" +
               '    <strong>' + esc(o.label || "Order") + '</strong> <span class="ov-badge ' + badgeClass + '">' + esc(displayStatus) + "</span>" +
               '    <div style="font-size:0.74rem;color:var(--ov-muted);">' + itemsSummary + " · " + peso(o.totalCents) + "</div>" +
+              '    <div style="font-size:0.7rem;color:var(--ov-accent-strong);font-weight:600;margin-top:0.18rem;">↩ Click to resume into checkout</div>' +
               "  </div>" +
               '  <div class="held-order-actions">' +
               (displayStatus !== "PENDING" ? '<button type="button" class="button button-soft button-xs" data-order-status="PENDING" data-order-id="' + esc(o.id) + '">Pending</button>' : "") +
@@ -846,8 +870,47 @@
           })
           .join("");
 
+        const activeById = new Map(active.map((o) => [String(o.id), o]));
+
+        async function resumeHeldOrder(orderId) {
+          const order = activeById.get(String(orderId));
+          if (!order) return;
+          const bridge = window.TownMartCheckoutBridge;
+          if (!bridge || typeof bridge.restoreCartItems !== "function") {
+            ov().showToast?.("Checkout cart is not ready yet.");
+            return;
+          }
+          const restored = bridge.restoreCartItems(order.items || []);
+          if (!restored) {
+            ov().showToast?.("Could not restore items (products may be out of stock or removed).");
+            return;
+          }
+          try {
+            if (navigator.onLine && typeof window.updateHeldOrder === "function") {
+              await window.updateHeldOrder(order.id, { status: "COMPLETED" });
+            }
+          } catch (_e) {}
+          renderHeldOrders();
+          ov().showToast?.('Loaded "' + (order.label || "Order") + '" into checkout — you can add more items or complete checkout.');
+          document.getElementById("checkoutCartItems")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+
+        list.querySelectorAll("[data-resume-order-id]").forEach(function (card) {
+          card.addEventListener("click", function (ev) {
+            if (ev.target.closest("button")) return;
+            resumeHeldOrder(card.dataset.resumeOrderId);
+          });
+          card.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              resumeHeldOrder(card.dataset.resumeOrderId);
+            }
+          });
+        });
+
         list.querySelectorAll("[data-order-status]").forEach(function (btn) {
-          btn.addEventListener("click", async function () {
+          btn.addEventListener("click", async function (ev) {
+            ev.stopPropagation();
             const nextStatus = btn.dataset.orderStatus;
             let voidReason = "";
             if (nextStatus === "VOIDED") {

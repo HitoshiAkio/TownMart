@@ -10169,6 +10169,59 @@
       const selectedSizeByProduct = new Map();
       const cart = new Map(); // key: mpId:sizeId -> { mp, size, qty }
 
+      window.TownMartCheckoutBridge = {
+        mode: "menu",
+        getCartSnapshot: function () {
+          const items = [];
+          cart.forEach(function (entry) {
+            const unitPriceCents = entry.size
+              ? Number(entry.size.priceCents ?? Math.round(Number(entry.size.price || 0) * 100))
+              : Number(entry.mp.priceCents ?? Math.round(Number(entry.mp.price || 0) * 100));
+            items.push({
+              menuProductId: entry.mp.id,
+              sizeId: entry.size ? entry.size.id : "",
+              sizeName: entry.size ? entry.size.name : "",
+              name: entry.mp.name + (entry.size ? " (" + entry.size.name + ")" : ""),
+              baseName: entry.mp.name,
+              qty: Number(entry.qty || 1),
+              priceCents: unitPriceCents,
+            });
+          });
+          return { items: items, totalCents: currentTotalCents };
+        },
+        restoreCartItems: function (savedItems) {
+          const menuList = getMenuList();
+          let restoredCount = 0;
+          (savedItems || []).forEach(function (it) {
+            const qty = Math.max(1, Math.floor(Number(it.qty || it.quantity || 1)));
+            const mp = menuList.find(function (m) {
+              if (it.menuProductId && String(m.id) === String(it.menuProductId)) return true;
+              const n = String(it.baseName || it.name || "").trim().toLowerCase();
+              return n && (String(m.name || "").trim().toLowerCase() === n || n.startsWith(String(m.name || "").trim().toLowerCase() + " ("));
+            });
+            if (!mp) return;
+            let size = null;
+            if (Array.isArray(mp.sizes) && mp.sizes.length) {
+              size = mp.sizes.find(function (s) {
+                return (it.sizeId && String(s.id) === String(it.sizeId)) ||
+                  (it.sizeName && String(s.name || "").toLowerCase() === String(it.sizeName).toLowerCase());
+              }) || mp.sizes[0];
+            }
+            const key = mp.id + ":" + (size ? size.id : "single");
+            const existing = cart.get(key);
+            if (existing) {
+              existing.qty += qty;
+            } else {
+              cart.set(key, { mp: mp, size: size, qty: qty });
+            }
+            restoredCount += qty;
+          });
+          renderCart();
+          if (typeof renderMenuCheckout === "function") renderMenuCheckout();
+          return restoredCount;
+        },
+      };
+
       function getMenuList() {
         const b = getActiveBusiness();
         return Array.isArray(b?.menuProducts) ? b.menuProducts : [];
@@ -10719,6 +10772,56 @@
     let checkoutSubmitting = false;
     const PAGE_SIZE = 9;
     const cart = new Map();
+
+    window.TownMartCheckoutBridge = {
+      mode: "retail",
+      getCartSnapshot: function () {
+        const products = getItems(activeBusinessId());
+        const items = [];
+        let totalCents = 0;
+        cart.forEach(function (val, productId) {
+          const product = products.find(function (p) { return String(p.id) === String(productId); });
+          if (!product) return;
+          const sellUnit = String(val.sellUnit || (product.isEggProduct ? "egg" : (product.isPowderProduct ? "serving" : "unit")));
+          const baseCents = Number.isInteger(product.priceCents) ? product.priceCents : Math.round(Number(product.price || 0) * 100);
+          const unitCents = (product.isEggProduct && sellUnit === "egg") ? getEggPriceCents(product) : baseCents;
+          const qty = Math.max(1, Number(val.quantity || 1));
+          totalCents += unitCents * qty;
+          items.push({
+            productId: product.id,
+            name: product.name,
+            qty: qty,
+            sellUnit: sellUnit,
+            priceCents: unitCents,
+          });
+        });
+        return { items: items, totalCents: totalCents };
+      },
+      restoreCartItems: function (savedItems) {
+        const products = getItems(activeBusinessId());
+        let restoredCount = 0;
+        (savedItems || []).forEach(function (it) {
+          const qty = Math.max(1, Math.floor(Number(it.qty || it.quantity || 1)));
+          const product = products.find(function (p) {
+            if (it.productId && String(p.id) === String(it.productId)) return true;
+            const n = String(it.name || it.nameSnapshot || "").trim().toLowerCase();
+            return n && String(p.name || "").trim().toLowerCase() === n;
+          });
+          if (!product) return;
+          const sellUnit = String(it.sellUnit || (product.isEggProduct ? "egg" : (product.isPowderProduct ? "serving" : "unit")));
+          const existing = cart.get(product.id);
+          if (existing) {
+            existing.quantity = Number(existing.quantity || 0) + qty;
+          } else {
+            cart.set(product.id, { quantity: qty, sellUnit: sellUnit });
+          }
+          restoredCount += qty;
+        });
+        renderProducts();
+        renderCart();
+        return restoredCount;
+      },
+    };
 
     function hasValidCashReceived() {
       if (!cashInput) return true;
