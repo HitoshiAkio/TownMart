@@ -208,6 +208,46 @@ async function ensureOverhaulSchema(db: D1Database): Promise<void> {
       snapshot_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_businesses (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      assigned_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, business_id)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS categories (
+      id TEXT PRIMARY KEY,
+      business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      name_key TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE (business_id, name_key)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS held_order_items (
+      id TEXT PRIMARY KEY,
+      held_order_id TEXT NOT NULL REFERENCES held_orders(id) ON DELETE CASCADE,
+      business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      product_id TEXT NOT NULL DEFAULT '',
+      product_name TEXT NOT NULL DEFAULT '',
+      sell_unit TEXT NOT NULL DEFAULT 'piece',
+      quantity REAL NOT NULL DEFAULT 1,
+      unit_price_cents INTEGER NOT NULL DEFAULT 0,
+      subtotal_cents INTEGER NOT NULL DEFAULT 0,
+      is_menu_product INTEGER NOT NULL DEFAULT 0,
+      size_name TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS refund_items (
+      id TEXT PRIMARY KEY,
+      refund_id TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+      business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      product_id TEXT NOT NULL DEFAULT '',
+      product_name TEXT NOT NULL DEFAULT '',
+      quantity REAL NOT NULL DEFAULT 1,
+      unit_price_cents INTEGER NOT NULL DEFAULT 0,
+      refund_cents INTEGER NOT NULL DEFAULT 0,
+      is_menu_product INTEGER NOT NULL DEFAULT 0
+    )`),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_suppliers_business ON suppliers(business_id, name_key)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_product_purchases_biz_prod ON product_purchases(business_id, product_id, purchased_at DESC)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_product_recipes_menu ON product_recipes(business_id, menu_product_id)'),
@@ -217,6 +257,12 @@ async function ensureOverhaulSchema(db: D1Database): Promise<void> {
     db.prepare('CREATE INDEX IF NOT EXISTS idx_refunds_biz_created ON refunds(business_id, created_at DESC)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_recent_actions_biz_created ON recent_actions(business_id, created_at DESC)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_backups_created ON backups(created_at DESC)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_user_businesses_biz ON user_businesses(business_id)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_categories_business ON categories(business_id, sort_order, name)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_held_order_items_order ON held_order_items(held_order_id, sort_order)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_held_order_items_biz ON held_order_items(business_id)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_refund_items_refund ON refund_items(refund_id)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_refund_items_biz ON refund_items(business_id)'),
   ]);
   const alterStatements = [
     'ALTER TABLE products ADD COLUMN deleted_at TEXT DEFAULT NULL',
@@ -227,6 +273,12 @@ async function ensureOverhaulSchema(db: D1Database): Promise<void> {
     'ALTER TABLE products ADD COLUMN pack_cost_cents INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE products ADD COLUMN unit_cost_cents INTEGER NOT NULL DEFAULT 0',
     "ALTER TABLE products ADD COLUMN supplier_name TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE products ADD COLUMN category_id TEXT DEFAULT NULL REFERENCES categories(id) ON DELETE SET NULL',
+    "ALTER TABLE products ADD COLUMN category_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE products ADD COLUMN sub_category TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE products ADD COLUMN price_cents INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE products ADD COLUMN low_stock_threshold INTEGER NOT NULL DEFAULT 5',
+    'ALTER TABLE products ADD COLUMN catalog_listed INTEGER NOT NULL DEFAULT 1',
     "ALTER TABLE sales ADD COLUMN user_id TEXT DEFAULT ''",
     "ALTER TABLE sales ADD COLUMN user_name TEXT DEFAULT ''",
     "ALTER TABLE sales ADD COLUMN user_role TEXT DEFAULT ''",
@@ -240,7 +292,196 @@ async function ensureOverhaulSchema(db: D1Database): Promise<void> {
   for (const sql of alterStatements) {
     try { await db.prepare(sql).run(); } catch { /* column already exists */ }
   }
+  try { await db.prepare('CREATE INDEX IF NOT EXISTS idx_products_category ON products(business_id, category_id)').run(); } catch { /* ignore */ }
+  await backfillNormalizedTables(db);
   overhaulSchemaReady = true;
+}
+
+async function syncUserBusinesses(db: D1Database, userId: string, businessIds: string[]): Promise<void> {
+  try {
+    const clean = [...new Set(businessIds.map((b) => String(b || '').trim()).filter(Boolean))];
+    const existingBiz = await db.prepare('SELECT id FROM businesses').all<{ id: string }>();
+    const validSet = new Set((existingBiz.results ?? []).map((r) => String(r.id)));
+    const valid = clean.filter((b) => validSet.has(b));
+    const ts = now();
+    const stmts: D1PreparedStatement[] = [
+      db.prepare('DELETE FROM user_businesses WHERE user_id = ?').bind(userId),
+    ];
+    for (const bid of valid) {
+      stmts.push(
+        db.prepare('INSERT OR IGNORE INTO user_businesses (user_id, business_id, assigned_at) VALUES (?, ?, ?)')
+          .bind(userId, bid, ts)
+      );
+    }
+    await db.batch(stmts);
+  } catch { /* non-fatal */ }
+}
+
+async function ensureBusinessCategory(db: D1Database, businessId: string, rawName: string): Promise<string | null> {
+  const name = String(rawName || '').trim().slice(0, 60);
+  if (!businessId || !name) return null;
+  const nameKey = name.toLowerCase();
+  try {
+    const existing = await db.prepare('SELECT id FROM categories WHERE business_id = ? AND name_key = ?')
+      .bind(businessId, nameKey).first<{ id: string }>();
+    if (existing?.id) return String(existing.id);
+    const catId = id();
+    await db.prepare('INSERT OR IGNORE INTO categories (id, business_id, name, name_key, sort_order, created_at) VALUES (?, ?, ?, ?, 0, ?)')
+      .bind(catId, businessId, name, nameKey, now()).run();
+    const after = await db.prepare('SELECT id FROM categories WHERE business_id = ? AND name_key = ?')
+      .bind(businessId, nameKey).first<{ id: string }>();
+    return after?.id ? String(after.id) : catId;
+  } catch {
+    return null;
+  }
+}
+
+async function syncBusinessCategories(db: D1Database, businessId: string, names: string[]): Promise<void> {
+  if (!businessId || !Array.isArray(names) || !names.length) return;
+  for (const name of names) {
+    await ensureBusinessCategory(db, businessId, name);
+  }
+}
+
+async function syncHeldOrderItems(db: D1Database, orderId: string, businessId: string, items: unknown[]): Promise<void> {
+  try {
+    const stmts: D1PreparedStatement[] = [
+      db.prepare('DELETE FROM held_order_items WHERE held_order_id = ?').bind(orderId),
+    ];
+    items.forEach((raw, idx) => {
+      const it = (raw && typeof raw === 'object' ? raw : {}) as Row;
+      const productId = String(it.itemId ?? it.productId ?? it.menuProductId ?? it.id ?? '').trim();
+      const productName = String(it.name ?? it.productName ?? '').trim().slice(0, 140);
+      const sellUnit = String(it.sellUnit ?? it.unit ?? 'piece').trim().slice(0, 30);
+      const qty = Number(it.qty ?? it.quantity ?? 1) || 1;
+      const unitPriceCents = it.unitPriceCents != null
+        ? Math.max(0, Math.round(Number(it.unitPriceCents)))
+        : Math.max(0, Math.round(Number(it.price ?? it.unitPrice ?? 0) * 100));
+      const subtotalCents = it.subtotalCents != null
+        ? Math.max(0, Math.round(Number(it.subtotalCents)))
+        : Math.max(0, Math.round(unitPriceCents * qty));
+      const isMenuProduct = it.isMenuProduct ? 1 : 0;
+      const sizeName = String(it.sizeName ?? it.size ?? '').trim().slice(0, 60);
+      stmts.push(
+        db.prepare(
+          'INSERT INTO held_order_items (id, held_order_id, business_id, product_id, product_name, sell_unit, quantity, unit_price_cents, subtotal_cents, is_menu_product, size_name, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(id(), orderId, businessId, productId, productName, sellUnit, qty, unitPriceCents, subtotalCents, isMenuProduct, sizeName, idx)
+      );
+    });
+    await db.batch(stmts);
+  } catch { /* non-fatal */ }
+}
+
+async function insertRefundItems(db: D1Database, refundId: string, businessId: string, items: Row[]): Promise<void> {
+  if (!items.length) return;
+  try {
+    const stmts: D1PreparedStatement[] = [];
+    for (const it of items) {
+      const productId = String(it.itemId ?? it.productId ?? it.menuProductId ?? it.id ?? '').trim();
+      const productName = String(it.name ?? it.productName ?? '').trim().slice(0, 140);
+      const qty = Number(it.qty ?? it.quantity ?? 1) || 1;
+      const unitPriceCents = it.unitPriceCents != null
+        ? Math.max(0, Math.round(Number(it.unitPriceCents)))
+        : Math.max(0, Math.round(Number(it.price ?? it.unitPrice ?? 0) * 100));
+      const lineCents = it.refundCents != null
+        ? Math.max(0, Math.round(Number(it.refundCents)))
+        : it.subtotalCents != null
+          ? Math.max(0, Math.round(Number(it.subtotalCents)))
+          : Math.max(0, Math.round(unitPriceCents * qty));
+      const isMenuProduct = it.isMenuProduct ? 1 : 0;
+      stmts.push(
+        db.prepare(
+          'INSERT INTO refund_items (id, refund_id, business_id, product_id, product_name, quantity, unit_price_cents, refund_cents, is_menu_product) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(id(), refundId, businessId, productId, productName, qty, unitPriceCents, lineCents, isMenuProduct)
+      );
+    }
+    if (stmts.length) await db.batch(stmts);
+  } catch { /* non-fatal */ }
+}
+
+async function backfillNormalizedTables(db: D1Database): Promise<void> {
+  try {
+    const marker = await db.prepare("SELECT value_json FROM settings WHERE key = 'normalization_v5_done'").first<{ value_json: string }>();
+    if (marker) return;
+
+    // 1. Backfill user_businesses from users.business_ids_json
+    const bizRows = await db.prepare('SELECT id, categories_json FROM businesses').all<Row>();
+    const validBizIds = new Set((bizRows.results ?? []).map((b) => String(b.id)));
+    const userRows = await db.prepare('SELECT id, business_ids_json, created_at FROM users').all<Row>();
+    const ubStmts: D1PreparedStatement[] = [];
+    for (const u of userRows.results ?? []) {
+      const bids = json<string[]>(u.business_ids_json, []);
+      const assignedAt = String(u.created_at ?? now());
+      for (const bid of bids) {
+        if (validBizIds.has(bid)) {
+          ubStmts.push(
+            db.prepare('INSERT OR IGNORE INTO user_businesses (user_id, business_id, assigned_at) VALUES (?, ?, ?)')
+              .bind(String(u.id), bid, assignedAt)
+          );
+        }
+      }
+    }
+    if (ubStmts.length) await db.batch(ubStmts);
+
+    // 2. Backfill categories from businesses.categories_json & products.payload_json
+    const catIdByBizKey = new Map<string, string>();
+    for (const b of bizRows.results ?? []) {
+      const bid = String(b.id);
+      const cats = json<string[]>(b.categories_json, []);
+      for (const rawName of cats) {
+        const clean = String(rawName || '').trim();
+        if (!clean) continue;
+        const cid = await ensureBusinessCategory(db, bid, clean);
+        if (cid) catIdByBizKey.set(`${bid}::${clean.toLowerCase()}`, cid);
+      }
+    }
+
+    // 3. Backfill scalar columns on products
+    const prodRows = await db.prepare('SELECT id, business_id, payload_json FROM products').all<Row>();
+    const prodStmts: D1PreparedStatement[] = [];
+    for (const p of prodRows.results ?? []) {
+      const bid = String(p.business_id);
+      const payload = json<Row>(p.payload_json, {});
+      const catName = String(payload.category ?? '').trim();
+      const subCat = String(payload.subCategory ?? '').trim();
+      let catId: string | null = null;
+      if (catName) {
+        const key = `${bid}::${catName.toLowerCase()}`;
+        catId = catIdByBizKey.get(key) ?? (await ensureBusinessCategory(db, bid, catName));
+        if (catId) catIdByBizKey.set(key, catId);
+      }
+      const priceCents = payload.priceCents != null
+        ? Math.max(0, Math.round(Number(payload.priceCents)))
+        : Math.max(0, Math.round(Number(payload.price ?? 0) * 100));
+      const lowStock = Math.max(0, Math.floor(Number(payload.lowStockThreshold ?? 5)));
+      const catalogListed = payload.catalogListed === false ? 0 : 1;
+      prodStmts.push(
+        db.prepare('UPDATE products SET category_id = ?, category_name = ?, sub_category = ?, price_cents = ?, low_stock_threshold = ?, catalog_listed = ? WHERE id = ?')
+          .bind(catId, catName, subCat, priceCents, lowStock, catalogListed, String(p.id))
+      );
+    }
+    if (prodStmts.length) await db.batch(prodStmts);
+
+    // 4. Backfill held_order_items from held_orders.items_json
+    const heldRows = await db.prepare('SELECT id, business_id, items_json FROM held_orders').all<Row>();
+    for (const h of heldRows.results ?? []) {
+      const items = json<unknown[]>(h.items_json, []);
+      if (items.length) await syncHeldOrderItems(db, String(h.id), String(h.business_id), items);
+    }
+
+    // 5. Backfill refund_items from refunds.items_json
+    const refundRows = await db.prepare('SELECT id, business_id, items_json FROM refunds').all<Row>();
+    for (const r of refundRows.results ?? []) {
+      const existingItems = await db.prepare('SELECT COUNT(*) AS cnt FROM refund_items WHERE refund_id = ?').bind(String(r.id)).first<{ cnt: number }>();
+      if (Number(existingItems?.cnt ?? 0) === 0) {
+        const items = json<Row[]>(r.items_json, []);
+        if (items.length) await insertRefundItems(db, String(r.id), String(r.business_id), items);
+      }
+    }
+
+    await db.prepare("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('normalization_v5_done', ?, ?)")
+      .bind(JSON.stringify({ done: true, version: 5, completedAt: now() }), now()).run();
+  } catch { /* non-fatal: will retry next cold start */ }
 }
 
 async function loadUserPermissions(db: D1Database, user: User, businessId = '*'): Promise<StaffPermissions> {
@@ -1137,6 +1378,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     try {
       await db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
         .bind(userId, username, username.toLowerCase(), name, email, email, await hashPassword(password), 'Admin', JSON.stringify([business.id]), now(), now()).run();
+      await syncUserBusinesses(db, userId, [business.id]);
     } catch { return error('That username or email is already in use.'); }
     return response({ ok: true, userId }, 201);
   }
@@ -1253,10 +1495,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
     try {
       await db.prepare('INSERT INTO businesses (id, name, name_key, base_name, branch_number, location, accent, sort_order, created_at, categories_json, preferences_json, photo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(businessId, displayName, nameKey, rawName, branchNumber, location, record.accent, record.sortOrder, record.createdAt, JSON.stringify(categories), JSON.stringify(record.preferences), record.photo).run();
+      await syncBusinessCategories(db, businessId, categories);
     } catch { return error('Could not save this business branch.'); }
     if (auth.user.role === 'Admin' || auth.user.role === 'Owner') {
       if (!auth.user.businessIds.includes(businessId)) auth.user.businessIds.push(businessId);
       await db.prepare('UPDATE users SET business_ids_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(auth.user.businessIds), now(), auth.user.id).run();
+      await syncUserBusinesses(db, auth.user.id, auth.user.businessIds);
     }
     await addHistory(db, auth, 'BUSINESS_ADDED', displayName + (branchNumber > 0 ? ` (Branch ${branchNumber})` : ''), businessId);
     return response({ business: record }, 201);
@@ -1322,9 +1566,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return response({ preferences: prefs });
   }
   if (method === 'GET' && path === '/api/categories') {
-    const row = await db.prepare('SELECT categories_json FROM businesses WHERE id = ?').bind(auth.businessId).first<{ categories_json: string }>();
+    const [row, normRows] = await Promise.all([
+      db.prepare('SELECT categories_json FROM businesses WHERE id = ?').bind(auth.businessId).first<{ categories_json: string }>(),
+      db.prepare('SELECT name FROM categories WHERE business_id = ? ORDER BY sort_order, name COLLATE NOCASE').bind(auth.businessId).all<{ name: string }>(),
+    ]);
     const stored = json<string[]>(row?.categories_json, []);
-    return response({ categories: [...new Set(['Food', 'Drinks', 'Grocery', 'Household', 'Personal care', 'Other', ...stored])].sort() });
+    const normalized = (normRows.results ?? []).map((r) => String(r.name)).filter(Boolean);
+    return response({ categories: [...new Set(['Food', 'Drinks', 'Grocery', 'Household', 'Personal care', 'Other', ...normalized, ...stored])].sort() });
   }
 
   if (method === 'GET' && path === '/api/products') return response({ products: await rowPayloads(db, 'products', auth.businessId, 'ORDER BY created_at DESC') });
@@ -1529,6 +1777,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         db.prepare('DELETE FROM sales WHERE business_id = ?').bind(businessId),
         db.prepare('DELETE FROM history WHERE business_id = ?').bind(businessId),
         db.prepare('DELETE FROM requests WHERE business_id = ?').bind(businessId),
+        db.prepare('DELETE FROM categories WHERE business_id = ?').bind(businessId),
         db.prepare("UPDATE businesses SET categories_json = '[]' WHERE id = ?").bind(businessId),
       ]);
     } else return error('Choose a supported data collection.');
@@ -1686,6 +1935,7 @@ async function createBusinessOwner(request: Request, env: Env): Promise<Response
     await db.batch([
       db.prepare('INSERT INTO businesses (id, name, name_key, accent, sort_order, created_at, categories_json, preferences_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(businessId, businessName, businessName.toLowerCase(), '', 0, timestamp, '[]', JSON.stringify(business.preferences)),
       db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)').bind(userId, username, username.toLowerCase(), name, email, email, await hashPassword(password), 'Owner', JSON.stringify([businessId]), timestamp, timestamp),
+      db.prepare('INSERT OR IGNORE INTO user_businesses (user_id, business_id, assigned_at) VALUES (?, ?, ?)').bind(userId, businessId, timestamp),
     ]);
   } catch { return error('That username, email, or business name is already in use.'); }
   const history = { id: id(), businessId, userId: 'owner-console', userName: 'Town Mart Team', role: 'Admin', action: 'ACCOUNT_CREATED', details: `${username} · Business Owner`, timestamp };
@@ -1735,6 +1985,7 @@ async function createStaffUser(request: Request, env: Env, auth: Auth): Promise<
   try {
     await db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
       .bind(userId, username, username.toLowerCase(), name, email, email, await hashPassword(password), role, JSON.stringify(businessIds), timestamp, timestamp).run();
+    await syncUserBusinesses(db, userId, businessIds);
   } catch { return error('That username or email is already in use.', 409); }
   const perms = normalizePermissions(body.permissions, role);
   if (role === 'Staff' || role === 'Manager') {
@@ -1806,6 +2057,7 @@ async function setUserActive(request: Request, env: Env, auth: Auth, idValue: st
       timestamp,
       idValue
     ).run();
+    await syncUserBusinesses(env.DB, idValue, businessIds);
   } catch {
     return error('That username or email is already in use.', 409);
   }
@@ -1894,7 +2146,10 @@ async function createAdmin(request: Request, env: Env): Promise<Response> {
     if ((valid.results ?? []).length !== businesses.length) return error('One or more businesses do not exist.');
   }
   const userId = id();
-  try { await db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, \'Admin\', 1, ?, ?, ?)').bind(userId, username, username.toLowerCase(), name, email, email.toLowerCase(), await hashPassword(password), JSON.stringify(businesses), now(), now()).run(); }
+  try {
+    await db.prepare('INSERT INTO users (id, username, username_key, name, email, email_key, password_hash, role, active, business_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, \'Admin\', 1, ?, ?, ?)').bind(userId, username, username.toLowerCase(), name, email, email.toLowerCase(), await hashPassword(password), JSON.stringify(businesses), now(), now()).run();
+    await syncUserBusinesses(db, userId, businesses);
+  }
   catch { return error('That username or email is already in use.'); }
   const admin = await userById(db, userId);
   return response({ admin: admin && publicUser(admin) }, 201);
@@ -2044,13 +2299,15 @@ async function createProduct(request: Request, env: Env, auth: Auth): Promise<Re
     batches: initialBatch, lowStockThreshold,
   };
   try {
+    const categoryId = await ensureBusinessCategory(db, auth.businessId, category);
     const statements = [
       db.prepare(
-        'INSERT INTO products (id, business_id, name, name_key, barcode_key, quantity, checkout_quantity, payload_json, created_at, updated_at, is_dairy, is_pack_product, items_per_pack, pack_cost_cents, unit_cost_cents, supplier_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO products (id, business_id, name, name_key, barcode_key, quantity, checkout_quantity, payload_json, created_at, updated_at, is_dairy, is_pack_product, items_per_pack, pack_cost_cents, unit_cost_cents, supplier_name, category_id, category_name, sub_category, price_cents, low_stock_threshold, catalog_listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).bind(
         productId, auth.businessId, name, name.toLowerCase(), barcode.toLowerCase(), effectiveQuantity, finalCheckoutQuantity,
         JSON.stringify(record), timestamp, timestamp,
         isDairy ? 1 : 0, isPackProduct ? 1 : 0, itemsPerPack, purchaseCosts.packCostCents, purchaseCosts.unitCostCents, supplierName,
+        categoryId, category, String(record.subCategory ?? ''), Math.round(price * 100), lowStockThreshold, catalogListed ? 1 : 0,
       ),
     ];
     if (effectiveQuantity) {
@@ -2141,13 +2398,17 @@ async function editProduct(request: Request, env: Env, auth: Auth, productId: st
   }
   record.name = name; record.price = price; record.priceCents = Math.round(price * 100); record.barcode = String(record.barcode ?? '').trim();
   try {
+    const catName = String(record.category ?? '').trim();
+    const categoryId = catName ? await ensureBusinessCategory(db, auth.businessId, catName) : null;
     await db.prepare(
-      'UPDATE products SET name = ?, name_key = ?, barcode_key = ?, checkout_quantity = ?, payload_json = ?, updated_at = ?, is_dairy = ?, is_pack_product = ?, items_per_pack = ?, pack_cost_cents = ?, unit_cost_cents = ?, supplier_name = ? WHERE id = ? AND business_id = ?'
+      'UPDATE products SET name = ?, name_key = ?, barcode_key = ?, checkout_quantity = ?, payload_json = ?, updated_at = ?, is_dairy = ?, is_pack_product = ?, items_per_pack = ?, pack_cost_cents = ?, unit_cost_cents = ?, supplier_name = ?, category_id = ?, category_name = ?, sub_category = ?, price_cents = ?, low_stock_threshold = ?, catalog_listed = ? WHERE id = ? AND business_id = ?'
     ).bind(
       name, name.toLowerCase(), String(record.barcode).toLowerCase(), Number(record.checkoutQuantity ?? row.checkout_quantity),
       JSON.stringify(record), now(),
       record.isDairy ? 1 : 0, record.isPackProduct ? 1 : 0, Number(record.itemsPerPack || 1),
       Number(record.packCostCents || 0), Number(record.unitCostCents || 0), String(record.supplierName || ''),
+      categoryId, catName, String(record.subCategory ?? ''), Math.round(price * 100),
+      Math.max(0, Math.floor(Number(record.lowStockThreshold ?? 5))), record.catalogListed === false ? 0 : 1,
       productId, auth.businessId,
     ).run();
   } catch { return error('A product with this name or barcode already exists.'); }
@@ -3480,6 +3741,7 @@ async function createHeldOrder(request: Request, db: D1Database, auth: Auth): Pr
     orderId, auth.businessId, auth.user.id, auth.user.name || auth.user.username,
     label, status, JSON.stringify(items), totalCents, voidReason, timestamp, timestamp,
   ).run();
+  await syncHeldOrderItems(db, orderId, auth.businessId, items);
   await addHistory(db, auth, status === 'VOIDED' ? 'ORDER_VOIDED' : 'ORDER_HELD', `${label} (${status}) · ₱${(totalCents / 100).toFixed(2)}`);
   const row = await db.prepare('SELECT * FROM held_orders WHERE id = ?').bind(orderId).first<Row>();
   return response({ order: row ? mapHeldOrder(row) : null }, 201);
@@ -3502,6 +3764,9 @@ async function updateHeldOrder(request: Request, db: D1Database, auth: Auth, ord
   await db.prepare(
     'UPDATE held_orders SET label = ?, status = ?, items_json = ?, total_cents = ?, void_reason = ?, updated_at = ? WHERE id = ? AND business_id = ?'
   ).bind(label, rawStatus, itemsJson, totalCents, voidReason, timestamp, orderId, auth.businessId).run();
+  if (Array.isArray(body.items)) {
+    await syncHeldOrderItems(db, orderId, auth.businessId, body.items);
+  }
   if (rawStatus !== String(existing.status)) {
     await addHistory(db, auth, 'ORDER_STATUS_UPDATED', `${label}: ${existing.status} → ${rawStatus}${voidReason ? ` (${voidReason})` : ''}`);
   }
@@ -3622,6 +3887,7 @@ async function refundSale(request: Request, db: D1Database, auth: Auth, saleId: 
     db.prepare('UPDATE sales SET refunded_cents = ?, status = ?, payload_json = ? WHERE id = ? AND business_id = ?')
       .bind(nextRefundedCents, nextStatus, JSON.stringify(sale), saleId, auth.businessId),
   ]);
+  await insertRefundItems(db, refundId, auth.businessId, refundItems);
 
   if (restockItems && refundItems.length) {
     await restockSaleLines(db, auth, refundItems, `Refund ${refundId.slice(0, 8)}`, timestamp);
@@ -3787,15 +4053,16 @@ async function handleOfflineSync(request: Request, env: Env, auth: Auth): Promis
 // 24-Hour Scheduled Cloud Backup & Owner/Admin Database Access
 // ============================================================================
 const ADMIN_DB_TABLES = new Set([
-  'businesses', 'users', 'staff_permissions', 'products', 'stock_batches',
-  'suppliers', 'product_purchases', 'menu_products', 'product_recipes',
-  'sales', 'sale_items', 'stock_movements', 'held_orders', 'refunds',
+  'businesses', 'categories', 'users', 'user_businesses', 'staff_permissions',
+  'products', 'stock_batches', 'suppliers', 'product_purchases',
+  'menu_products', 'product_recipes', 'sales', 'sale_items',
+  'stock_movements', 'held_orders', 'held_order_items', 'refunds', 'refund_items',
   'requests', 'history', 'recent_actions', 'backups',
 ]);
 const BUSINESS_SCOPED_TABLES = new Set([
-  'products', 'stock_batches', 'suppliers', 'product_purchases', 'menu_products',
-  'product_recipes', 'sales', 'sale_items', 'stock_movements', 'held_orders',
-  'refunds', 'requests', 'history', 'recent_actions',
+  'categories', 'user_businesses', 'products', 'stock_batches', 'suppliers', 'product_purchases', 'menu_products',
+  'product_recipes', 'sales', 'sale_items', 'stock_movements', 'held_orders', 'held_order_items',
+  'refunds', 'refund_items', 'requests', 'history', 'recent_actions',
 ]);
 
 async function runCloudBackup(db: D1Database, triggerType: string, businessId = ''): Promise<Row> {
@@ -3806,9 +4073,10 @@ async function runCloudBackup(db: D1Database, triggerType: string, businessId = 
   const counts: Record<string, number> = {};
 
   const tablesToDump = [
-    'businesses', 'users', 'staff_permissions', 'products', 'stock_batches',
-    'suppliers', 'product_purchases', 'menu_products', 'product_recipes',
-    'sales', 'sale_items', 'stock_movements', 'held_orders', 'refunds',
+    'businesses', 'categories', 'users', 'user_businesses', 'staff_permissions',
+    'products', 'stock_batches', 'suppliers', 'product_purchases',
+    'menu_products', 'product_recipes', 'sales', 'sale_items',
+    'stock_movements', 'held_orders', 'held_order_items', 'refunds', 'refund_items',
     'requests', 'history', 'recent_actions',
   ];
 
