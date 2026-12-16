@@ -356,6 +356,27 @@ body.panel-body {
   background: var(--ov-surface) !important;
   border-right: 1px solid var(--ov-border) !important;
   padding: 1.25rem 1rem !important;
+  color: var(--ov-text) !important;
+}
+
+.admin-sidebar .admin-profile-summary strong,
+#panelSidebarName {
+  color: var(--ov-text) !important;
+  font-weight: 800 !important;
+  opacity: 1 !important;
+}
+
+.admin-sidebar .admin-profile-summary small {
+  color: var(--ov-muted) !important;
+  font-weight: 500 !important;
+  opacity: 1 !important;
+}
+
+.admin-sidebar .sidebar-label {
+  color: var(--ov-muted) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em !important;
+  opacity: 1 !important;
 }
 
 .admin-nav {
@@ -1876,7 +1897,7 @@ body[data-page="staff-dashboard"] .staff-product-grid {
 #staffProductGrid .product-card .inv-col-actions {
   display: flex !important;
   align-items: center !important;
-  justify-content: flex-end !important;
+  justify-content: center !important;
 }
 
 #inventoryGrid .product-card .inventory-transfer-controls,

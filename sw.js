@@ -1,4 +1,4 @@
-const CACHE_NAME = "townmart-shell-v128";
+const CACHE_NAME = "townmart-shell-v132";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -15,6 +15,7 @@ const SHELL_FILES = [
   "./js/app.js",
   "./js/overhaul-core.js",
   "./js/overhaul-pages.js",
+  "./js/install-app.js",
   "./js/header-sync.js",
   "./js/xlsx-export.js",
   "./js/cloudflare-client.js",
@@ -58,10 +59,10 @@ self.addEventListener("fetch", (event) => {
         caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
       }
       return response;
-    }).catch(async () => (await caches.match(request)) || (request.mode === "navigate" ? caches.match(scopeUrl("./index.html")) : Response.error())));
+    }).catch(async () => (await caches.match(request, { ignoreSearch: true })) || (request.mode === "navigate" ? caches.match(scopeUrl("./index.html")) : Response.error())));
     return;
   }
-  event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+  event.respondWith(caches.match(request, { ignoreSearch: true }).then((cached) => cached || fetch(request).then((response) => {
     if (response.ok) {
       const copy = response.clone();
       caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));

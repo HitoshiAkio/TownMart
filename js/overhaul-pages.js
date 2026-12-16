@@ -98,8 +98,6 @@
       if (bannerTitle) bannerTitle.textContent = ws.title + " Workspace";
       if (bannerSub) bannerSub.textContent = ws.sub;
       if (heading) heading.textContent = "Log in to " + ws.title;
-      const wsNote = document.getElementById("loginWorkspaceNote");
-      if (wsNote) wsNote.textContent = "Log in to " + ws.title;
       if (intro) intro.textContent = "Enter your account email and password to continue.";
       if (submitLabel) submitLabel.textContent = ws.cta;
 
@@ -283,7 +281,7 @@
       head.id = "ovInvTableHead";
       head.className = "ov-inv-table-head";
       head.innerHTML =
-        "<span>Code</span><span>Product &amp; Category</span><span>Stock &amp; Expiry</span><span>Price</span><span style='text-align:right;'>Actions</span>";
+        "<span>Code</span><span>Product &amp; Category</span><span>Stock &amp; Expiry</span><span>Price</span><span style='text-align:center;'>Actions</span>";
       invGrid.parentNode.insertBefore(head, invGrid);
     }
 
