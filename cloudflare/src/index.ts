@@ -1081,20 +1081,31 @@ async function rowPayloads(db: D1Database, table: string, businessId: string, or
   const allowed = new Set(['products', 'sales', 'stock_movements', 'history', 'requests']);
   if (!allowed.has(table)) throw new Error('Invalid data collection');
   if (table === 'products') {
-    const result = await db.prepare(`SELECT * FROM products WHERE business_id = ? AND deleted_at IS NULL ${order}`).bind(businessId).all<Row>();
-    return Promise.all((result.results ?? []).map((row) => productFromRow(db, row)));
+    const [result, batchResult] = await Promise.all([
+      db.prepare(`SELECT * FROM products WHERE business_id = ? AND deleted_at IS NULL ${order}`).bind(businessId).all<Row>(),
+      db.prepare('SELECT id, product_id, quantity, expiry_date, received_at FROM stock_batches WHERE business_id = ? AND quantity > 0 ORDER BY CASE WHEN expiry_date = \'\' THEN 1 ELSE 0 END, expiry_date, received_at').bind(businessId).all<Row>(),
+    ]);
+    const batchesByProduct = new Map<string, Row[]>();
+    for (const batch of (batchResult.results ?? [])) {
+      const pid = String(batch.product_id ?? '');
+      const list = batchesByProduct.get(pid);
+      if (list) list.push(batch);
+      else batchesByProduct.set(pid, [batch]);
+    }
+    return Promise.all((result.results ?? []).map((row) => productFromRow(db, row, batchesByProduct.get(String(row.id)) ?? [])));
   }
   const result = await db.prepare(`SELECT payload_json FROM ${table} WHERE business_id = ? ${order}`).bind(businessId).all<{ payload_json: string }>();
   return (result.results ?? []).map((row) => json(row.payload_json, {} as Row));
 }
-async function productFromRow(db: D1Database, row: Row): Promise<Row> {
+async function productFromRow(db: D1Database, row: Row, preloadedBatches?: Row[]): Promise<Row> {
   const product = json<Row>(row.payload_json, {});
-  const result = await db.prepare('SELECT id, quantity, expiry_date, received_at FROM stock_batches WHERE product_id = ? AND quantity > 0 ORDER BY CASE WHEN expiry_date = \'\' THEN 1 ELSE 0 END, expiry_date, received_at').bind(String(row.id)).all<Row>();
+  const batchRows = preloadedBatches ?? (await db.prepare('SELECT id, quantity, expiry_date, received_at FROM stock_batches WHERE product_id = ? AND quantity > 0 ORDER BY CASE WHEN expiry_date = \'\' THEN 1 ELSE 0 END, expiry_date, received_at').bind(String(row.id)).all<Row>()).results ?? [];
   product.id = String(row.id); product.businessId = String(row.business_id);
+  product.photo = '';
   const qty = Number(row.quantity);
   const priorBatches = Array.isArray(product.batches) ? (product.batches as Row[]) : [];
   const metaById = new Map(priorBatches.map((b) => [String(b.id ?? ''), b]));
-  const batches = (result.results ?? []).map((batch) => {
+  const batches = batchRows.map((batch) => {
     const batchId = String(batch.id);
     const meta = metaById.get(batchId);
     const hasDefect = Boolean(meta?.hasDefect);
@@ -1445,7 +1456,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
       rowPayloads(db, 'history', businessId, 'ORDER BY timestamp DESC'),
       rowPayloads(db, 'requests', businessId, 'ORDER BY created_at ASC'),
     ]);
-    const menuProducts = (menuRows.results ?? []).map((r) => json<Row>(r.payload_json, {}));
+    const menuProducts = (menuRows.results ?? []).map((r) => {
+      const mp = json<Row>(r.payload_json, {});
+      mp.image = '';
+      return mp;
+    });
     return response({ business: { ...business, items, menuProducts, sales, stockMovements, history, requests } });
   }
   if (method === 'POST' && path === '/api/businesses') {
@@ -1669,7 +1684,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
     await ensureMenuProductsTable(db);
     if (method === 'GET' && parts.length === 4) {
       const rows = await db.prepare('SELECT payload_json FROM menu_products WHERE business_id = ? ORDER BY created_at DESC').bind(businessId).all<{ payload_json: string }>();
-      return response({ menuProducts: (rows.results ?? []).map((r) => json<Row>(r.payload_json, {})) });
+      return response({ menuProducts: (rows.results ?? []).map((r) => {
+        const mp = json<Row>(r.payload_json, {});
+        mp.image = '';
+        return mp;
+      }) });
     }
     if (method === 'POST' && parts.length === 4) {
       return upsertMenuProduct(request, env, { ...auth, businessId }, '');
@@ -2284,7 +2303,7 @@ async function createProduct(request: Request, env: Env, auth: Auth): Promise<Re
   });
   const record: Row = {
     id: productId, businessId: auth.businessId, name, category, subCategory, store: String(body.store ?? ''),
-    emoji: String(body.emoji ?? ''), photo: String(body.photo ?? ''), barcode,
+    emoji: String(body.emoji ?? ''), photo: '', barcode,
     hasDefect: keepDefectFlag, defectType: keepDefectFlag ? defectType : '', defectAction: keepDefectFlag ? defectAction : '', defectRecommendedAction: keepDefectFlag ? defectRecommendedAction : '', defectDescription: keepDefectFlag ? defectDescription : '',
     setAsideQuantity, setAsideEggs, setAsideAmount,
     isEggProduct, eggsPerTray, eggPrice, eggPriceCents, totalEggs, displayEggs,
@@ -2352,7 +2371,8 @@ async function editProduct(request: Request, env: Env, auth: Auth, productId: st
   const record = json<Row>(row.payload_json, {}); const body = await bodyOf(request);
   const name = String(body.name ?? record.name ?? '').trim(); const price = Number(body.price ?? record.price);
   if (!name || !Number.isFinite(price) || price < 0 || price > 1000000) return error('Enter a product name and valid price.');
-  for (const field of ['category', 'subCategory', 'store', 'emoji', 'photo', 'barcode', 'lowStockThreshold', 'isEggProduct', 'eggsPerTray', 'eggPrice', 'eggPriceCents', 'isPowderProduct', 'measurementUnit', 'unitAmount', 'checkoutDeduction', 'defectType', 'defectAction', 'defectRecommendedAction', 'setAsideQuantity', 'setAsideEggs', 'setAsideAmount', 'isDairy', 'isPackProduct', 'itemsPerPack', 'supplierName']) if (field in body) record[field] = body[field];
+  for (const field of ['category', 'subCategory', 'store', 'emoji', 'barcode', 'lowStockThreshold', 'isEggProduct', 'eggsPerTray', 'eggPrice', 'eggPriceCents', 'isPowderProduct', 'measurementUnit', 'unitAmount', 'checkoutDeduction', 'defectType', 'defectAction', 'defectRecommendedAction', 'setAsideQuantity', 'setAsideEggs', 'setAsideAmount', 'isDairy', 'isPackProduct', 'itemsPerPack', 'supplierName']) if (field in body) record[field] = body[field];
+  record.photo = '';
   record.isDairy = detectIsDairy(name, String(record.category ?? ''), 'isDairy' in body ? body.isDairy : record.isDairy);
   record.isPackProduct = Boolean(record.isPackProduct);
   record.itemsPerPack = Math.max(1, Math.min(10000, Math.floor(Number(record.itemsPerPack || 1))));
@@ -2818,11 +2838,10 @@ async function upsertMenuProduct(request: Request, env: Env, auth: Auth, existin
   const name = String(body.name ?? '').trim();
   const category = String(body.category ?? '').trim() || 'Other';
   const needsIngredients = body.needsIngredients !== false;
-  const image = String(body.image ?? '');
+  const image = '';
   const coffeeServing = String(body.coffeeServing ?? '').trim().slice(0, 30);
   const coffeeBase = String(body.coffeeBase ?? '').trim().slice(0, 40);
   if (name.length < 1 || name.length > 80) return error('Enter a product name (1 to 80 characters).');
-  if (image && (!image.startsWith('data:image/') || image.length > 750000)) return error('Choose a smaller product image.');
 
   const timestamp = now();
   const productId = existingId || String(body.id ?? `menu-${id().slice(0, 10)}`);

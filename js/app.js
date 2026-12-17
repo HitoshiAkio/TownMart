@@ -5857,17 +5857,6 @@
         });
         checkLabel.appendChild(checkbox);
         checkLabel.appendChild(document.createTextNode("Select"));
-        const imageFrame = document.createElement("div");
-        imageFrame.className = "product-photo";
-        if (product.photo) {
-          const image = document.createElement("img");
-          image.src = product.photo;
-          image.alt = product.name;
-          imageFrame.appendChild(image);
-        } else {
-          imageFrame.textContent = "▱";
-          imageFrame.setAttribute("aria-label", "No product photo");
-        }
         const name = document.createElement("h2");
         name.className = "product-name";
         name.textContent = product.name;
@@ -6029,7 +6018,6 @@
             const title = document.createElement("h2"); title.textContent = currentProduct.name;
             const close = document.createElement("button"); close.className = "dialog-close"; close.type = "button"; close.setAttribute("aria-label", "Close product details"); close.textContent = "×"; close.addEventListener("click", function () { dialog.close(); });
             heading.append(title, close);
-            const photo = imageFrame.cloneNode(true); photo.classList.add("product-detail-large-photo");
             const priceDetail = document.createElement("p"); priceDetail.className = "product-price";
             const basePriceText = moneyCents(Number.isInteger(currentProduct.priceCents) ? currentProduct.priceCents : Math.round(Number(currentProduct.price || 0) * 100));
             priceDetail.textContent = currentProduct.isEggProduct
@@ -6925,17 +6913,6 @@
         code.className = "product-code";
         code.textContent = item.code || "TM-" + String(products.indexOf(item) + 1).padStart(3, "0");
         top.appendChild(code);
-        const photoFrame = document.createElement("div");
-        photoFrame.className = "product-photo staff-product-photo";
-        if (item.photo) {
-          const photo = document.createElement("img");
-          photo.src = item.photo;
-          photo.alt = item.name;
-          photoFrame.appendChild(photo);
-        } else {
-          photoFrame.textContent = "▱";
-          photoFrame.setAttribute("aria-label", "No product photo");
-        }
         const name = document.createElement("h2");
         name.className = "product-name staff-product-name";
         name.textContent = item.name;
@@ -7163,8 +7140,6 @@
             close.textContent = "×";
             close.addEventListener("click", function () { dialog.close(); });
             heading.append(title, close);
-            const photo = photoFrame.cloneNode(true);
-            photo.classList.add("product-detail-large-photo");
             const priceDetail = document.createElement("p");
             priceDetail.className = "product-price";
             const basePriceText = moneyCents(Number.isInteger(currentItem.priceCents) ? currentItem.priceCents : Math.round(Number(currentItem.price || 0) * 100));
@@ -7973,9 +7948,6 @@
     const productDialog = document.getElementById("productDialog");
     const productForm = document.getElementById("productForm");
     if (!productDialog || !productForm) return null;
-    const productPhotoInput = document.getElementById("productPhotoInput");
-    const productPhotoPreview = document.getElementById("productPhotoPreview");
-    const productPhotoHint = document.getElementById("productPhotoHint");
     const productFormMessage = document.getElementById("productFormMessage");
     const categoryInput = document.getElementById("productCategoryInput");
     const subCategoryInput = document.getElementById("productSubCategoryInput");
@@ -8019,7 +7991,6 @@
     const deductionLabelText = document.getElementById("productDeductionLabelText");
     const powderPreview = document.getElementById("productPowderPreview");
 
-    let photoData = "";
     let editingProductId = "";
     let productSaving = false;
 
@@ -8265,16 +8236,6 @@
       }
     });
 
-    function resetPhoto() {
-      photoData = "";
-      if (productPhotoInput) productPhotoInput.value = "";
-      if (productPhotoPreview) {
-        productPhotoPreview.removeAttribute("src");
-        productPhotoPreview.hidden = true;
-      }
-      if (productPhotoHint) productPhotoHint.hidden = false;
-    }
-
     function refreshCategoryHelpers(selectedSub) {
       const cat = categoryInput ? categoryInput.value : "";
       populateSubCategoriesAndSuggestions(
@@ -8322,7 +8283,6 @@
     function openForAdd() {
       editingProductId = "";
       productForm.reset();
-      resetPhoto();
       syncCustomCategoriesIntoSelect();
       syncDialogLabelsForBusinessType(true);
       syncCustomCategoriesIntoSelect();
@@ -8359,7 +8319,6 @@
     function openForEdit(product) {
       editingProductId = product.id;
       productForm.reset();
-      resetPhoto();
       syncCustomCategoriesIntoSelect();
       syncDialogLabelsForBusinessType(true);
       if (nameInput) nameInput.value = product.name || "";
@@ -8427,12 +8386,6 @@
       if (ovDairyCheck) ovDairyCheck.checked = Boolean(product.isDairy);
       syncSpecialPreviews();
       syncDefectUi();
-      photoData = product.photo || "";
-      if (photoData && productPhotoPreview && productPhotoHint) {
-        productPhotoPreview.src = photoData;
-        productPhotoPreview.hidden = false;
-        productPhotoHint.hidden = true;
-      }
       const heading = document.getElementById("productDialogHeading");
       if (heading) heading.textContent = isMenuBusiness() ? "Edit Item" : "Edit Product";
       const submitBtn = productForm.querySelector('[type="submit"]');
@@ -8447,16 +8400,6 @@
     document.getElementById("closeProductDialogButton")?.addEventListener("click", function () {
       productDialog.close();
     });
-    document.getElementById("resetProductPhotoButton")?.addEventListener("click", async function () {
-      if (!photoData) return;
-      const ok = await showConfirmModal({
-        eyebrow: "RESET PHOTO",
-        title: "Remove product photo?",
-        message: "This clears the selected photo from the form.",
-        confirmLabel: "Reset photo",
-      });
-      if (ok) resetPhoto();
-    });
     document.getElementById("resetProductFormButton")?.addEventListener("click", async function () {
       const ok = await showConfirmModal({
         eyebrow: "RESET FORM",
@@ -8466,7 +8409,6 @@
       });
       if (!ok) return;
       productForm.reset();
-      resetPhoto();
       syncCustomCategoriesIntoSelect();
       syncDialogLabelsForBusinessType(true);
       syncDefectUi();
@@ -8481,39 +8423,6 @@
       if (ovDairyCheck) ovDairyCheck.checked = false;
       refreshCategoryHelpers("");
       if (productFormMessage) productFormMessage.textContent = "";
-    });
-
-    productPhotoInput?.addEventListener("change", function () {
-      const file = productPhotoInput.files && productPhotoInput.files[0];
-      if (!file) return;
-      if (!file.type.startsWith("image/")) {
-        if (productFormMessage) productFormMessage.textContent = "Choose an image file.";
-        resetPhoto();
-        return;
-      }
-      if (file.size > 1200000) {
-        if (productFormMessage) productFormMessage.textContent = "Choose a photo smaller than 1.2 MB.";
-        resetPhoto();
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = function () {
-        adjustPhoto(String(reader.result || ""))
-          .then(function (adjusted) {
-            return adjusted ? compressImage(adjusted, 800, 0.7) : null;
-          })
-          .then(function (compressed) {
-            if (!compressed) return;
-            photoData = compressed;
-            if (productPhotoPreview) {
-              productPhotoPreview.src = photoData;
-              productPhotoPreview.hidden = false;
-            }
-            if (productPhotoHint) productPhotoHint.hidden = true;
-            if (productFormMessage) productFormMessage.textContent = "";
-          });
-      };
-      reader.readAsDataURL(file);
     });
 
     productForm.addEventListener("submit", async function (event) {
@@ -8563,7 +8472,7 @@
         expiryDate: isOtherCategory(categoryVal) ? "" : (expiryInput ? expiryInput.value : ""),
         lowStockThreshold: Number.isInteger(lowStockVal) && lowStockVal >= 0 ? lowStockVal : 5,
         price: isMenuBusiness() ? (Number(document.getElementById("productPriceInput")?.value || 0) || 0) : Number(document.getElementById("productPriceInput").value),
-        photo: photoData,
+        photo: "",
         isEggProduct: isEggProduct,
         eggsPerTray: eggsPerTrayVal,
         eggPrice: isEggProduct && Number(eggPriceInput?.value || 0) > 0 ? Number(eggPriceInput.value) : 0,
@@ -8680,14 +8589,10 @@
       let currentPage = 1;
       const PAGE_SIZE = 12;
       let editingMenuId = "";
-      let menuPhotoData = "";
       let pendingPayload = null;
 
       const menuDialog = document.getElementById("menuProductDialog");
       const menuForm = document.getElementById("menuProductForm");
-      const menuPhotoInput = document.getElementById("menuProductPhotoInput");
-      const menuPhotoPreview = document.getElementById("menuProductPhotoPreview");
-      const menuPhotoHint = document.getElementById("menuProductPhotoHint");
       const menuNameInput = document.getElementById("menuProductNameInput");
       const menuCatSelect = document.getElementById("menuProductCategorySelect");
       const toggleCatBtn = document.getElementById("toggleMenuCategoryAddBtn");
@@ -8983,20 +8888,9 @@
         }
       }
 
-      function resetMenuPhoto() {
-        menuPhotoData = "";
-        if (menuPhotoInput) menuPhotoInput.value = "";
-        if (menuPhotoPreview) {
-          menuPhotoPreview.removeAttribute("src");
-          menuPhotoPreview.hidden = true;
-        }
-        if (menuPhotoHint) menuPhotoHint.hidden = false;
-      }
-
       function openMenuProductModal(existing) {
         editingMenuId = existing ? existing.id : "";
         menuForm.reset();
-        resetMenuPhoto();
         if (formError) formError.textContent = "";
         if (catAddBox) catAddBox.hidden = true;
         if (newCatMsg) newCatMsg.textContent = "";
@@ -9013,11 +8907,6 @@
             coffeeServingSelect.value = existing.coffeeServing === "Hot" ? "Hot" : "Iced";
           }
           if (coffeeBaseSelect && existing.coffeeBase) coffeeBaseSelect.value = existing.coffeeBase;
-          if (existing.image) {
-            menuPhotoData = existing.image;
-            if (menuPhotoPreview) { menuPhotoPreview.src = existing.image; menuPhotoPreview.hidden = false; }
-            if (menuPhotoHint) menuPhotoHint.hidden = true;
-          }
           if (existing.needsIngredients === false) {
             if (linkedItemSelect) linkedItemSelect.value = existing.linkedItemId || "";
             if (directPriceInput) directPriceInput.value = existing.price ? String(existing.price) : "";
@@ -9036,28 +8925,12 @@
       addBtn?.addEventListener("click", function () { openMenuProductModal(null); });
       document.getElementById("closeMenuProductDialogButton")?.addEventListener("click", function () { menuDialog.close(); });
       document.getElementById("cancelMenuProductButton")?.addEventListener("click", function () { menuDialog.close(); });
-      document.getElementById("resetMenuProductPhotoButton")?.addEventListener("click", resetMenuPhoto);
       menuCatSelect?.addEventListener("change", syncCategoryMode);
       linkedItemSelect?.addEventListener("change", function () {
         const chosen = getInventoryItemsList().find(function (it) { return String(it.id) === String(linkedItemSelect.value); });
         if (chosen && directPriceInput && !directPriceInput.value && Number(chosen.price || 0) > 0) {
           directPriceInput.value = String(chosen.price);
         }
-      });
-
-      menuPhotoInput?.addEventListener("change", function () {
-        const file = menuPhotoInput.files && menuPhotoInput.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = async function () {
-          try {
-            const compressed = await compressImage(String(reader.result || ""), 640, 0.78);
-            menuPhotoData = compressed;
-            if (menuPhotoPreview) { menuPhotoPreview.src = compressed; menuPhotoPreview.hidden = false; }
-            if (menuPhotoHint) menuPhotoHint.hidden = true;
-          } catch { notify("Could not process that image."); }
-        };
-        reader.readAsDataURL(file);
       });
 
       toggleCatBtn?.addEventListener("click", function () {
@@ -9150,7 +9023,7 @@
             name: name,
             category: category,
             needsIngredients: false,
-            image: menuPhotoData,
+            image: "",
             linkedItemId: linkedId,
             linkedItemName: linkedItem.name,
             linkedQty: linkedQty,
@@ -9214,7 +9087,7 @@
             needsIngredients: true,
             coffeeServing: isCoffee && coffeeServingSelect ? coffeeServingSelect.value : "",
             coffeeBase: isCoffee && coffeeBaseSelect ? coffeeBaseSelect.value : "",
-            image: menuPhotoData,
+            image: "",
             sizes: sizes,
           };
         }

@@ -208,10 +208,32 @@ window.createAuthAccount = async function (profile) {
   return { uid: result.user.id, email: result.user.email };
 };
 
-window.loadProductsFromFirestore = async function (businessId) {
-  await useBusiness(businessId);
-  const result = await api("/api/products");
-  return result.products || [];
+const productsInFlight = new Map();
+const productsRecentCache = new Map();
+function invalidateProductsCache(businessId) {
+  if (businessId) productsRecentCache.delete(String(businessId));
+  else productsRecentCache.clear();
+}
+window.loadProductsFromFirestore = async function (businessId, force = false) {
+  const key = String(businessId || authFacade.activeBusinessId || "");
+  const cached = !force && productsRecentCache.get(key);
+  if (cached && (Date.now() - cached.at) < 1500) {
+    return cached.data;
+  }
+  if (!force && productsInFlight.has(key)) {
+    return productsInFlight.get(key);
+  }
+  const req = (async () => {
+    await useBusiness(businessId);
+    const result = await api("/api/products");
+    const products = result.products || [];
+    productsRecentCache.set(key, { at: Date.now(), data: products });
+    return products;
+  })().finally(() => {
+    productsInFlight.delete(key);
+  });
+  productsInFlight.set(key, req);
+  return req;
 };
 function createPoller(intervalMs, fetcher, onUpdate, onError) {
   let stopped = false;
@@ -259,10 +281,12 @@ window.subscribeRequestsFromFirestore = function (businessId, onUpdate, onError)
   return createPoller(25000, async () => { await useBusiness(businessId); return (await api("/api/requests")).requests || []; }, onUpdate, onError);
 };
 window.createProductInFirestore = async function (businessId, product) {
+  invalidateProductsCache(businessId);
   await useBusiness(businessId);
   return (await api("/api/businesses/" + encodeURIComponent(businessId) + "/products", "POST", product)).product;
 };
 window.saveProductToFirestore = async function (businessId, product) {
+  invalidateProductsCache(businessId);
   await useBusiness(businessId);
   const current = await api("/api/businesses/" + encodeURIComponent(businessId));
   const exists = (current.business?.items || []).some((item) => item.id === product.id);
@@ -270,13 +294,16 @@ window.saveProductToFirestore = async function (businessId, product) {
   return (await api("/api/businesses/" + encodeURIComponent(businessId) + "/products", "POST", product)).product;
 };
 window.updateProductMetadataInFirestore = async function (_businessId, product) {
+  invalidateProductsCache(_businessId);
   const result = await api("/api/products/" + encodeURIComponent(product.id), "PATCH", product);
   return result.product;
 };
 window.deleteProductFromFirestore = async function (_businessId, productId) {
+  invalidateProductsCache(_businessId);
   return api("/api/products/" + encodeURIComponent(productId), "DELETE");
 };
 window.changeProductStockInFirestore = async function (_businessId, productId, delta, details = {}) {
+  invalidateProductsCache(_businessId);
   const payload = {
     quantity: Math.abs(Number(delta)),
     direction: details.direction || (Number(delta) < 0 ? "OUT" : "IN"),
@@ -357,6 +384,7 @@ window.deleteMenuProductFromD1 = async function (businessId, menuProductId) {
   return true;
 };
 window.commitSaleToFirestore = async function (businessId, cartLines, saleBase) {
+  invalidateProductsCache(businessId);
   const result = await api("/api/businesses/" + encodeURIComponent(businessId) + "/sales", "POST", {
     id: saleBase.id,
     items: cartLines.map((line) => ({

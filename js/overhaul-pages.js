@@ -779,7 +779,9 @@
     document.getElementById("addMenuProductButton")?.addEventListener("click", () => {
       loadInventoryForCosting().then(computeRecipeCost);
     });
-    Promise.resolve(window.townMartAuthReady).then(loadInventoryForCosting);
+    document.getElementById("editMenuProductButton")?.addEventListener("click", () => {
+      loadInventoryForCosting().then(computeRecipeCost);
+    });
   }
 
   /* ========================================================================
