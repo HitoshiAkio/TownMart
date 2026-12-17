@@ -11,13 +11,13 @@
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | Dashboard</title>
     <link rel="stylesheet" href="styles.css?v=sales-theme-20261216" />
-    <link rel="stylesheet" href="css/overhaul.css?v=20261223" />
+    <link rel="stylesheet" href="css/overhaul.css?v=20261225" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/cloudflare-client.js?v=overhaul-20261216"></script>
     <script src="js/xlsx-export.js?v=townmart-xlsx-20261209" defer></script>
     <script src="js/overhaul-core.js?v=20261216" defer></script>
-    <script src="js/overhaul-pages.js?v=20261216" defer></script>
-    <script src="js/app.js?v=overhaul-20261216" defer></script>
+    <script src="js/overhaul-pages.js?v=20261225" defer></script>
+    <script src="js/app.js?v=overhaul-20261225" defer></script>
   </head>
   <body class="app-body" data-page="inventory">
     <div class="app-frame">
@@ -311,28 +311,8 @@
             ×
           </button>
         </div>
-        <div class="product-form-layout">
-          <div class="photo-column">
-            <label class="photo-drop" for="productPhotoInput"
-              ><img
-                id="productPhotoPreview"
-                alt="Product photo preview"
-                hidden
-              /><span class="photo-plus" aria-hidden="true">+</span
-              ><span id="productPhotoHint">Add photo</span></label
-            ><input
-              class="visually-hidden"
-              id="productPhotoInput"
-              type="file"
-              accept="image/*"
-              capture="environment"
-            /><button
-              class="button button-soft reset-photo"
-              id="resetProductPhotoButton"
-              type="button"
-            >
-              ↻ Reset photo
-            </button>
+        <div class="product-form-layout is-no-photo">
+          <div class="photo-column is-defect-only">
             <div class="defect-option-box">
               <label class="defect-check-label" for="productDefectCheck">
                 <input

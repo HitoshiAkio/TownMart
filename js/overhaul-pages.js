@@ -790,6 +790,16 @@
     const checkoutShortcuts = document.getElementById("checkoutCategoryShortcuts");
     if (checkoutShortcuts) attachBurgerCategoryDrawer(checkoutShortcuts, { showTrash: false });
 
+    const checkoutGrid = document.getElementById("checkoutProductGrid");
+    if (checkoutGrid && !document.getElementById("ovCheckoutTableHead")) {
+      const head = document.createElement("div");
+      head.id = "ovCheckoutTableHead";
+      head.className = "ov-inv-table-head ov-checkout-table-head";
+      head.innerHTML =
+        "<span>Code</span><span>Product &amp; Category</span><span id='ovCheckoutStockColLabel'>Stock</span><span>Price</span><span style='text-align:center;'>Action</span>";
+      checkoutGrid.parentNode.insertBefore(head, checkoutGrid);
+    }
+
     const cartPanel = document.querySelector(".checkout-cart-panel");
     if (!cartPanel || document.getElementById("ovCheckoutOpsBar")) return;
 
@@ -1763,6 +1773,15 @@
     initDashboardOverhaul();
     const productShortcuts = document.getElementById("productCategoryShortcuts");
     if (productShortcuts) attachBurgerCategoryDrawer(productShortcuts, { showTrash: false });
+    const displayGrid = document.getElementById("productCardGrid");
+    if (displayGrid && !document.getElementById("ovDisplayTableHead")) {
+      const head = document.createElement("div");
+      head.id = "ovDisplayTableHead";
+      head.className = "ov-inv-table-head ov-display-table-head";
+      head.innerHTML =
+        "<span>Code</span><span>Product &amp; Category</span><span id='ovDisplayStockColLabel'>Stock &amp; Expiry</span><span>Price</span><span style='text-align:center;'>Actions</span>";
+      displayGrid.parentNode.insertBefore(head, displayGrid);
+    }
     initTagpuanCosting();
     initCheckoutOverhaul();
     if (document.body.dataset.page === "history") {

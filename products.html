@@ -11,12 +11,12 @@
     <link rel="apple-touch-icon" href="assets/townmart-app-icon-192.png?v=townmart-logo-20261209" />
     <title>Town Mart | On Display</title>
     <link rel="stylesheet" href="styles.css?v=mobile-modals-20261211" />
-    <link rel="stylesheet" href="css/overhaul.css?v=20261221" />
+    <link rel="stylesheet" href="css/overhaul.css?v=20261225" />
     <script src="js/mock-data.js" defer></script>
     <script type="module" src="js/cloudflare-client.js?v=overhaul-20261216"></script>
     <script src="js/overhaul-core.js?v=20261216" defer></script>
-    <script src="js/overhaul-pages.js?v=20261216" defer></script>
-    <script src="js/app.js?v=overhaul-20261216" defer></script>
+    <script src="js/overhaul-pages.js?v=20261225" defer></script>
+    <script src="js/app.js?v=overhaul-20261225" defer></script>
   </head>
   <body class="app-body" data-page="products">
     <div class="app-frame">
@@ -69,7 +69,7 @@
               <option value="out">For Restock</option></select
             >
           </div>
-          <div class="on-display-grid shopee-grid" id="productCardGrid" aria-live="polite"></div>
+          <div class="on-display-grid ov-display-table-body" id="productCardGrid" aria-live="polite"></div>
           <div class="pagination-bar" id="productsPagination" hidden></div>
           <div class="product-empty" id="productPageEmpty" hidden>
             No products match your filter. Move items from Inventory on the Dashboard to display them here.
@@ -97,28 +97,8 @@
             ×
           </button>
         </div>
-        <div class="product-form-layout">
-          <div class="photo-column">
-            <label class="photo-drop" for="productPhotoInput"
-              ><img
-                id="productPhotoPreview"
-                alt="Product photo preview"
-                hidden
-              /><span class="photo-plus" aria-hidden="true">+</span
-              ><span id="productPhotoHint">Add photo</span></label
-            ><input
-              class="visually-hidden"
-              id="productPhotoInput"
-              type="file"
-              accept="image/*"
-              capture="environment"
-            /><button
-              class="button button-soft reset-photo"
-              id="resetProductPhotoButton"
-              type="button"
-            >
-              ↻ Reset photo
-            </button>
+        <div class="product-form-layout is-no-photo">
+          <div class="photo-column is-defect-only">
             <div class="defect-option-box">
               <label class="defect-check-label" for="productDefectCheck">
                 <input
@@ -430,16 +410,7 @@
           </div>
           <button class="dialog-close" id="closeMenuProductDialogButton" type="button" aria-label="Close">×</button>
         </div>
-        <div class="product-form-layout menu-product-form-layout">
-          <div class="photo-column">
-            <label class="photo-drop" for="menuProductPhotoInput">
-              <img id="menuProductPhotoPreview" alt="Product photo preview" hidden />
-              <span class="photo-plus" aria-hidden="true">+</span>
-              <span id="menuProductPhotoHint">Add product image</span>
-            </label>
-            <input class="visually-hidden" id="menuProductPhotoInput" type="file" accept="image/*" capture="environment" />
-            <button class="button button-soft reset-photo" id="resetMenuProductPhotoButton" type="button">↻ Reset photo</button>
-          </div>
+        <div class="product-form-layout menu-product-form-layout is-no-photo">
           <div class="form-fields">
             <label class="form-field" for="menuProductNameInput">Product Name *
               <input id="menuProductNameInput" name="name" type="text" maxlength="80" placeholder="e.g. Iced Spanish Latte" autocomplete="off" required />

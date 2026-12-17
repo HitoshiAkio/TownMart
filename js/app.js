@@ -6215,9 +6215,9 @@
               information.appendChild(actionPanel);
             }
             if (isMenuBusiness()) {
-              dialog.append(heading, photo, stock, information);
+              dialog.append(heading, stock, information);
             } else {
-              dialog.append(heading, photo, priceDetail, stock, information);
+              dialog.append(heading, priceDetail, stock, information);
             }
           };
           renderDetailDialog(product);
@@ -7362,9 +7362,9 @@
               information.appendChild(actionPanel);
             }
             if (isMenuBusiness()) {
-              dialog.append(heading, photo, stock, information);
+              dialog.append(heading, stock, information);
             } else {
-              dialog.append(heading, photo, priceDetail, stock, information);
+              dialog.append(heading, priceDetail, stock, information);
             }
           };
           renderDetailDialog(item);
@@ -9323,13 +9323,6 @@
 
         const hero = document.createElement("div");
         hero.className = "menu-detail-hero";
-        if (mp.image) {
-          const img = document.createElement("img");
-          img.src = mp.image;
-          img.alt = mp.name;
-          img.className = "menu-detail-photo";
-          hero.appendChild(img);
-        }
         const statusWrap = document.createElement("div");
         statusWrap.className = "menu-detail-status-wrap";
         const isDetailLow = avail.available && avail.maxServings <= 3;
@@ -9577,6 +9570,11 @@
         if (currentPage > totalPages) currentPage = totalPages;
         const paged = matches.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
+        const displayHead = document.getElementById("ovDisplayTableHead");
+        const displayStockLabel = document.getElementById("ovDisplayStockColLabel");
+        if (displayStockLabel) displayStockLabel.textContent = "Availability";
+        if (displayHead) displayHead.hidden = matches.length === 0;
+        grid.hidden = matches.length === 0;
         grid.replaceChildren();
         paged.forEach(function (entry, idx) {
           const mp = entry.mp;
@@ -9584,7 +9582,7 @@
           const isOut = !avail.available;
           const isLow = avail.available && avail.maxServings <= 3;
           const card = document.createElement("article");
-          card.className = "on-display-card menu-product-card" + (isOut ? " is-out" : "");
+          card.className = "on-display-card menu-product-card" + (isOut ? " is-out out-of-stock" : "");
           card.setAttribute("role", "button");
           card.setAttribute("tabindex", "0");
           card.addEventListener("click", function () { openMenuProductDetail(mp); });
@@ -9592,59 +9590,64 @@
             if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMenuProductDetail(mp); }
           });
 
-          const top = document.createElement("div");
-          top.className = "on-display-card-top";
+          const colCode = document.createElement("div");
+          colCode.className = "inv-col-code";
           const code = document.createElement("span");
           code.className = "product-code";
-          code.textContent = mp.category || "Menu";
-          top.appendChild(code);
-          const statusBadge = document.createElement("span");
-          statusBadge.className = "report-status" + (isOut ? " out" : isLow ? " low" : "");
-          statusBadge.textContent = isOut ? "Needs Restock" : isLow ? "Low stock" : "Active";
-          top.appendChild(statusBadge);
+          const listIdx = list.indexOf(mp);
+          code.textContent = mp.code || "MN-" + String((listIdx >= 0 ? listIdx : idx) + 1).padStart(3, "0");
+          colCode.appendChild(code);
 
-          const thumb = document.createElement("div");
-          thumb.className = "menu-card-photo";
-          if (mp.image) {
-            const img = document.createElement("img");
-            img.src = mp.image;
-            img.alt = mp.name;
-            img.loading = "lazy";
-            img.decoding = "async";
-            thumb.appendChild(img);
-          } else {
-            const ph = document.createElement("span");
-            ph.className = "thumb-placeholder";
-            ph.textContent = (mp.name || "P").slice(0, 2).toUpperCase();
-            thumb.appendChild(ph);
-          }
-          if (isOut) {
-            const restockOverlay = document.createElement("span");
-            restockOverlay.className = "menu-restock-overlay";
-            restockOverlay.textContent = "Needs Restock";
-            thumb.appendChild(restockOverlay);
-          }
-
-          const identity = document.createElement("div");
-          identity.className = "on-display-identity menu-card-identity";
-
+          const colProduct = document.createElement("div");
+          colProduct.className = "inv-col-product";
           const titleEl = document.createElement("h3");
-          titleEl.className = "menu-card-title";
+          titleEl.className = "product-name menu-card-title";
           titleEl.textContent = mp.name;
-
-          const subEl = document.createElement("small");
-          subEl.className = "menu-card-sub";
+          const subEl = document.createElement("span");
+          subEl.className = "inv-col-cat menu-card-sub";
           const coffeeTags = [mp.coffeeServing, mp.coffeeBase].filter(Boolean);
+          const detailParts = [mp.category || "Menu"];
           if (mp.needsIngredients === false) {
-            subEl.textContent = "Direct item · " + (mp.linkedItemName || "Inventory");
-          } else if (Array.isArray(mp.sizes) && mp.sizes.length) {
-            subEl.textContent = coffeeTags.concat(mp.sizes.map(function (s) { return s.name; })).join(" · ");
+            detailParts.push("Direct item · " + (mp.linkedItemName || "Inventory"));
           } else {
-            subEl.textContent = coffeeTags.length ? coffeeTags.join(" · ") : mp.category;
+            if (coffeeTags.length) detailParts.push(coffeeTags.join(" · "));
+            if (Array.isArray(mp.sizes) && mp.sizes.length) {
+              detailParts.push(mp.sizes.map(function (s) { return s.name; }).join(", "));
+            }
+          }
+          subEl.textContent = detailParts.join(" · ");
+          colProduct.append(titleEl, subEl);
+
+          const colStock = document.createElement("div");
+          colStock.className = "inv-col-stock";
+          if (isOut) {
+            const outPill = document.createElement("span");
+            outPill.className = "inv-out-pill";
+            outPill.textContent = "NEEDS RESTOCK";
+            colStock.appendChild(outPill);
+            if (avail.lackingIngredients.length) {
+              const lackSpan = document.createElement("span");
+              lackSpan.className = "inv-expiry-meta";
+              lackSpan.textContent = "Lacking: " + avail.lackingIngredients[0];
+              colStock.appendChild(lackSpan);
+            }
+          } else {
+            const stockBadges = document.createElement("div");
+            stockBadges.className = "product-stock-badges";
+            const statusBadge = document.createElement("span");
+            statusBadge.className = "report-status" + (isLow ? " low" : "");
+            statusBadge.textContent = isLow ? "Low stock" : "Active";
+            const stockChip = document.createElement("span");
+            stockChip.className = "on-display-stock-chip" + (isLow ? " is-low-chip" : "");
+            stockChip.textContent = avail.maxServings + (avail.maxServings === 1 ? " serving" : " servings");
+            stockBadges.append(statusBadge, stockChip);
+            colStock.appendChild(stockBadges);
           }
 
+          const colPrice = document.createElement("div");
+          colPrice.className = "inv-col-price";
           const priceEl = document.createElement("strong");
-          priceEl.className = "on-display-price";
+          priceEl.className = "product-price on-display-price";
           if (mp.needsIngredients !== false && Array.isArray(mp.sizes) && mp.sizes.length > 1) {
             const prices = mp.sizes.map(function (s) { return Number(s.price || 0); });
             const minP = Math.min.apply(null, prices);
@@ -9653,19 +9656,24 @@
           } else {
             priceEl.textContent = money(mp.price || (mp.sizes && mp.sizes[0]?.price) || 0);
           }
+          colPrice.appendChild(priceEl);
 
-          identity.append(titleEl, subEl, priceEl);
+          const colActions = document.createElement("div");
+          colActions.className = "inv-col-actions";
+          const actionsWrap = document.createElement("div");
+          actionsWrap.className = "product-card-actions";
+          const detailsBtn = document.createElement("button");
+          detailsBtn.type = "button";
+          detailsBtn.className = "button button-soft button-sm card-action-btn";
+          detailsBtn.textContent = canManage ? "View / Edit" : "View Details";
+          detailsBtn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            openMenuProductDetail(mp);
+          });
+          actionsWrap.appendChild(detailsBtn);
+          colActions.appendChild(actionsWrap);
 
-          const meta = document.createElement("div");
-          meta.className = "on-display-meta menu-card-footer";
-          const stockChip = document.createElement("span");
-          stockChip.className = "on-display-stock-chip" + (isOut ? " is-out-chip" : isLow ? " is-low-chip" : "");
-          stockChip.textContent = isOut
-            ? (avail.lackingIngredients.length ? "Lacking: " + avail.lackingIngredients[0] : "Needs Restock")
-            : (avail.maxServings + (avail.maxServings === 1 ? " serving available" : " servings available"));
-          meta.appendChild(stockChip);
-
-          card.append(top, thumb, identity, meta);
+          card.append(colCode, colProduct, colStock, colPrice, colActions);
           grid.appendChild(card);
         });
 
@@ -9800,6 +9808,11 @@
       if (currentPage > totalPages) currentPage = totalPages;
       const pagedMatches = matches.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
+      const displayHead = document.getElementById("ovDisplayTableHead");
+      const displayStockLabel = document.getElementById("ovDisplayStockColLabel");
+      if (displayStockLabel) displayStockLabel.textContent = "Display Stock & Expiry";
+      if (displayHead) displayHead.hidden = matches.length === 0;
+      grid.hidden = matches.length === 0;
       grid.replaceChildren();
       pagedMatches.forEach(function (product) {
         const avail = checkoutAvailableQuantity(product);
@@ -9810,78 +9823,85 @@
         card.className =
           "on-display-card" +
           (selectedProducts.has(product.id) ? " selected" : "") +
-          (out ? " is-out" : "");
+          (out ? " is-out out-of-stock" : "");
 
-        const top = document.createElement("div");
-        top.className = "on-display-card-top";
+        const colCode = document.createElement("div");
+        colCode.className = "inv-col-code";
         const code = document.createElement("span");
         code.className = "product-code";
         code.textContent = product.code || "TM-" + String(products.indexOf(product) + 1).padStart(3, "0");
-        top.appendChild(code);
-        if (!out) {
+        colCode.appendChild(code);
+
+        const colProduct = document.createElement("div");
+        colProduct.className = "inv-col-product";
+        const name = document.createElement("h3");
+        name.className = "product-name";
+        name.textContent = product.name;
+        const cat = document.createElement("span");
+        cat.className = "inv-col-cat";
+        cat.textContent = product.category + (product.subCategory ? " · " + product.subCategory : "");
+        colProduct.append(name, cat);
+        const displayAside = buildSetAsideBadgeText(product);
+        if (displayAside) {
+          const metaBadges = document.createElement("div");
+          metaBadges.className = "inv-col-badges";
+          const asideChip = document.createElement("span");
+          asideChip.className = "product-set-aside-badge";
+          asideChip.textContent = "📦 " + displayAside;
+          metaBadges.appendChild(asideChip);
+          colProduct.appendChild(metaBadges);
+        }
+
+        const colStock = document.createElement("div");
+        colStock.className = "inv-col-stock";
+        if (out) {
+          const outPill = document.createElement("span");
+          outPill.className = "inv-out-pill";
+          outPill.textContent = "FOR RESTOCK";
+          colStock.appendChild(outPill);
+        } else {
+          const stockBadges = document.createElement("div");
+          stockBadges.className = "product-stock-badges";
           const badge = document.createElement("span");
           badge.className = "report-status" + (low ? " low" : "");
           badge.textContent = low ? "Low stock" : "Active";
-          top.appendChild(badge);
+          const stockChip = document.createElement("span");
+          stockChip.className = "on-display-stock-chip";
+          if (product.isEggProduct) {
+            const e = getEggCounts(product);
+            stockChip.textContent = e.displayEggs + " eggs (" + avail + (avail === 1 ? " tray" : " trays") + ")";
+          } else if (product.isPowderProduct && Number(product.unitAmount || 0) > 0) {
+            const p = getPowderStats(product, true);
+            stockChip.textContent = avail + " stock · " + formatDecimal(p.openRemaining) + "/" + formatDecimal(p.unitAmount) + p.unit;
+          } else {
+            stockChip.textContent = avail + " on display";
+          }
+          stockBadges.append(badge, stockChip);
+          colStock.appendChild(stockBadges);
+        }
+        const cleanExpiryText = String(expiryLabel(product) || "").replace(/\s*\(no stock\)/i, "").trim();
+        if (cleanExpiryText) {
+          const expSpan = document.createElement("span");
+          expSpan.className = "inv-expiry-meta";
+          expSpan.textContent = cleanExpiryText;
+          colStock.appendChild(expSpan);
         }
 
-        const head = document.createElement("div");
-        head.className = "on-display-card-head";
-        const thumb = document.createElement("div");
-        thumb.className = "on-display-thumb";
-        if (product.photo) {
-          const image = document.createElement("img");
-          image.src = product.photo;
-          image.alt = product.name;
-          thumb.appendChild(image);
-        } else {
-          thumb.textContent = "▱";
-        }
-        const identity = document.createElement("div");
-        identity.className = "on-display-identity";
-        const name = document.createElement("h3");
-        name.textContent = product.name;
-        const cat = document.createElement("small");
-        cat.textContent = product.category + (product.subCategory ? " · " + product.subCategory : "");
+        const colPrice = document.createElement("div");
+        colPrice.className = "inv-col-price";
         const price = document.createElement("strong");
-        price.className = "on-display-price";
+        price.className = "product-price on-display-price";
         price.textContent = moneyCents(
           Number.isInteger(product.priceCents)
             ? product.priceCents
             : Math.round(Number(product.price || 0) * 100),
         );
-        identity.append(name, cat, price);
-        head.append(thumb, identity);
+        colPrice.appendChild(price);
 
-        const meta = document.createElement("div");
-        meta.className = "on-display-meta" + (out ? " is-out-spacer" : "");
-        if (!out) {
-          const stockChip = document.createElement("span");
-          stockChip.className = "on-display-stock-chip";
-          if (product.isEggProduct) {
-            const e = getEggCounts(product);
-            stockChip.textContent = e.displayEggs + " eggs (" + avail + (avail === 1 ? " tray" : " trays") + ") on display";
-          } else if (product.isPowderProduct && Number(product.unitAmount || 0) > 0) {
-            const p = getPowderStats(product, true);
-            stockChip.textContent = avail + " stock · " + formatDecimal(p.openRemaining) + "/" + formatDecimal(p.unitAmount) + p.unit + " (−" + formatDecimal(p.serving) + p.unit + "/use)";
-          } else {
-            stockChip.textContent = avail + " on display";
-          }
-          const expiryWrap = document.createElement("div");
-          expiryWrap.className = "on-display-expiry";
-          expiryWrap.appendChild(stockTrackingElement(product));
-          meta.append(stockChip, expiryWrap);
-        }
-        const displayAside = buildSetAsideBadgeText(product);
-        if (displayAside) {
-          const asideChip = document.createElement("span");
-          asideChip.className = "product-set-aside-badge";
-          asideChip.textContent = "📦 " + displayAside;
-          meta.appendChild(asideChip);
-        }
-
+        const colActions = document.createElement("div");
+        colActions.className = "inv-col-actions";
         const actions = document.createElement("div");
-        actions.className = "on-display-actions stacked-card-actions";
+        actions.className = "on-display-actions product-card-actions";
 
         const addDisplayButton = document.createElement("button");
         addDisplayButton.type = "button";
@@ -9924,7 +9944,8 @@
         const catalogButton = document.createElement("button");
         catalogButton.type = "button";
         catalogButton.className = "button button-soft button-sm with-icon card-action-btn";
-        catalogButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></svg><span>Move to Inventory</span>';
+        catalogButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></svg><span>To Inventory</span>';
+        catalogButton.title = "Move stock to Inventory";
         catalogButton.disabled = avail < 1;
         catalogButton.addEventListener("click", function () {
           moveProductId = product.id;
@@ -9938,14 +9959,9 @@
           moveToInventoryDialog.showModal();
         });
         actions.appendChild(catalogButton);
+        colActions.appendChild(actions);
 
-        if (out) {
-          const overlay = document.createElement("span");
-          overlay.className = "card-out-of-stock-overlay";
-          overlay.textContent = "For Restock";
-          card.appendChild(overlay);
-        }
-        card.append(top, head, meta, actions);
+        card.append(colCode, colProduct, colStock, colPrice, colActions);
         grid.appendChild(card);
       });
 
@@ -10475,13 +10491,6 @@
           head.className = "dialog-heading";
           const headLeft = document.createElement("div");
           headLeft.className = "checkout-size-dialog-head";
-          if (mp.image) {
-            const thumb = document.createElement("img");
-            thumb.src = mp.image;
-            thumb.alt = "";
-            thumb.className = "checkout-size-dialog-thumb";
-            headLeft.appendChild(thumb);
-          }
           const headCopy = document.createElement("div");
           const eyebrow = document.createElement("p");
           eyebrow.className = "eyebrow";
@@ -10561,8 +10570,13 @@
           dialog.showModal();
         }
 
+        const checkoutHead = document.getElementById("ovCheckoutTableHead");
+        const checkoutStockLabel = document.getElementById("ovCheckoutStockColLabel");
+        if (checkoutStockLabel) checkoutStockLabel.textContent = "Availability";
+        if (checkoutHead) checkoutHead.hidden = matches.length === 0;
+        grid.hidden = matches.length === 0;
         grid.replaceChildren();
-        paged.forEach(function (itemEntry) {
+        paged.forEach(function (itemEntry, idx) {
           const mp = itemEntry.mp;
           const avail = itemEntry.avail;
           const hasSizes = mp.needsIngredients !== false && Array.isArray(mp.sizes) && mp.sizes.length > 0;
@@ -10599,51 +10613,65 @@
           const card = document.createElement("div");
           card.setAttribute("role", "button");
           card.setAttribute("tabindex", activeAvailable ? "0" : "-1");
-          card.className = "checkout-product-card" + (!activeAvailable ? " out-of-stock" : "");
+          card.className = "checkout-product-card" + (!activeAvailable ? " out-of-stock" : "") + (inCartQty > 0 ? " is-in-cart" : "");
 
-          const image = document.createElement("span");
-          image.className = "checkout-product-image";
-          if (mp.image) {
-            const img = document.createElement("img");
-            img.src = mp.image;
-            img.alt = "";
-            img.loading = "lazy";
-            img.decoding = "async";
-            image.appendChild(img);
+          const colCode = document.createElement("span");
+          colCode.className = "inv-col-code";
+          const codeEl = document.createElement("span");
+          codeEl.className = "product-code";
+          const listIdx = list.indexOf(mp);
+          codeEl.textContent = mp.code || "MN-" + String((listIdx >= 0 ? listIdx : idx) + 1).padStart(3, "0");
+          colCode.appendChild(codeEl);
+
+          const colProduct = document.createElement("span");
+          colProduct.className = "inv-col-product";
+          const nameEl = document.createElement("strong");
+          nameEl.className = "product-name";
+          nameEl.textContent = mp.name;
+          const catEl = document.createElement("span");
+          catEl.className = "inv-col-cat";
+          const coffeeTags = [mp.coffeeServing, mp.coffeeBase].filter(Boolean).join(" · ");
+          const catParts = [mp.category || "Menu"];
+          if (coffeeTags) catParts.push(coffeeTags);
+          if (hasMultiSizes) catParts.push(mp.sizes.length + " sizes");
+          catEl.textContent = catParts.join(" · ");
+          colProduct.append(nameEl, catEl);
+
+          const colStock = document.createElement("span");
+          colStock.className = "inv-col-stock";
+          if (!activeAvailable) {
+            const outPill = document.createElement("span");
+            outPill.className = "inv-out-pill";
+            outPill.textContent = "NEEDS RESTOCK";
+            colStock.appendChild(outPill);
           } else {
-            image.textContent = "▱";
+            const stockChip = document.createElement("span");
+            stockChip.className = "on-display-stock-chip" + (activeMax <= 3 ? " is-low-chip" : "");
+            stockChip.textContent = activeMax + (activeMax === 1 ? " serving" : " servings");
+            colStock.appendChild(stockChip);
           }
 
-          const details = document.createElement("span");
-          details.className = "checkout-product-details";
-
-          const nameEl = document.createElement("strong");
-          nameEl.textContent = mp.name;
-
-          const metaEl = document.createElement("small");
-          const coffeeTags = [mp.coffeeServing, mp.coffeeBase].filter(Boolean).join(" · ");
-          const sizeHint = hasMultiSizes ? (mp.sizes.length + " sizes · ") : "";
-          metaEl.textContent = (coffeeTags ? coffeeTags + " · " : mp.category + " · ") + sizeHint + activeMax + " available";
-
-          const priceEl = document.createElement("b");
+          const colPrice = document.createElement("span");
+          colPrice.className = "inv-col-price";
+          const priceEl = document.createElement("strong");
+          priceEl.className = "product-price";
           priceEl.textContent = priceLabel;
+          colPrice.appendChild(priceEl);
 
-          details.append(nameEl, metaEl, priceEl);
-
+          const colActions = document.createElement("span");
+          colActions.className = "inv-col-actions";
           const addMark = document.createElement("span");
-          addMark.className = "checkout-add-mark";
-          addMark.textContent = inCartQty > 0
-            ? "✓ Added (" + inCartQty + ")"
-            : (hasMultiSizes ? "＋ Choose Size" : "＋ Add to Cart");
+          addMark.className = "checkout-add-mark" + (inCartQty > 0 ? " is-in-cart" : "") + (!activeAvailable ? " is-disabled" : "");
+          addMark.textContent = !activeAvailable
+            ? "Unavailable"
+            : inCartQty > 0
+              ? "✓ Added (" + inCartQty + ")"
+              : (hasMultiSizes ? "＋ Choose Size" : "＋ Add");
+          colActions.appendChild(addMark);
 
-          card.append(image, details, addMark);
+          card.append(colCode, colProduct, colStock, colPrice, colActions);
 
-          if (!activeAvailable) {
-            const statusOverlay = document.createElement("span");
-            statusOverlay.className = "card-out-of-stock-overlay";
-            statusOverlay.textContent = "NEEDS RESTOCK";
-            card.appendChild(statusOverlay);
-          } else {
+          if (activeAvailable) {
             const onCardActivate = function () {
               if (hasMultiSizes) {
                 openCheckoutSizePicker(mp, avail);
@@ -10920,61 +10948,89 @@
           available.length
             ? "No products match your search."
             : "All products are out of stock. Restock to continue.";
+      const checkoutHead = document.getElementById("ovCheckoutTableHead");
+      const checkoutStockLabel = document.getElementById("ovCheckoutStockColLabel");
+      if (checkoutStockLabel) checkoutStockLabel.textContent = "Stock";
+      if (checkoutHead) checkoutHead.hidden = visible.length === 0;
+      grid.hidden = visible.length === 0;
       grid.replaceChildren();
       pagedVisible.forEach(function (product) {
         const card = document.createElement("button");
         card.type = "button";
         const availableQuantity = checkoutAvailableQuantity(product);
         const outOfStock = availableQuantity < 1;
-        card.className =
-          "checkout-product-card" + (outOfStock ? " out-of-stock" : "");
-        card.disabled = outOfStock;
-        const image = document.createElement("span");
-        image.className = "checkout-product-image";
-        if (product.photo) {
-          const photo = document.createElement("img");
-          photo.src = product.photo;
-          photo.alt = "";
-          image.appendChild(photo);
-        } else image.textContent = "▱";
-        const details = document.createElement("span");
-        details.className = "checkout-product-details";
-        const name = document.createElement("strong");
-        name.textContent = product.name;
-        const meta = document.createElement("small");
         let cardMaxQty = availableQuantity;
+        let stockText = availableQuantity + " available";
         if (product.isEggProduct) {
           const e = getEggCounts(product);
-          meta.textContent = e.displayEggs + " eggs (" + availableQuantity + (availableQuantity === 1 ? " tray" : " trays") + ") available";
+          stockText = e.displayEggs + " eggs (" + availableQuantity + (availableQuantity === 1 ? " tray" : " trays") + ")";
         } else if (product.isPowderProduct && Number(product.unitAmount || 0) > 0) {
           const p = getPowderStats(product, true);
           cardMaxQty = p.serving > 0 ? Math.floor(p.totalRemaining / p.serving) : availableQuantity;
-          meta.textContent = formatDecimal(p.openRemaining) + "/" + formatDecimal(p.unitAmount) + p.unit + " open · −" + formatDecimal(p.serving) + p.unit + "/checkout";
-        } else {
-          meta.textContent =
-            product.category + " · " + availableQuantity + " available";
+          stockText = formatDecimal(p.openRemaining) + "/" + formatDecimal(p.unitAmount) + p.unit + " (−" + formatDecimal(p.serving) + p.unit + ")";
         }
-        const price = document.createElement("b");
+        const isUnavailable = outOfStock || cardMaxQty < 1;
+        const inCartEntry = cart.get(product.id);
+        card.className =
+          "checkout-product-card" +
+          (isUnavailable ? " out-of-stock" : "") +
+          (inCartEntry ? " is-in-cart" : "");
+        card.disabled = isUnavailable;
+
+        const colCode = document.createElement("span");
+        colCode.className = "inv-col-code";
+        const codeEl = document.createElement("span");
+        codeEl.className = "product-code";
+        codeEl.textContent = product.code || "TM-" + String(products.indexOf(product) + 1).padStart(3, "0");
+        colCode.appendChild(codeEl);
+
+        const colProduct = document.createElement("span");
+        colProduct.className = "inv-col-product";
+        const name = document.createElement("strong");
+        name.className = "product-name";
+        name.textContent = product.name;
+        const cat = document.createElement("span");
+        cat.className = "inv-col-cat";
+        cat.textContent = product.category + (product.subCategory ? " · " + product.subCategory : "");
+        colProduct.append(name, cat);
+
+        const colStock = document.createElement("span");
+        colStock.className = "inv-col-stock";
+        if (isUnavailable) {
+          const outPill = document.createElement("span");
+          outPill.className = "inv-out-pill";
+          outPill.textContent = "OUT OF STOCK";
+          colStock.appendChild(outPill);
+        } else {
+          const stockChip = document.createElement("span");
+          stockChip.className = "on-display-stock-chip";
+          stockChip.textContent = stockText;
+          colStock.appendChild(stockChip);
+        }
+
+        const colPrice = document.createElement("span");
+        colPrice.className = "inv-col-price";
+        const price = document.createElement("strong");
+        price.className = "product-price";
         price.textContent = moneyCents(
           Number.isInteger(product.priceCents)
             ? product.priceCents
             : Math.round(Number(product.price || 0) * 100),
         );
-        details.append(name, meta, price);
+        colPrice.appendChild(price);
+
+        const colActions = document.createElement("span");
+        colActions.className = "inv-col-actions";
         const add = document.createElement("span");
-        add.className = "checkout-add-mark";
-        add.textContent = cart.has(product.id)
-          ? "✓ Added (" + cart.get(product.id).quantity + (cart.get(product.id).sellUnit === "egg" ? " eggs" : "") + ")"
-          : "＋ Add to Cart";
-        card.append(image, details, add);
-        if (outOfStock || cardMaxQty < 1) {
-          card.disabled = true;
-          card.classList.add("out-of-stock");
-          const status = document.createElement("span");
-          status.className = "card-out-of-stock-overlay";
-          status.textContent = "OUT OF STOCK";
-          card.appendChild(status);
-        }
+        add.className = "checkout-add-mark" + (inCartEntry ? " is-in-cart" : "") + (isUnavailable ? " is-disabled" : "");
+        add.textContent = isUnavailable
+          ? "Unavailable"
+          : inCartEntry
+            ? "✓ Added (" + inCartEntry.quantity + (inCartEntry.sellUnit === "egg" ? " eggs" : "") + ")"
+            : "＋ Add";
+        colActions.appendChild(add);
+
+        card.append(colCode, colProduct, colStock, colPrice, colActions);
         card.addEventListener("click", function () {
           const defaultUnit = product.isEggProduct
             ? "egg"
