@@ -1447,31 +1447,20 @@
     view.innerHTML =
       '<div class="admin-page-heading">' +
       "  <div>" +
-      '    <p class="eyebrow">NORMALIZED D1 DATABASE &amp; AUTOMATION</p>' +
-      "    <h1>Database Access &amp; 24h Cloud Backups</h1>" +
-      "    <p>Inspect normalized tables, search records, and manage automated 24-hour cloud backups.</p>" +
+      '    <p class="eyebrow">AUTOMATED CLOUD BACKUPS</p>' +
+      "    <h1>24h Cloud Backups</h1>" +
+      "    <p>Create, manage, and download automated 24-hour cloud backup snapshots.</p>" +
       "  </div>" +
-      '  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">' +
+      '  <div class="backup-heading-actions">' +
       '    <button class="button button-primary" id="ovTriggerBackupBtn" type="button">☁ Run Cloud Backup Now</button>' +
-      '    <button class="button button-soft" id="ovRefreshDbBtn" type="button">Refresh Tables</button>' +
+      '    <button class="button button-soft" id="ovRefreshDbBtn" type="button">Refresh Backups</button>' +
       "  </div>" +
       "</div>" +
       '<section class="settings-card" style="margin-bottom:1rem;">' +
       '  <div class="settings-card-heading"><div><h2>Automated 24-Hour Cloud Backups</h2><p>Cloudflare Workers Cron runs every 24 hours at 00:00 UTC and stores snapshots safely in D1.</p></div></div>' +
       '  <div id="ovCloudBackupsList"><p class="form-note">Loading cloud backups…</p></div>' +
-      "</section>" +
-      '<section class="settings-card">' +
-      '  <div class="settings-card-heading"><div><h2>Normalized Database Explorer</h2><p>Select any table below to inspect live records.</p></div></div>' +
-      '  <div class="db-tables-grid" id="ovDbTablesGrid"><p class="form-note">Loading tables…</p></div>' +
-      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.75rem;flex-wrap:wrap;">' +
-      '    <strong id="ovDbActiveTableTitle">Select a table</strong>' +
-      '    <input id="ovDbTableSearch" type="search" placeholder="Filter rows…" style="max-width:260px;" />' +
-      "  </div>" +
-      '  <div class="ov-table-wrap" id="ovDbTableRowsWrap"><p class="form-note" style="padding:1rem;">Click a table above to inspect its rows.</p></div>' +
       "</section>";
     main.appendChild(view);
-
-    let activeTable = "";
 
     async function loadBackups() {
       const box = document.getElementById("ovCloudBackupsList");
@@ -1519,79 +1508,6 @@
       }
     }
 
-    async function loadTableRows(tableName) {
-      activeTable = tableName;
-      const title = document.getElementById("ovDbActiveTableTitle");
-      const wrap = document.getElementById("ovDbTableRowsWrap");
-      const search = document.getElementById("ovDbTableSearch")?.value || "";
-      if (title) title.textContent = "Table: " + tableName;
-      if (wrap) wrap.innerHTML = '<p class="form-note" style="padding:1rem;">Loading rows…</p>';
-
-      document.querySelectorAll(".db-table-pill").forEach((p) => p.classList.toggle("is-active", p.dataset.table === tableName));
-
-      try {
-        const res = await window.queryDbTable?.(tableName, { limit: 50, search });
-        const rows = res?.rows || [];
-        if (!rows.length) {
-          wrap.innerHTML = '<p class="form-note" style="padding:1rem;">No rows found in ' + esc(tableName) + ".</p>";
-          return;
-        }
-        const cols = Object.keys(rows[0]).filter((c) => !/password_hash|token_hash|snapshot_json/i.test(c));
-        wrap.innerHTML =
-          '<table class="ov-data-table"><thead><tr>' +
-          cols.map((c) => "<th>" + esc(c) + "</th>").join("") +
-          "</tr></thead><tbody>" +
-          rows
-            .map(
-              (r) =>
-                "<tr>" +
-                cols
-                  .map((c) => {
-                    const val = r[c];
-                    const txt = val === null || val === undefined ? "—" : typeof val === "object" ? JSON.stringify(val) : String(val);
-                    return "<td title='" + esc(txt) + "'>" + esc(txt.length > 72 ? txt.slice(0, 72) + "…" : txt) + "</td>";
-                  })
-                  .join("") +
-                "</tr>"
-            )
-            .join("") +
-          "</tbody></table>";
-      } catch (err) {
-        wrap.innerHTML = '<p class="form-note" style="padding:1rem;">Error loading table: ' + esc(err.message || "") + "</p>";
-      }
-    }
-
-    async function loadDbTables() {
-      const grid = document.getElementById("ovDbTablesGrid");
-      if (!grid) return;
-      try {
-        const res = await window.listDbTables?.();
-        const tables = Array.isArray(res) ? res : (res?.tables || []);
-        if (!tables.length) {
-          grid.innerHTML = '<p class="form-note">No tables accessible.</p>';
-          return;
-        }
-        grid.innerHTML = tables
-          .map(
-            (t) =>
-              '<button type="button" class="db-table-pill" data-table="' + esc(t.name) + '">' +
-              "<strong>" + esc(t.name) + "</strong>" +
-              "<small>" + Number(t.rowCount || 0) + " rows</small>" +
-              "</button>"
-          )
-          .join("");
-        grid.querySelectorAll(".db-table-pill").forEach((pill) => {
-          pill.addEventListener("click", () => loadTableRows(pill.dataset.table));
-        });
-        if (!activeTable && tables[0]) loadTableRows(tables[0].name);
-      } catch (err) {
-        const msg = err?.status === 404
-          ? "Database endpoint not found on the live API yet. Deploy the updated Cloudflare Worker (`wrangler deploy`) to activate live Database Explorer."
-          : (err?.message || "Unable to access database.");
-        grid.innerHTML = '<p class="form-note">' + esc(msg) + "</p>";
-      }
-    }
-
     btn.addEventListener("click", function () {
       document.querySelectorAll(".admin-nav-button").forEach((b) => b.classList.toggle("active", b === btn));
       document.querySelectorAll("[data-panel-view]").forEach((v) => {
@@ -1605,7 +1521,6 @@
       if (sidebar) sidebar.classList.remove("open");
       if (backdrop) backdrop.hidden = true;
       if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
-      loadDbTables();
       loadBackups();
     });
 
@@ -1619,7 +1534,6 @@
     });
 
     document.getElementById("ovRefreshDbBtn")?.addEventListener("click", () => {
-      loadDbTables();
       loadBackups();
     });
 
@@ -1637,10 +1551,6 @@
         triggerBtn.disabled = false;
         triggerBtn.textContent = "☁ Run Cloud Backup Now";
       }
-    });
-
-    document.getElementById("ovDbTableSearch")?.addEventListener("input", () => {
-      if (activeTable) loadTableRows(activeTable);
     });
   }
 

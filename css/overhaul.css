@@ -1293,39 +1293,11 @@ dialog.app-dialog {
   box-shadow: var(--ov-shadow-lg) !important;
 }
 
-/* Database Access Panel */
-.db-tables-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.db-table-pill {
-  padding: 0.75rem 0.9rem;
-  border-radius: 12px;
-  border: 1px solid var(--ov-border);
-  background: var(--ov-surface);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease;
-}
-
-.db-table-pill:hover,
-.db-table-pill.is-active {
-  border-color: var(--ov-accent);
-  background: var(--ov-accent-soft);
-}
-
-.db-table-pill strong {
-  display: block;
-  font-size: 0.85rem;
-  color: var(--ov-text);
-}
-
-.db-table-pill small {
-  color: var(--ov-muted);
-  font-size: 0.74rem;
+/* Cloud Backup Heading Actions */
+.backup-heading-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 /* Responsive safeguards */
@@ -2107,52 +2079,64 @@ body[data-page="checkout"] .checkout-product-grid {
   }
 }
 
-/* 8. Daily Product Demand Day Buttons (Mon - Sun) */
+/* 8. Daily Product Demand Day Buttons (Responsive Grid: Desktop, Tablet, Mobile) */
 .daily-demand-day-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.55rem;
   margin: 0.85rem 0 1rem;
+  width: 100%;
 }
 
 .daily-day-btn {
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 76px;
-  padding: 0.55rem 0.75rem;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.45rem;
   border-radius: 12px;
   border: 1.5px solid var(--ov-border-strong);
   background: var(--ov-surface);
   color: var(--ov-text);
+  text-align: center;
   cursor: pointer;
   transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
 }
 
-.daily-day-btn:hover {
+.daily-day-btn:hover,
+.daily-day-btn:focus-visible {
   transform: translateY(-2px);
   border-color: var(--ov-accent);
   background: var(--ov-accent-soft);
 }
 
 .daily-day-btn strong {
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 800;
+  line-height: 1.2;
 }
 
 .daily-day-btn small {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   color: var(--ov-muted);
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .daily-day-btn .day-sold-pill {
-  margin-top: 0.22rem;
+  margin-top: 0.28rem;
   font-size: 0.68rem;
   font-weight: 700;
-  padding: 0.1rem 0.42rem;
+  padding: 0.12rem 0.45rem;
   border-radius: 999px;
   background: var(--ov-accent-soft);
   color: var(--ov-accent-strong);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 9. Staff Workspace Isolation & Strict Granular Permission Hiding */
@@ -2247,4 +2231,143 @@ body.login-body .login-panel.workspace-login-shell::-webkit-scrollbar {
 
 .product-form-layout.is-no-photo .form-fields {
   order: 1;
+}
+
+/* ==========================================================================
+   11. Global Responsive Flexibility (Desktop, Tablet & Mobile)
+   ========================================================================== */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.admin-main,
+.admin-view,
+.sales-report-box,
+.settings-card,
+.staff-sales-report-box,
+.business-summary-report,
+.daily-top-product-box {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1024px) {
+  .sales-report-layout {
+    grid-template-columns: 1fr !important;
+    gap: 1rem !important;
+  }
+
+  .daily-demand-day-buttons {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .daily-day-btn {
+    padding: 0.55rem 0.35rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .daily-demand-day-buttons {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .daily-top-product-box {
+    padding: 1rem !important;
+  }
+
+  .daily-top-product-header,
+  .business-summary-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .daily-top-product-header .top-selling-filter,
+  .daily-top-product-header .top-selling-filter select,
+  .executive-brief-tools,
+  .executive-brief-tools .executive-brief-range,
+  .executive-brief-tools .executive-brief-range select,
+  .executive-brief-tools .button {
+    width: 100%;
+  }
+
+  .executive-brief-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .admin-page-heading {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .backup-heading-actions {
+    width: 100%;
+  }
+
+  .backup-heading-actions .button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .settings-card {
+    padding: 1rem !important;
+  }
+
+  .ov-data-table thead th,
+  .ov-data-table tbody td {
+    padding: 0.7rem 0.8rem;
+    font-size: 0.82rem;
+  }
+
+  #ovDayDemandModal .ov-data-table {
+    min-width: 400px;
+  }
+}
+
+@media (max-width: 520px) {
+  .daily-demand-day-buttons {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .daily-day-btn {
+    padding: 0.55rem 0.3rem;
+  }
+
+  .daily-day-btn strong {
+    font-size: 0.8rem;
+  }
+
+  .daily-day-btn small {
+    font-size: 0.69rem;
+  }
+
+  .daily-day-btn .day-sold-pill {
+    font-size: 0.65rem;
+    padding: 0.1rem 0.38rem;
+  }
+
+  .staff-sales-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 0.55rem;
+    padding: 0.65rem 0.7rem;
+  }
+
+  dialog.app-dialog {
+    width: calc(100vw - 1.25rem) !important;
+    max-width: calc(100vw - 1.25rem) !important;
+    max-height: 90dvh;
+  }
+}
+
+@media (max-width: 340px) {
+  .daily-demand-day-buttons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
